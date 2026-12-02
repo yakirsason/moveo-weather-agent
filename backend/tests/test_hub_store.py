@@ -85,6 +85,27 @@ def test_archive_keeps_the_record_and_blocks_edits(db):
         store.update_hub(db, _row(revision=2), expected_revision=1)
 
 
+def test_restore_appends_a_revision_and_checks_the_archived_state(db):
+    """D44: restore reactivates the same id as revision n+1 (D37 rules); the earlier revision is kept."""
+    store.insert_hub(db, _row())
+    restored = _row(revision=2, resolution_json='{"restored_from_revision": 1}')
+    with pytest.raises(store.HubConflictError):
+        store.restore_hub(db, restored, expected_revision=1)  # still active: nothing to restore
+    store.archive_hub(db, "memphis")
+    with pytest.raises(store.HubConflictError):
+        store.restore_hub(db, _row(revision=3), expected_revision=2)  # stale revision
+    store.restore_hub(db, restored, expected_revision=1)
+    (current,) = store.list_hubs(db)
+    assert (current.id, current.status, current.revision) == ("memphis", "active", 2)
+    assert current.resolution_json == '{"restored_from_revision": 1}'
+    assert [(r.revision, r.name, r.county_fips) for r in store.list_hub_revisions(db, "memphis")] == [
+        (1, "Memphis, TN", "47157"),
+        (2, "Memphis, TN", "47157"),
+    ]
+    with pytest.raises(store.HubConflictError):
+        store.restore_hub(db, _row(revision=3), expected_revision=2)  # active again
+
+
 def test_status_is_constrained(db):
     with pytest.raises(sqlite3.IntegrityError):
         store.insert_hub(db, _row(status="deleted"))
@@ -110,6 +131,11 @@ def test_fixed_statement_counts(db, monkeypatch):
     statements.clear()
     store.list_hubs(db)
     assert len(statements) == 1
+    store.archive_hub(db, "hub_3")
+    statements.clear()
+    store.restore_hub(db, _row("hub_3", revision=2), expected_revision=1)
+    # restore: 1 update + 1 revision insert in one transaction, whatever the number of hubs
+    assert [s.split()[0] for s in statements] == ["BEGIN", "UPDATE", "INSERT", "COMMIT"]
 
 
 def test_seed_file_matches_the_official_state_table():

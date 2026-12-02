@@ -12,20 +12,21 @@
 | M4 Conversations + evidence reuse | **done** | `main` | M4a API + M4b: history replay (repaired on load), evidence index, view options, reuse/invalidation, D40 safe delete, QA-08/10/12/14/15 checks, conversation sidebar (J5) |
 | M5 Reliability + Analysis Trace | **M5a done**; M5b todo | `main` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring, degraded answers, usage/cost in RunView, trace UI |
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
-| M7 Hub management | **done** | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
+| M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | runner + Playwright suite done; realignment + full run todo | `main` | `run-evals` (16/16 ready) + `warm-cache`; Playwright J1–J8 (system Chrome, scripted); specs need realignment to the M6b/M4b UI; full live eval after M5b |
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
 - Orchestrator: live check of M4b on `main`.
+- M7b (`m7b-hub-restore`): restore archived hubs (D44) implemented and checked (full check 8/8, J7b E2E passing); awaiting orchestrator review and merge.
 
 ## Next 3 actions
 1. UI integration: realign the E2E specs to the M6b/M4b UI, un-fixme J5, apply the design tokens to the shell, chat, answer and sidebar, and QA-05 at answer level.
-2. M5b (trace QA-09/11/13, degraded answers, QA-17/18, D44 hide cost, D50/D51 if approved) and M7b (hub restore, D44), in parallel.
+2. M5b (trace QA-09/11/13, degraded answers, QA-17/18, D44 hide cost, D50/D51) and M7b (hub restore, D44), in parallel.
 3. Then M8: full live evaluation + E2E → owner review. M9 on hold.
 
 ## Blockers / waiting on owner
-- Proposed decisions D45–D55 (`decisions.md`).
+- None. D56 approved 2026-12-02 (restore refused with 409 when the county is occupied).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
