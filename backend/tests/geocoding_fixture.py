@@ -1,0 +1,84 @@
+"""Recorded hub-onboarding responses (recorded live once on 2026-12-02; see docs/progress-log.md, M7) and a
+MockTransport that serves them together with the FEMA fixtures. Unknown requests fail loudly."""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+
+from tests.fema_fixture import attributes_by_fips, requested_fips
+
+GEO_DIR = Path(__file__).parent / "fixtures" / "geocoding"
+MEMPHIS = (35.14953, -90.04898)  # Open-Meteo / GeoNames 4641239
+MEMPHIS_CITY_HALL = (35.148562911373, -90.05155413782)  # Census match for "125 N Main St, Memphis, TN 38103"
+TORONTO = (43.70011, -79.4163)
+
+
+def load(name: str) -> dict:
+    return json.loads((GEO_DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def fema_attributes() -> dict[str, dict]:
+    """The 8 seed hubs (Phase 1 fixture) plus Shelby County, TN (47157, recorded for M7)."""
+    attrs = attributes_by_fips()
+    for feature in load("fema_47157")["features"]:
+        attrs[feature["attributes"]["STCOFIPS"]] = feature["attributes"]
+    return attrs
+
+
+def _county_fixture(lat: float, lon: float) -> dict:
+    if 34.9 < lat < 35.4 and -90.4 < lon < -89.6:
+        return load("census_coordinates_memphis")
+    if 43.0 < lat < 44.5 and -80.0 < lon < -79.0:
+        return load("census_coordinates_toronto")
+    raise AssertionError(f"no recorded Census response for {lat}, {lon}")
+
+
+def handler(
+    log: list[httpx.Request] | None = None,
+    *,
+    fema_drop: set[str] | None = None,
+    fail_hosts: set[str] | None = None,
+) -> Callable[[httpx.Request], httpx.Response]:
+    attrs = fema_attributes()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if log is not None:
+            log.append(request)
+        host, path, params = request.url.host, request.url.path, request.url.params
+        if fail_hosts and host in fail_hosts:
+            return httpx.Response(503)
+        if host == "geocoding-api.open-meteo.com" and path == "/v1/search":
+            name = params["name"].lower()
+            fixture = GEO_DIR / f"openmeteo_search_{name}.json"
+            body = load(fixture.stem) if fixture.exists() else {"generationtime_ms": 0.1}
+            return httpx.Response(200, json=body)
+        if host == "geocoding.geo.census.gov" and path.endswith("/geographies/coordinates"):
+            return httpx.Response(200, json=_county_fixture(float(params["y"]), float(params["x"])))
+        if host == "geocoding.geo.census.gov" and path.endswith("/locations/onelineaddress"):
+            if params["address"].lower().startswith("125 n main st, memphis"):
+                return httpx.Response(200, json=load("census_address_memphis_city_hall"))
+            empty = copy.deepcopy(load("census_address_memphis_city_hall"))
+            empty["result"]["addressMatches"] = []
+            return httpx.Response(200, json=empty)
+        if host == "services.arcgis.com":
+            wanted = [f for f in requested_fips(request) if f in attrs and f not in (fema_drop or set())]
+            return httpx.Response(
+                200, json={"features": [{"attributes": copy.deepcopy(attrs[f])} for f in wanted]}
+            )
+        raise AssertionError(f"unexpected request {request.method} {request.url}")
+
+    return handle
+
+
+def transport(
+    log: list[httpx.Request] | None = None,
+    *,
+    fema_drop: set[str] | None = None,
+    fail_hosts: set[str] | None = None,
+) -> httpx.MockTransport:
+    return httpx.MockTransport(handler(log, fema_drop=fema_drop, fail_hosts=fail_hosts))

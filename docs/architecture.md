@@ -114,12 +114,12 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 | Module | Responsible for | Not responsible for | Public interface | Tested by |
 |---|---|---|---|---|
 | `contracts.py` | Every schema; single source for LLM tool schemas, API, OpenAPI and TypeScript | Logic | Pydantic models | Schema snapshot |
-| `hubs.py` | Active hubs, region selection, snapshots; [P2] persistence, revisions, archive, onboarding workflow | Weather or risk numbers | `list_active(region?)`, `get(id)`, `snapshot(id)`, [P2] `resolve_candidates(q)`, `create_from_candidate(...)`, `rename`, `archive` | Unit + recorded geocoding fixtures |
+| `hubs.py` | Active hubs, region selection, snapshots; official state → region table; [P2] SQLite-backed registry, revisions, archive, onboarding resolver | Weather or risk numbers; outbound HTTP (through `sources/`) | `HubRegistry.list_active(region?)` / `list_all()` / `get(id)` / `snapshot(id)`; `HubResolver.resolve_candidates(q)` / `validate(candidate)`; `HubService.open/create/update/archive`; `WeatherAvailabilityCheck` (injected) | Unit + recorded geocoding fixtures |
 | `metrics.py` | Metric definitions and calc functions; validation of metric requests | HTTP, persistence | `REGISTRY`, `catalog_text()`, `validate(MetricRequest)` | Unit |
 | `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)` (M1: `build_ranking`, `build_hub_list`); filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
 | `sources/http.py` | Shared outbound HTTP: 10 s timeout; ≤2 retries on timeout/429/5xx (Retry-After honoured, capped); retry on upstream errors reported inside HTTP 200 (callback); `Semaphore(5)`; in-flight de-duplication; cache access | Source-specific parsing | `SourceHttp.post_json/get_json(url, …, retry_on_body)`, `dedupe(key, factory)`, `cache_get/put` | MockTransport |
 | `sources/fema.py` | FEMA NRI county records: one consolidated query; ArcGIS error-in-200; D10 status mapping; cache keyed county × NRI version, written only for COMPLETE validated responses (partial responses are returned, never cached) | Ranking | `FemaClient.counties(fips) -> (records, SourceRef)` | MockTransport + recorded fixture; `-m live` |
-| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive; hub location resolution | Ranking | `daily_weather(...)`, `geocode_place(q)`, `census_county(lat, lon)` | Recorded JSON; `-m live` |
+| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive; hub location resolution (not cached) | Ranking | `daily_weather(...)`; `GeocodingClient.geocode_place(q)` / `census_address(a)` / `census_county(lat, lon)` | Recorded JSON; `-m live` |
 | `periods.py` | [M3] `resolve_period(spec, clock)` (pure) | HTTP, persistence | Pure functions | Unit with fixed clock |
 | `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, …) -> run_id` (the RunView is built from the store) | `FunctionModel` / `TestModel` |
 | `presentation.py` | `AgentAnswer` + evidence → `RunView` components; CSV; sources and attribution; limitations; degraded answer | LLM, HTTP | `build_run_view(db_path, run_id)`, [M6] `matrix_csv(evidence, view)` | Unit (rendered = CSV = evidence) |
@@ -187,8 +187,11 @@ query (place | street address | lat,lon)
   → Open-Meteo availability probe (1 small archive request) → hub created (active, revision 1)
 ```
 
-- **Edit:** renaming changes only the display name. A location change creates **revision n+1** after re-validation.
-- **Remove:** archives the hub. Evidence keeps its hub snapshot (id, revision, name, coordinates, FIPS), so past answers stay accurate.
+- **Implementation (M7):** `HubResolver` (search + validation) and `HubService` (stored changes) in `hubs.py`; the clients are in `sources/geocoding.py` (Open-Meteo Geocoding, Census `locations/onelineaddress` and `geographies/coordinates`) and `sources/fema.py`. Place search is worldwide; non-US results are listed as ineligible with the reason, so "Toronto" shows why it cannot be used. The server re-derives county, state, region and timezone after selection and never trusts client values. Checks: country → county FIPS → region → timezone + FEMA record + weather availability (concurrent) → duplicate county (warning only). A failed prerequisite marks later checks `skipped`.
+- **Weather availability seam:** the probe is an injected `WeatherAvailabilityCheck(lat, lon) -> WeatherAvailability(available, detail, timezone)`. It returns the Open-Meteo `timezone=auto` result, used when the candidate has no timezone (addresses, coordinates). Until M3's probe is wired at integration, a placeholder reports the check as a visible `warning`, never as passed.
+- **Registry:** held in memory and reloaded with one query after each change (dev-workflow §6); the agent reads the same object, so active hubs reach its catalog without any agent change. `get()` excludes archived hubs, so the model cannot select them.
+- **Edit:** renaming changes only the display name (no re-validation). A location change creates **revision n+1** after re-validation. *Proposed D31:* a rename also stores revision n+1, because the evidence reuse key carries `(hub_id, revision)`; without the bump a renamed hub could be reused under its old name. Every revision is kept in `hub_revisions`.
+- **Remove:** archives the hub (the last active hub cannot be archived; archived ids are never reused). Evidence keeps its hub snapshot (id, revision, name, coordinates, FIPS), so past answers stay accurate.
 - **The LLM never supplies** coordinates or FIPS; tools accept only hub IDs.
 
 ### 4.4 Decision support and proactive insight (P5, P8)
@@ -210,16 +213,18 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 | Method and path | Purpose | Priority |
 |---|---|---|
 | `GET /api/health` | Status, version, active model ID, `api_key_configured` (never the key) since M0; NRI version and cache-warm status are added with the sources (M1/M3) | P1 |
-| `GET /api/hubs` | Active hubs (+ `?include_archived`); the welcome overview is computed from this | P1 |
+| `GET /api/hubs` | Active hubs (`?include_archived=true` adds archived ones); the welcome overview is computed from this | P1 |
 | `GET /api/metrics` | Metric catalog | P1 |
 | `POST /api/conversations` · `GET /api/conversations` · `GET /api/conversations/{id}` | Create · list · detail (all `RunView`s) | P1 |
 | `POST /api/conversations/{id}/messages` | Ask; returns a completed `RunView` (synchronous, ≤ deadline) | P1 |
 | `PATCH /api/conversations/{id}` · `DELETE /api/conversations/{id}` | Rename · delete (cascade) | P2 |
 | `GET /api/conversations/{id}/evidence/{eid}.csv` | CSV of a `Matrix` (same view options as the component) | P2 |
-| `POST /api/hubs/resolve` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` | Onboarding candidates · create · rename or relocate · archive | P2 |
+| `POST /api/hubs/resolve` · `POST /api/hubs/validate` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` | Onboarding candidates · validation report (stores nothing) · create (re-validated) · rename or relocate · archive. Errors: 422 rejected location or bad query, 404 unknown hub, 409 archived hub / last active hub, 503 search source unavailable | P2 |
 | `GET /api/runs/{id}` | Run status + events so far (polling for live progress, C8) | P2 |
 
 Errors use HTTP 4xx only for bad API input. Agent and run failures are reported inside `RunView` (§5.6).
+
+**Hub management contracts (M7):** `ResolveHubRequest{query}` → `ResolveHubResponse{query, kind, candidates: [HubCandidate], selection_required, attribution: [SourceRef]}`; `ValidateHubRequest{candidate, hub_id?}` → `HubValidation{ok, checks: [ValidationCheck{check, status: passed|failed|warning|skipped, detail}], proposed?: HubLocation, attribution}`; `CreateHubRequest{candidate, name?}` → `Hub`; `UpdateHubRequest{name?, candidate?}` (at least one) → `Hub`. `HubCandidate` carries `kind` (place | address | coordinates), label, suggested name, lat/lon, country, state, county, timezone, population, source and `eligible` / `ineligible_reason`.
 
 ### 5.2 Tool requests (LLM → app)
 
@@ -366,11 +371,16 @@ CREATE INDEX run_events_reuse ON run_events (conversation_id, request_key);
 CREATE TABLE source_cache (                 -- FEMA per county×NRI_VER; weather per lat/lon/tz/model×year (C6)
   key TEXT PRIMARY KEY, source TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL,
   dataset_version TEXT, fetched_at TEXT NOT NULL, fresh_until TEXT);
--- [P2] only with hub management (P3):
+-- [P2] hub management (P3, D26; migration added in M7, seeded from hubs.json on first start):
 CREATE TABLE hubs (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, name TEXT NOT NULL,
-  lat REAL, lon REAL, county_fips TEXT, county_name TEXT, state TEXT, region TEXT, timezone TEXT,
-  status TEXT NOT NULL,                     -- active | archived
+  lat REAL, lon REAL, county_fips TEXT, county_name TEXT, state TEXT,
+  census_region TEXT, census_division TEXT, timezone TEXT,
+  status TEXT NOT NULL,                     -- active | archived (CHECK)
   resolution_json TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE hub_revisions (               -- append-only: every revision of every hub
+  hub_id TEXT REFERENCES hubs(id), revision INTEGER, name TEXT, lat REAL, lon REAL, county_fips TEXT,
+  county_name TEXT, state TEXT, census_region TEXT, census_division TEXT, timezone TEXT,
+  resolution_json TEXT, created_at TEXT, PRIMARY KEY (hub_id, revision));
 ```
 
 **What each requirement needs:**
@@ -398,7 +408,7 @@ CREATE TABLE hubs (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, name TEXT NOT
 |---|---|---|---|
 | FEMA NRI v1.20 counties | One POST `STCOFIPS IN (…)` for the missing counties; selected fields | Per `county × NRI_VER`; persistent; refreshed on version change | Dataset version and access time |
 | Open-Meteo archive (ERA5) | One request per hub for the missing contiguous range; all 7 daily variables; `models=era5`; hub timezone | Split into **calendar-year chunks** per `lat/lon/tz/model × year` (C6, built in M3 with grouping), so overlapping periods (2025, then 2021–2025) are reused. A chunk is stored **permanently only when it is complete**: every day in the chunk lies before today − 7 days AND every requested variable is non-null for every day. Chunks with any null or recent day keep `fresh_until` = next day and are re-fetched; they are never promoted to permanent by age alone | Period, coverage, "modelled ERA5, not station-measured" |
-| [P2] Open-Meteo Geocoding, Census Geocoder | Onboarding only | Not cached (rare, interactive) | — |
+| [P2] Open-Meteo Geocoding, Census Geocoder | Onboarding only | Not cached (rare, interactive) | Attribution shown in the Hubs view: Open-Meteo (CC BY 4.0) with location data based on GeoNames (CC BY 4.0); Census Geocoder non-endorsement notice |
 
 **Availability:**
 - ERA5 is available from 1940-01-01; the last ~5 days may be null and are reported through coverage.
@@ -487,7 +497,8 @@ A Hubs view with these functions:
 - **Add hub**: search a place or address → candidate list (state, county, timezone, population) → select → validation results (FIPS, FEMA record, weather availability) → activate;
 - rename;
 - relocate (re-resolve → new revision);
-- archive.
+- archive;
+- attribution under the search results: "Location search by Open-Meteo.com (CC BY 4.0); location data based on GeoNames (CC BY 4.0)" with a link, and the Census Geocoder non-endorsement notice when Census data is used.
 
 ### 9.5 States
 | State | Display |
