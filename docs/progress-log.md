@@ -506,3 +506,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **E2E (only what M5b changed):** J6 asserts the readable banners (no raw provider text in either banner, Retry on both) and the new trace lines ("Tool rank_hubs → E1", "Model request error" with the raw text in the trace); J8 maps readable CSV statuses back before formatting and checks no `hub_id`/scientific notation in data rows, the `# Hub` header lines and the D50 columns; J2's "no tool step" uses the new trace label; `support.openSection` clicks the section's own summary (`:scope > summary`), since the trace now nests "Usage details". Trace step labels contain real spaces between label, status word and evidence id.
 - **Process:** commit 923d01c on this branch was made with git hooks bypassed; all later commits run the hooks (`core.hooksPath` = `.githooks`).
 
+
+## 2026-12-02 M5b merged; D57–D60 approved
+- **M5b** (`923d01c`, `26086a1`, `289c0c3`, merge `093945d`): Analysis Trace wiring (arguments, tokens, source requests, cache/reuse), truthful tool status (QA-11), source issues vs missing data (QA-17), degraded answers with readable run errors, usage/cost for every run (hidden in "Usage details", D44), D50 breakdown ranks and shares, D51 readable period labels, QA-05/18 backend, the flaky dedupe test made deterministic (+ 50× stress). D41: no `ErrorCode.SOURCE` needed.
+- **Process note:** `923d01c` was committed with hooks bypassed (agent error; forbidden). The orchestrator re-verified the final merged tree: strict full check 8/8 (719 tests) and `npm run e2e` 10/10. Hooks are configured correctly.
+- **Owner approved D57–D60.**

@@ -12,6 +12,7 @@
 | D44: scope additions (bar labels, hub restore, hide cost) | **Approved** 2026-12-02 |
 | D45–D55: wave 3 implementation decisions | **Approved** 2026-12-02 |
 | D56: restore into an occupied county is refused (409) | **Approved** 2026-12-02 |
+| D57–D60: M5b implementation decisions | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -295,7 +296,9 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 |---|---|---|
 | D56 | **Restoring an archived hub into a county that another active hub already uses is refused (409)**, while onboarding and relocation only warn about a duplicate county (§4.3). Reason: restore is one click with no review step, so a silent second hub with identical FEMA values would be easy to create. The response names the other hub and the FIPS code; restore works once that hub is archived or relocated | M7b agent; owner decision |
 
-### Proposed (awaiting owner): M5b
+### M5b implementation decisions (D57–D60)
+
+**Status:** approved by the owner on 2026-12-02.
 
 | ID | Proposal | Source |
 |---|---|---|

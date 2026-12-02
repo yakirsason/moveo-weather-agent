@@ -1,4 +1,4 @@
-# STATE (updated 2026-12-02 UTC: M4b, M6b, M8b merged)
+# STATE (updated 2026-12-02 UTC: M0–M7 done; M8 evaluation next; M9 on hold)
 
 ## Milestone board
 | Item | Status | Branch | Notes |
@@ -10,22 +10,22 @@
 | M2 FEMA analytics + filters/top-N (+ M3 integration) | **done** | `main` | compare_hubs, analyze_hub, get_metrics, FEMA + weather filters (E15), D31–D36 incl. D34 comparability and D36 grounding validator; Gemini $0.34 total |
 | M3 Historical weather + grouping/trends | **done** | `main` | Weather client + year-chunk cache, periods, weather metrics, time series; Denver 2025 = 9.32 % live |
 | M4 Conversations + evidence reuse | **done** | `main` | M4a API + M4b: history replay (repaired on load), evidence index, view options, reuse/invalidation, D40 safe delete, QA-08/10/12/14/15 checks, conversation sidebar (J5) |
-| M5 Reliability + Analysis Trace | **M5a done**; **M5b done on branch** (awaiting review/merge) | `m5b-trace-reliability` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring (arguments, tokens, cache, retries), truthful tool status (QA-11), per-hub source failures (QA-17), degraded answers, usage/cost in RunView (D44 hidden), AnalysisTrace + StatusBanner, CSV QA-18, D50/D51; acceptance table green |
+| M5 Reliability + Analysis Trace | **done** | `main` | M5a sources + M5b: trace with arguments/tokens/sources/cache, truthful tool status, source issues, degraded answers, readable run errors, D44 hidden cost, D50/D51, QA-05/09/11/13/17/18; M5 acceptance table passes |
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | runner + Playwright suite **done**; full live run todo | `main` | `run-evals` 16/16 ready; Playwright 10/10 (J1–J8 incl. J5, J7b) in scripted mode, 2 consecutive green runs; design tokens across the shell/chat/answer/sidebar (M8c); full live eval after M5b |
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- M5b (`m5b-trace-reliability` worktree): trace (QA-09/11/13), degraded answers, QA-17/18, D44 hide cost, D50/D51 and the flaky dedupe test done; merged with `main` 790a17e (M8c) and J6/J8 aligned; awaiting orchestrator merge and live check.
+- Orchestrator: live check of M5b on `main`, then the M8 full evaluation.
 
 ## Next 3 actions
-1. Review and merge M5b; live check on `main`.
-2. M8: `warm-cache`, full live `run-evals` (2 repeats, `--max-cost`), E2E, D43 coverage review → evaluation report.
+1. Live check of M5b on `main`.
+2. M8: `warm-cache`, full live `run-evals` (2 repeats, `--max-cost`), E2E, D43 coverage review → evaluation report for the owner.
 3. Owner review. M9 on hold until the owner's full approval.
 
 ## Blockers / waiting on owner
-- None. D56 approved 2026-12-02 (restore refused with 409 when the county is occupied).
+- None (D57–D60 approved 2026-12-02).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
