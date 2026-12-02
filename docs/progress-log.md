@@ -403,3 +403,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - Enable J5 after M4b; adapt `e2e/support.ts` selectors if M4b/M6b change the shell (composer label "Question", "Ask", `article` per answer, `figure` per component).
   - Finding for M5b: a `[scripted-partial]` run whose only tool call is `reused` (same request earlier in the conversation) ends `failed`, not `partial`, because no new evidence was produced in the run.
 - **Commits:** the `M8:` commit on `m8b-e2e`.
+
+## 2026-12-02 Pre-evaluation Chrome QA (3 agents) on build `e7cbab7`
+- **A, weather:** 12/12 values correct (Denver 9.32 % / 7.92 %, Minneapolis 14.25 %, freezing ranking, 2021–2025 series). Markdown, weather-only limitations and coverage now correct. QA-10 identifier leaks in 13/15 answers. About $0.47.
+- **B, analytics:** 8/11 complete; values and exclusions correct (E15 golden reasons). Partial results traced to a `grounding.py` sentence-split bug on "St." (QA-14); a deadline run after a rejection; precision and comparison issues in the narrative (QA-15). About $0.6.
+- **C, UX/CSV/hubs** (isolated instance, own DB): 12/12 functional; no model call on load; CSV values = displayed; Memphis onboarding with 7 checks; evidence unchanged after rename/archive. About $0.15.
+- **Routing:** QA-14/15 and the chat/shell part of QA-19 → M4b (sent live); QA-16 and the component/Hubs part of QA-19 → M6b (sent live); QA-17/18 → M5b. Post-completion list recorded in `implementation-plan.md` §6.2.
