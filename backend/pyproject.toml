@@ -9,7 +9,7 @@ description = "AI Weather Risk Analyst - conversational logistics weather-risk a
 requires-python = ">=3.11"
 # Exact pins (D22, A1): Gemini is the only provider, so only the [google] extra is installed.
 dependencies = [
-  "pydantic-ai-slim[google]==2.77.0",
+  "pydantic-ai-slim[google,anthropic]==2.77.0",  # anthropic: evaluation runs only (D67)
   "fastapi==0.165.0",
   "uvicorn==0.55.0",
   "httpx==0.29.0",

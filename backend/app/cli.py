@@ -26,7 +26,10 @@ OPENAPI_FILE = BACKEND_DIR.parent / "frontend" / "src" / "api" / "openapi.json"
 def _compat_check() -> int:
     settings = load_settings()
     if not settings.api_key_configured:
-        print("GOOGLE_API_KEY is not set. Copy backend/.env.example to backend/.env and add your key.")
+        print(
+            f"The API key for {settings.provider} is not set "
+            "(GOOGLE_API_KEY or ANTHROPIC_API_KEY in backend/.env)."
+        )
         return 2
     print(f"Model: {settings.model_id}  (thinking level: {settings.thinking_level or 'model default'})")
     model_info = asyncio.run(describe_model(settings))
@@ -126,7 +129,10 @@ def _run_evals(args: argparse.Namespace) -> int:
         return 0
     settings = load_settings()
     if not settings.api_key_configured:
-        print("GOOGLE_API_KEY is not set. Copy backend/.env.example to backend/.env and add your key.")
+        print(
+            f"The API key for {settings.provider} is not set "
+            "(GOOGLE_API_KEY or ANTHROPIC_API_KEY in backend/.env)."
+        )
         return 2
     print(f"Model: {settings.model_id}  repeats={options.repeats}  max_cost={options.max_cost}")
     report = runner.run_evals(options, settings=settings)

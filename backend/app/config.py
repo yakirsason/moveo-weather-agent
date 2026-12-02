@@ -26,6 +26,8 @@ class Settings(BaseModel):
 
     model_id: str = "google:gemini-3.8-flash"  # D66: owner default
     google_api_key: SecretStr | None = None
+    # D67: evaluation-only second provider; never printed or traced (see redacted())
+    anthropic_api_key: SecretStr | None = None
     thinking_level: ThinkingLevel | None = "MEDIUM"  # D66 (None = model default)
     model_max_retries: int = Field(2, ge=0)
     request_limit: int = Field(10, ge=1)
@@ -45,13 +47,22 @@ class Settings(BaseModel):
     today_override: date | None = None
 
     @property
+    def provider(self) -> str:
+        """The provider prefix of `model_id` ('google', 'anthropic', 'function')."""
+        return self.model_id.split(":", 1)[0]
+
+    @property
     def api_key_configured(self) -> bool:
-        return self.google_api_key is not None and bool(self.google_api_key.get_secret_value())
+        """Whether the key of the configured model's provider is set (D67: Anthropic for evaluation runs)."""
+        key = self.anthropic_api_key if self.provider == "anthropic" else self.google_api_key
+        return key is not None and bool(key.get_secret_value())
 
     def redacted(self) -> dict:
-        """Safe-to-print view: the key is reported only as configured / not configured."""
-        data = self.model_dump(mode="json", exclude={"google_api_key"})
-        data["google_api_key"] = "***configured***" if self.api_key_configured else None
+        """Safe-to-print view: keys are reported only as configured / not configured."""
+        data = self.model_dump(mode="json", exclude={"google_api_key", "anthropic_api_key"})
+        for name in ("google_api_key", "anthropic_api_key"):
+            key = getattr(self, name)
+            data[name] = "***configured***" if key is not None and key.get_secret_value() else None
         return data
 
 
@@ -62,6 +73,7 @@ class ModelPrice(BaseModel):
     input_per_mtok: Decimal
     output_per_mtok: Decimal
     cache_read_per_mtok: Decimal | None = None  # None: cached input is billed at the input price
+    cache_write_per_mtok: Decimal | None = None  # None: cache writes are billed at the input price (Gemini)
 
 
 # [M5] Price table for estimated cost (QA-09), keyed by model name without the provider prefix. Single
@@ -89,6 +101,28 @@ MODEL_PRICES: Mapping[str, ModelPrice] = {
     "gemini-3.1-flash-lite": ModelPrice(
         input_per_mtok=Decimal("0.25"), output_per_mtok=Decimal("1.5"), cache_read_per_mtok=Decimal("0.025")
     ),
+    # D67: Anthropic models for evaluation runs only (Gemini stays the application default). Standard-tier
+    # first-party prices for prompts up to 100K tokens (every request here is far below that; Haiku 5.5 costs
+    # more above it), from the Claude API reference and genai-prices (drift-tested at a 10K-token prompt).
+    # Cache writes (5-minute) are 1.25x input; cache reads 0.1x.
+    "claude-haiku-5-5": ModelPrice(
+        input_per_mtok=Decimal("0.10"),
+        output_per_mtok=Decimal("0.50"),
+        cache_read_per_mtok=Decimal("0.01"),
+        cache_write_per_mtok=Decimal("0.125"),
+    ),
+    "claude-sonnet-5-5": ModelPrice(
+        input_per_mtok=Decimal("2"),
+        output_per_mtok=Decimal("10"),
+        cache_read_per_mtok=Decimal("0.10"),
+        cache_write_per_mtok=Decimal("2.5"),
+    ),
+    "claude-opus-5-5": ModelPrice(
+        input_per_mtok=Decimal("4"),
+        output_per_mtok=Decimal("20"),
+        cache_read_per_mtok=Decimal("0.20"),
+        cache_write_per_mtok=Decimal("5"),
+    ),
 }
 
 
@@ -96,6 +130,7 @@ MODEL_PRICES: Mapping[str, ModelPrice] = {
 _ENV_FIELDS = {
     "MODEL_ID": "model_id",
     "GOOGLE_API_KEY": "google_api_key",
+    "ANTHROPIC_API_KEY": "anthropic_api_key",
     "THINKING_LEVEL": "thinking_level",
     "MODEL_MAX_RETRIES": "model_max_retries",
     "REQUEST_LIMIT": "request_limit",

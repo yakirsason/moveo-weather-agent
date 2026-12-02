@@ -1,7 +1,7 @@
 # AI Weather Risk Analyst: working rules for Claude Code
 
 Conversational analyst for logistics weather risk (MOVEO assignment).
-- **Backend:** Python/FastAPI + Pydantic AI (Google Gemini only) + SQLite.
+- **Backend:** Python/FastAPI + Pydantic AI (Google Gemini as the application model; Anthropic for evaluation runs only, D67) + SQLite.
 - **Frontend:** React/TS/Vite/Tailwind/Recharts.
 - Local execution only.
 
@@ -24,7 +24,7 @@ Conversational analyst for logistics weather risk (MOVEO assignment).
 - **Forbidden FEMA fields for comparing hubs:** `_ALR_NPCTL` (a building + population + agriculture blend), `_RISKS`, `_RISKR`, `_EALR` and composite `ALR_VALB`.
 - **Typed results:** `Matrix` results are strongly typed (D24). No `dict[str, Any]` crosses a module boundary.
 - **Boundaries:** only `backend/app/agent.py` imports `pydantic_ai`; only `backend/app/sources.py` makes outbound HTTP.
-- **Dependencies are pinned** (`pydantic-ai-slim[google]==2.77.0`). Add no dependency without owner approval.
+- **Dependencies are pinned** (`pydantic-ai-slim[google,anthropic]==2.77.0`). Add no dependency without owner approval.
 - **`contracts.py` is frozen after M1:** additive changes only, and update `docs/architecture.md` §5 in the same commit.
 - **Ask the owner in chat first** before any credential or `.env` change. The owner inserts API keys himself. Paid Gemini calls are authorised for development, kept minimal, with a budget stated per task.
 - **Merging and pushing:** the owner granted the **orchestrating session** standing approval (2026-12-02) to merge milestone branches into `main` and push, after review plus green `python scripts/check.py`. Milestone/worktree agents never merge or push.

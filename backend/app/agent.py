@@ -39,8 +39,10 @@ from pydantic_ai.messages import (
     repair_messages,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
+from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 
 from app import engine, grounding, metrics, presentation, scripted, store, usage, weather
@@ -81,25 +83,33 @@ T = TypeVar("T")
 
 
 class MissingApiKeyError(RuntimeError):
-    """Raised when a live Gemini model is requested without GOOGLE_API_KEY."""
+    """Raised when a live model is requested without its provider's API key."""
 
 
 SCRIPTED_MODEL_ID = "function:scripted"
 
 
 def build_model(settings: Settings) -> Model:
-    """Build the single configured provider model. Only `google:` model ids are supported (D22), plus the
-    no-key scripted demo model (`MODEL_ID=function:scripted`)."""
+    """Build the single configured model: Gemini (`google:...`, the application default, D22/D66) or, for
+    evaluation runs only, Anthropic (`anthropic:...`, D67), plus the no-key scripted demo model
+    (`MODEL_ID=function:scripted`). One model per run: no routing, no fallback."""
     if settings.model_id == SCRIPTED_MODEL_ID:
         return scripted_model()
-    if not settings.model_id.startswith("google:"):
-        raise ValueError(
-            f"Unsupported MODEL_ID {settings.model_id!r}: Gemini ('google:...') is the only provider"
+    if settings.provider == "google":
+        if not settings.api_key_configured:
+            raise MissingApiKeyError("GOOGLE_API_KEY is not set (copy backend/.env.example to backend/.env)")
+        provider = GoogleProvider(api_key=settings.google_api_key.get_secret_value())  # type: ignore[union-attr]
+        return GoogleModel(settings.model_id.removeprefix("google:"), provider=provider)
+    if settings.provider == "anthropic":
+        if not settings.api_key_configured:
+            raise MissingApiKeyError("ANTHROPIC_API_KEY is not set (backend/.env)")
+        key = settings.anthropic_api_key.get_secret_value()  # type: ignore[union-attr]
+        return AnthropicModel(
+            settings.model_id.removeprefix("anthropic:"), provider=AnthropicProvider(api_key=key)
         )
-    if not settings.api_key_configured:
-        raise MissingApiKeyError("GOOGLE_API_KEY is not set (copy backend/.env.example to backend/.env)")
-    provider = GoogleProvider(api_key=settings.google_api_key.get_secret_value())  # type: ignore[union-attr]
-    return GoogleModel(settings.model_id.removeprefix("google:"), provider=provider)
+    raise ValueError(
+        f"Unsupported MODEL_ID {settings.model_id!r}: use 'google:...' (default) or 'anthropic:...' (D67)"
+    )
 
 
 _HUB_LINE = re.compile(r"^- ([a-z0-9_]+): (.+?) \(", re.MULTILINE)
@@ -173,8 +183,28 @@ def scripted_model() -> FunctionModel:
     return FunctionModel(respond, model_name="scripted")
 
 
-def build_model_settings(settings: Settings) -> GoogleModelSettings:
-    """Explicit SDK retries (the Google SDK default is 0) and optional thinking level."""
+# D67: THINKING_LEVEL -> Anthropic effort, with adaptive thinking (budget_tokens is rejected on 5.x models).
+ANTHROPIC_EFFORT = {"LOW": "low", "MEDIUM": "medium", "HIGH": "high"}
+
+
+def build_model_settings(settings: Settings) -> GoogleModelSettings | AnthropicModelSettings:
+    """Explicit SDK retries (the Google SDK default is 0) and the configured provider's thinking level."""
+    if settings.provider == "anthropic":
+        model_settings = AnthropicModelSettings(
+            max_retries=settings.model_max_retries,
+            # Prompt caching of the stable prefix (instructions + tool definitions): the explicit form of
+            # Gemini's implicit caching, so both providers run under comparable conditions.
+            anthropic_cache_instructions=True,
+            anthropic_cache_tool_definitions=True,
+        )
+        if settings.thinking_level:
+            if settings.thinking_level not in ANTHROPIC_EFFORT:
+                raise ValueError(
+                    f"THINKING_LEVEL {settings.thinking_level} has no Anthropic effort (use LOW/MEDIUM/HIGH)"
+                )
+            model_settings["anthropic_thinking"] = {"type": "adaptive"}
+            model_settings["anthropic_effort"] = ANTHROPIC_EFFORT[settings.thinking_level]  # type: ignore[typeddict-item]
+        return model_settings
     model_settings = GoogleModelSettings(max_retries=settings.model_max_retries)
     if settings.thinking_level:
         model_settings["google_thinking_config"] = {"thinking_level": settings.thinking_level}
@@ -193,6 +223,7 @@ class UsageTally:
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0  # D67: Anthropic prompt-cache writes (priced above input)
 
 
 @dataclass
@@ -862,11 +893,13 @@ def _trace_hooks() -> Hooks:
         tally.input_tokens += tokens.input_tokens
         tally.output_tokens += tokens.output_tokens
         tally.cache_read_tokens += tokens.cache_read_tokens
+        tally.cache_write_tokens += tokens.cache_write_tokens
         payload = {
             "model": response.model_name,
             "input_tokens": tokens.input_tokens,
             "output_tokens": tokens.output_tokens,
             "cache_read_tokens": tokens.cache_read_tokens,
+            "cache_write_tokens": tokens.cache_write_tokens,
             "tool_calls": tool_calls,
         }
         await event(
@@ -1348,6 +1381,7 @@ async def run_question(
         input_tokens=deps.usage.input_tokens,
         output_tokens=deps.usage.output_tokens,
         cache_read_tokens=deps.usage.cache_read_tokens,
+        cache_write_tokens=deps.usage.cache_write_tokens,
     ).model_dump_json()
     # A delete landing between here and the update leaves finish_run a no-op (0 rows, nothing recreated).
     await _db(
@@ -1633,7 +1667,20 @@ async def run_compat_check(settings: Settings, model: Model | None = None) -> di
 
 
 async def describe_model(settings: Settings) -> dict:
-    """Ask the Gemini API whether the configured model id exists (one metadata call, no tokens)."""
+    """Ask the provider whether the configured model id exists (one metadata call, no tokens)."""
+    if settings.provider == "anthropic":
+        client = AnthropicProvider(api_key=settings.anthropic_api_key.get_secret_value()).client  # type: ignore[union-attr]
+        try:
+            info = await client.models.retrieve(settings.model_id.removeprefix("anthropic:"))
+            return {
+                "found": True,
+                "name": info.id,
+                "display_name": info.display_name,
+                "input_token_limit": getattr(info, "max_input_tokens", None),
+                "output_token_limit": getattr(info, "max_tokens", None),
+            }
+        except Exception as exc:
+            return {"found": False, "error": f"{type(exc).__name__}: {exc}"}
     provider = GoogleProvider(api_key=settings.google_api_key.get_secret_value())  # type: ignore[union-attr]
     name = settings.model_id.removeprefix("google:")
     try:

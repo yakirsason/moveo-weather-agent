@@ -374,11 +374,14 @@ def _turn_entry(
 
 
 def _estimated_cost(usage: UsageView | None) -> float | None:
-    """Cost from the single price table (`config.MODEL_PRICES` via `usage.estimate_cost_usd`). The run's
-    usage carries no cache-read split, so cached input is priced as input (an upper bound). None for models
-    without a price entry (scripted/test models)."""
+    """Cost from the single price table (`config.MODEL_PRICES`). The run's own `cost_usd` is computed by
+    `usage.usage_view` from the same table WITH the cache-read/write split (D67: Anthropic cache writes cost
+    more than input), so it is used when present; otherwise the tokens are priced without the split. None for
+    models without a price entry (scripted/test models)."""
     if usage is None or not usage.model_id:
         return None
+    if usage.cost_usd is not None:
+        return usage.cost_usd
     cost = estimate_cost_usd(
         usage.model_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
     )

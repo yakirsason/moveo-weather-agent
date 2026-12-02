@@ -72,15 +72,39 @@ def test_usage_view_carries_the_estimate():
 
 
 def test_price_table_matches_the_price_data_pydantic_ai_uses():
-    """Single source of truth: the table must equal genai-prices (Pydantic AI's `usage.cost`)."""
+    """Single source of truth: the table must equal genai-prices (Pydantic AI's `usage.cost`), per 1M tokens.
+    Measured on a 10K-token request: every request here is far below Anthropic's 100K-token tier boundary
+    (Claude Haiku 5.5 is priced higher above it); the result is scaled to a per-1M price."""
     genai_prices = pytest.importorskip("genai_prices")
+    k, scale = 10_000, 100
     for name, price in MODEL_PRICES.items():
-        for usage, ours in [
-            (genai_prices.Usage(input_tokens=1_000_000), price.input_per_mtok),
-            (genai_prices.Usage(output_tokens=1_000_000), price.output_per_mtok),
-            (
-                genai_prices.Usage(input_tokens=1_000_000, cache_read_tokens=1_000_000),
-                price.cache_read_per_mtok,
-            ),
-        ]:
-            assert genai_prices.calc_price(usage, name, provider_id="google").total_price == ours, name
+        provider = "anthropic" if name.startswith("claude-") else "google"
+        checks = [
+            (genai_prices.Usage(input_tokens=k), price.input_per_mtok),
+            (genai_prices.Usage(output_tokens=k), price.output_per_mtok),
+            (genai_prices.Usage(input_tokens=k, cache_read_tokens=k), price.cache_read_per_mtok),
+        ]
+        if price.cache_write_per_mtok is not None:
+            checks.append(
+                (genai_prices.Usage(input_tokens=k, cache_write_tokens=k), price.cache_write_per_mtok)
+            )
+        for usage, ours in checks:
+            theirs = genai_prices.calc_price(usage, name, provider_id=provider).total_price * scale
+            assert theirs == ours, (name, usage, theirs, ours)
+
+
+def test_anthropic_cache_writes_are_priced_above_input():
+    """D67: a cache write costs 1.25x input and a cache read 0.1x on Claude; Gemini (no write price) bills
+    writes at the input price."""
+    cost = estimate_cost_usd(
+        "anthropic:claude-sonnet-5-5",
+        input_tokens=30_000,
+        output_tokens=1_000,
+        cache_read_tokens=10_000,
+        cache_write_tokens=10_000,
+    )
+    assert cost == (10_000 * 2 + 10_000 * Decimal("0.10") + 10_000 * Decimal("2.5") + 1_000 * 10) / Decimal(
+        1_000_000
+    )
+    with pytest.raises(ValueError):
+        estimate_cost_usd("anthropic:claude-haiku-5-5", input_tokens=5, output_tokens=0, cache_write_tokens=6)

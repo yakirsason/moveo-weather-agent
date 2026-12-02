@@ -19,6 +19,7 @@
 | D64: E13/E15 rules aligned to QA-12/QA-05 | **Approved** 2026-12-02 |
 | D65: default model gemini-3.5-flash-lite; no hydrogen without explicit approval | **Approved** 2026-12-02 (model choice superseded by D66) |
 | D66: default model gemini-3.8-flash, thinking MEDIUM, no routing/fallback | **Approved** 2026-12-02 |
+| D67: Anthropic provider for evaluation runs only; Gemini stays default | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -353,6 +354,14 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | ID | Decision | Effect |
 |---|---|---|
 | D66 | **The application default is `google:gemini-3.8-flash` with `THINKING_LEVEL=MEDIUM`.** No model routing and no fallback. No switch to another model without the owner's explicit approval. Prices from the official Gemini API pricing page, through 2026-12-31: $0.75 input, $3.75 output (including thinking), $0.075 cache per 1M tokens; **they double from 2027-01-01**. M9 stays on hold | `config.py` defaults + `MODEL_PRICES`; `.env.example`; runtime verified (provider model name and thinking tokens) |
+
+### D67: Anthropic provider for evaluation runs only
+
+**Approved** by the owner on 2026-12-02 (amends D22's "Gemini only" for evaluation; the application default stays Gemini, D66).
+
+| ID | Decision | Effect |
+|---|---|---|
+| D67 | **Minimal Anthropic support through the existing Pydantic AI integration, for evaluation runs only.** `MODEL_ID=anthropic:<model>` selects `AnthropicModel`; `THINKING_LEVEL` LOW/MEDIUM/HIGH maps to adaptive thinking + `effort` low/medium/high (`budget_tokens` is rejected on the 5.x models); instructions and tool definitions use explicit prompt caching (the counterpart of Gemini's implicit caching). New dependency extra `pydantic-ai-slim[anthropic]==2.77.0` (owner request). `ANTHROPIC_API_KEY` is a secret: masked in `redacted()`/reports, never printed; the secrets scan covers `sk-ant-` keys. Prices for Claude Haiku/Sonnet/Opus 5.5 incl. cache writes (1.25× input) in `MODEL_PRICES`, drift-tested against genai-prices. **No routing, no fallback; Gemini stays the application default** | `agent.build_model`, `build_model_settings`, `describe_model`; `config`, `usage` (cache-write cost); tests `test_anthropic_provider.py`, `test_usage.py` |
 
 ## Open owner decisions
 

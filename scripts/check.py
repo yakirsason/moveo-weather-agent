@@ -19,6 +19,7 @@ BACKEND, FRONTEND = ROOT / "backend", ROOT / "frontend"
 FAST = "--fast" in sys.argv[1:]
 # Credential-shaped strings that must never be committed (Google API keys, generic sk- keys, private keys).
 SECRET_PATTERNS = [re.compile(p) for p in (r"AIza[0-9A-Za-z_\-]{35}", r"\bsk-[A-Za-z0-9]{20,}",
+                                           r"\bsk-ant-[A-Za-z0-9_\-]{20,}",  # Anthropic keys (D67)
                                            r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----")]
 results: list[tuple[str, str, str]] = []  # (step, status, detail)
 
