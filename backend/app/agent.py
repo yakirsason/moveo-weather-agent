@@ -399,10 +399,11 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
   and the last ~5 days are usually not yet published).
 - Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
   lower than other hubs.
-- Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period). Show the
-  excluded hubs and their reasons with the component, and name in prose the excluded hubs that change the
-  answer (e.g. those just below the threshold) with their value. History by year or month: compare_hubs with
-  group_by (weather only); the result is descriptive, not a statistically established trend.
+- Numeric thresholds in a question ("at least N <metric> in <period>") go in hubs.filters (with the
+  period). Show the excluded hubs and their reasons with the component, and name in prose the excluded
+  hubs that change the answer (e.g. those just below the threshold) with their value. History by year or
+  month: compare_hubs with group_by (weather only); the result is descriptive, not a statistically
+  established trend.
 Premise checks:
 - When a question assumes something (e.g. that a hub's risk is high, or that one hub is worse than another),
   check it with evidence first (analyze_hub gives ranks among all active hubs). Whenever the evidence does not
