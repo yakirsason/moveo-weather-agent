@@ -577,7 +577,7 @@ The visual style is professional, quiet and data-focused: neutral palette, one a
 1. **Premise-check callout**, when present.
 2. **Narrative** (markdown, rendered by a small dependency-free parser: headings, lists, emphasis, code; QA-04). Its first paragraph (with any heading above it) is shown before the components as the direct answer; the rest follows the components.
 3. **Components** in the order the agent chose:
-   - `DataTable`: rank column, equal ranks shown, status badges (N/A, insufficient, unavailable), units in headers, excluded hubs listed under the table;
+   - `DataTable`: rank column, equal ranks shown, status badges (N/A, insufficient, unavailable), units in headers, excluded hubs listed under the table as "Not ranked" rows with their reason (QA-05: listed once per answer; a chart or cards of the same evidence don't repeat them);
    - `MatrixChart`: Recharts bar or line, with units and the period in the subtitle;
    - `MetricCards`;
    - `Breakdown`: hazard shares as a horizontal bar.
@@ -650,6 +650,6 @@ A Hubs view with these functions:
 - the deterministic backend `backend/tests/e2e_server.py` on port 8040 (`E2E_BACKEND_PORT`): the real FastAPI app with the scripted model, a fresh temporary SQLite database per run, `TODAY_OVERRIDE=2026-12-02` and an httpx `MockTransport` that replays the recorded fixtures (FEMA incl. Shelby County, Open-Meteo Geocoding, Census, ERA5 archive). Archive days without a recording (e.g. Denver 2021–2023, a newly added hub) get the synthetic test series; specs assert only recorded values. No request leaves the machine and no API key is used;
 - Vite on port 5210 (`E2E_WEB_PORT`) with `API_PROXY_TARGET` pointing `/api` at that backend (the default dev proxy stays `127.0.0.1:8000`).
 
-It uses the installed Chrome (`channel: 'chrome'`, no browser download), one worker (the journeys share one database; J7 archives the hub it adds), user-visible role and text selectors (shared steps in `e2e/support.ts`), and asserts against both the rendered UI and the `RunView` the page received (tool calls, statuses). J5 (resume from the sidebar) is `test.fixme` until the M4b sidebar exists. The suite is not part of `scripts/check.py` by default (it needs Chrome and takes about a minute).
+It uses the installed Chrome (`channel: 'chrome'`, no browser download), one worker (the journeys share one database; J7 archives the hub it adds), user-visible role and text selectors (shared steps in `e2e/support.ts`), and asserts against both the rendered UI and the `RunView` the page received (tool calls, statuses). J5 (M8c) reopens the last conversation in a fresh tab, continues it with a presentation change that re-uses its evidence (no tool call), renames it, checks a new analysis is isolated, resumes it from the navigation column and deletes it; "Compare that with Chicago" needs a real model and is left to the live evaluation. The suite is not part of `scripts/check.py` by default (it needs Chrome and takes about a minute).
 
 The cases and journeys are in [implementation-plan.md](implementation-plan.md) §5–§6.

@@ -24,6 +24,11 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
   const caveats = run.caveats ?? []
   const suggestions = run.suggestions ?? []
   const { lead, rest } = splitLead(run.answer_markdown ? parseMarkdown(run.answer_markdown) : [])
+  // QA-05: hubs a ranking excluded are listed once per answer. When a table shows the same evidence, it
+  // lists them (as "Not ranked" rows with reasons), so a chart of that evidence does not repeat the list.
+  const tableEvidence = new Set(
+    components.filter((c) => c.type === 'table').map((c) => c.evidence_id),
+  )
 
   async function copy() {
     try {
@@ -39,30 +44,32 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
     <article className="space-y-4">
       <StatusBanner run={run} onRetry={onRetry} busy={busy} />
       {run.premise_check && (
-        <div className="rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-sky-700">
-            Premise check
-          </p>
+        <div className="rounded-control border border-accent/20 bg-accent-soft px-4 py-3 text-ink-2">
+          <p className="mb-1 text-meta font-medium text-accent">Premise check</p>
           <MarkdownBlocks blocks={parseMarkdown(run.premise_check)} />
         </div>
       )}
       {lead.length > 0 && (
-        <div className="text-slate-900">
+        <div className="text-prose text-ink">
           <MarkdownBlocks blocks={lead} />
         </div>
       )}
       {components.map((c, i) => (
-        <ComponentView key={`${c.evidence_id}-${c.type}-${i}`} component={c} />
+        <ComponentView
+          key={`${c.evidence_id}-${c.type}-${i}`}
+          component={c}
+          showExcluded={!tableEvidence.has(c.evidence_id)}
+        />
       ))}
       {rest.length > 0 && (
-        <div className="text-slate-700">
+        <div className="text-prose text-ink-2">
           <MarkdownBlocks blocks={rest} />
         </div>
       )}
       {caveats.length > 0 && (
-        <div className="text-sm text-slate-600">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Caveats</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
+        <div className="max-w-[72ch] text-body text-ink-2">
+          <p className="text-meta font-medium text-muted">Caveats</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5 marker:text-faint">
             {caveats.map((c, i) => (
               <li key={i}>{c}</li>
             ))}
@@ -77,23 +84,23 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
               type="button"
               disabled={busy}
               onClick={() => onSuggestion(s)}
-              className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sm text-sky-800 hover:border-sky-300 disabled:opacity-50"
+              className="rounded-control border border-line bg-surface px-3 py-1 text-meta text-ink-2 enabled:hover:border-accent/40 enabled:hover:bg-accent-soft enabled:hover:text-ink disabled:opacity-50"
             >
               {s}
             </button>
           ))}
         </div>
       )}
-      <div className="space-y-2 border-t border-slate-200 pt-3">
+      <div className="space-y-2 border-t border-line pt-3">
         <SourcesPanel sources={run.sources ?? []} />
         <LimitationsPanel limitations={run.limitations ?? []} />
         <AnalysisTrace run={run} />
       </div>
-      <div className="flex gap-3 text-xs">
+      <div className="flex gap-2">
         <button
           type="button"
           onClick={() => void copy()}
-          className="text-slate-500 hover:text-slate-800"
+          className="rounded-control border border-line-strong bg-surface px-2.5 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink"
         >
           {copied ? 'Copied' : 'Copy answer'}
         </button>

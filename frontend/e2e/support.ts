@@ -31,6 +31,28 @@ export async function openAnalyst(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Your distribution network' })).toBeVisible()
 }
 
+/** The left navigation column (views, "New analysis" and the conversation list). */
+export function nav(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Main' })
+}
+
+/** Switch view from the navigation column ("Analyst" or "Hubs"). */
+export async function showView(page: Page, view: 'Analyst' | 'Hubs'): Promise<void> {
+  await nav(page).getByRole('button', { name: view, exact: true }).click()
+}
+
+/** A conversation row in the navigation column, by its title. */
+export function conversationItem(page: Page, title: string | RegExp): Locator {
+  return nav(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: title }) })
+}
+
+/** The disclosure summary of an answer section ("Sources", "Limitations", "Analysis trace"). */
+export function sectionSummary(answer: Locator, title: RegExp): Locator {
+  return answer.locator('summary', { hasText: title })
+}
+
 async function awaitAnswer(page: Page, send: () => Promise<void>): Promise<Turn> {
   const before = await page.locator('article').count()
   const response = page.waitForResponse(
@@ -67,21 +89,48 @@ export function tableFigure(answer: Locator): Locator {
   return answer.locator('figure').filter({ has: answer.page().getByRole('table') })
 }
 
+/** A rendered chart: its accessible name is the figure title followed by "(bar chart)" or "(line chart)". */
 export function chart(answer: Locator, type: 'bar_chart' | 'line_chart'): Locator {
-  return answer.getByRole('img', { name: new RegExp(`\\(${type}\\)$`) })
+  return answer.getByRole('img', { name: chartName(type) })
 }
 
-export type TableText = { headers: string[]; rows: string[][] }
+/** The figure (title, chart, footer notes) that holds a chart of the given type. */
+export function chartFigure(answer: Locator, type: 'bar_chart' | 'line_chart'): Locator {
+  return answer
+    .locator('figure')
+    .filter({ has: answer.page().getByRole('img', { name: chartName(type) }) })
+}
 
-/** Header and body cell texts of a rendered table. */
+function chartName(type: 'bar_chart' | 'line_chart'): RegExp {
+  return new RegExp(`\\(${type === 'bar_chart' ? 'bar chart' : 'line chart'}\\)$`)
+}
+
+export type TableText = {
+  /** Header texts: the metric name followed by its unit (and period when columns differ in period). */
+  headers: string[]
+  /** Data rows in display order ("Not ranked" rows excluded). */
+  rows: string[][]
+  /** Hubs the engine excluded, listed under the data rows as "Not ranked" with their reason. */
+  excluded: { hub: string; text: string }[]
+}
+
+/** Header and body cell texts of a rendered table; "Not ranked" rows are returned separately. */
 export async function readTable(table: Locator): Promise<TableText> {
   return table.evaluate((el) => {
     const text = (cell: Element) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const headers = [...el.querySelectorAll('thead th')].map(text)
+    const hub = headers.indexOf('Hub')
+    const body = [...el.querySelectorAll('tbody tr')].map((tr) =>
+      [...tr.querySelectorAll('td')].map(text),
+    )
+    const isExcluded = (cells: string[]) => cells.some((c) => c.includes('Not ranked'))
     return {
-      headers: [...el.querySelectorAll('thead th')].map(text),
-      rows: [...el.querySelectorAll('tbody tr')].map((tr) =>
-        [...tr.querySelectorAll('td')].map(text),
-      ),
+      headers,
+      rows: body.filter((cells) => !isExcluded(cells)),
+      // An excluded row: rank "—", the hub (spanning the leading columns), then the chip and the reason.
+      excluded: body
+        .filter(isExcluded)
+        .map((cells) => ({ hub: cells[hub] ?? '', text: cells.join(' ') })),
     }
   })
 }
@@ -100,7 +149,8 @@ export async function openSection(answer: Locator, title: RegExp): Promise<Locat
   const details = answer
     .locator('details')
     .filter({ has: answer.page().locator('summary', { hasText: title }) })
-  await details.locator('summary').click()
+  // `:scope >`: the section's own summary, not a nested disclosure (the trace's "Usage details", M5b)
+  await details.locator(':scope > summary').click()
   await expect(details).toHaveAttribute('open', '')
   return details
 }

@@ -2,8 +2,7 @@
 // `[scripted-fail]` triggers) show partial and failed states, explain what is missing, show the failing
 // event in the trace, and keep every earlier valid result on screen.
 //
-// The partial run comes first: after an identical ranking in the same conversation its rank_hubs call is
-// `reused` (no new evidence), and the run is reported as failed rather than partial (see the M8b report).
+// Banners carry readable messages (M5b): the raw provider error is shown only in the Analysis trace.
 import { expect, test } from '@playwright/test'
 import {
   ask,
@@ -25,13 +24,17 @@ test('J6: partial and failed runs are explained and earlier valid results stay',
   expect(partial.run.status).toBe('partial')
   expect(toolCalls(partial.run)).toEqual(['rank_hubs'])
   const banner = partial.answer.getByRole('status').filter({ hasText: 'Partial result' })
-  await expect(banner).toContainText('The analysis stopped early')
-  await expect(banner).toContainText('What failed:')
+  await expect(banner).toContainText('The AI model service did not respond successfully.')
+  await expect(banner).toContainText('The data retrieved before it stopped is shown below')
+  await expect(banner).not.toContainText('Scripted provider failure') // no raw error text in the banner
+  await expect(banner.getByRole('button', { name: 'Retry' })).toBeVisible()
   const kept = await readTable(partial.answer.getByRole('table'))
   expect(kept.rows.map((r) => r[kept.headers.indexOf('Hub')])).toEqual(GOLDEN_ORDER)
   const partialTrace = await openSection(partial.answer, /^Analysis trace/)
-  await expect(partialTrace).toContainText('tool call rank_hubs · ok')
-  await expect(partialTrace).toContainText(/· error/)
+  await expect(partialTrace).toContainText('Tool rank_hubs → E1') // the tool succeeded (no status word)
+  await expect(partialTrace).not.toContainText('Tool rank_hubs error')
+  await expect(partialTrace).toContainText('Model request error')
+  await expect(partialTrace).toContainText('Scripted provider failure after the first tool')
 
   const valid = await ask(page, 'Compare Miami and Houston')
   expect(valid.run.status).toBe('complete')
@@ -43,10 +46,12 @@ test('J6: partial and failed runs are explained and earlier valid results stay',
   expect(failed.run.components).toEqual([])
   const alert = failed.answer.getByRole('alert')
   await expect(alert).toContainText('The analysis could not be completed.')
-  await expect(alert).toContainText('Scripted provider failure')
+  await expect(alert).toContainText('The AI model service did not respond successfully.')
+  await expect(alert).not.toContainText('Scripted provider failure')
   await expect(alert.getByRole('button', { name: 'Retry' })).toBeVisible()
   const failedTrace = await openSection(failed.answer, /^Analysis trace/)
-  await expect(failedTrace).toContainText(/· error/)
+  await expect(failedTrace).toContainText('Model request error')
+  await expect(failedTrace).toContainText('Scripted provider failure (test trigger)')
 
   // The earlier results are still on screen, unchanged.
   const still = await readTable(partial.answer.getByRole('table'))

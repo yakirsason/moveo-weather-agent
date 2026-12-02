@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test'
 import {
   ask,
   chart,
+  chartFigure,
   clickPrompt,
   GOLDEN_ORDER,
   openAnalyst,
@@ -33,12 +34,21 @@ test('J4: ranking, freezing-day threshold with named exclusions, then a comparis
     'Minneapolis, MN',
     'Detroit, MI',
   ])
-  const excluded = filtered.answer.locator('figure').filter({ hasText: 'Not ranked (3)' }).first()
-  await expect(excluded).toBeVisible()
-  const dallas = excluded.getByRole('listitem').filter({ hasText: 'Dallas, TX' })
-  await expect(dallas).toContainText('29') // Dallas had 29 freezing days: named with its reason
-  await expect(excluded.getByRole('listitem').filter({ hasText: 'Houston, TX' })).toBeVisible()
-  await expect(excluded.getByRole('listitem').filter({ hasText: 'Miami, FL' })).toBeVisible()
+  // The three hubs below the threshold are listed under the table as "Not ranked", each with its reason.
+  expect(table.excluded.map((e) => e.hub).sort()).toEqual([
+    'Dallas, TX',
+    'Houston, TX',
+    'Miami, FL',
+  ])
+  const dallas = table.excluded.find((e) => e.hub === 'Dallas, TX')
+  expect(dallas?.text).toContain('29') // Dallas had 29 freezing days: named with its reason
+  // QA-05: the chart shows the same evidence as the table, so the exclusions are listed once (table only).
+  await expect(chart(filtered.answer, 'bar_chart')).toBeVisible()
+  expect(filtered.run.components.map((c) => c.type)).toEqual(['bar_chart', 'table'])
+  expect(new Set(filtered.run.components.map((c) => c.evidence_id)).size).toBe(1)
+  await expect(filtered.answer.getByText('Not ranked', { exact: true })).toHaveCount(3)
+  await expect(chartFigure(filtered.answer, 'bar_chart')).toHaveCount(1)
+  await expect(chartFigure(filtered.answer, 'bar_chart')).not.toContainText('Not ranked')
   await expect(filtered.answer).toContainText('Only hubs that meet the threshold are ranked')
 
   const compare = await ask(page, 'Compare St. Louis and Denver')

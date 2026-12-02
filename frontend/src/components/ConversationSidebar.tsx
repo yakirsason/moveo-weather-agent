@@ -31,15 +31,15 @@ type Props = {
 export function ConversationSidebar(props: Props) {
   const { view, onView, list, activeId, onSelect, onNew, onRetry } = props
   return (
-    <nav aria-label="Main" className="flex h-full flex-col gap-5 px-3 py-4 text-sm">
+    <nav aria-label="Main" className="flex h-full flex-col gap-5 px-3 py-4 text-body">
       <div className="px-2">
-        <p className="font-semibold tracking-tight text-slate-900">AI Weather Risk Analyst</p>
-        <p className="text-xs text-slate-500">Distribution network risk</p>
+        <p className="font-semibold tracking-tight text-ink">AI Weather Risk Analyst</p>
+        <p className="text-caption text-muted">Distribution network risk</p>
       </div>
       <button
         type="button"
         onClick={onNew}
-        className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-slate-800 shadow-xs hover:border-slate-400 focus-visible:outline-2 focus-visible:outline-sky-600"
+        className="flex items-center gap-2 rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-ink shadow-panel hover:border-faint"
       >
         <PlusIcon />
         New analysis
@@ -51,10 +51,10 @@ export function ConversationSidebar(props: Props) {
               type="button"
               onClick={() => onView(v.id)}
               aria-current={v.id === view ? 'page' : undefined}
-              className={`w-full rounded-md px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-sky-600 ${
+              className={`w-full rounded-control px-2.5 py-1.5 text-left ${
                 v.id === view
-                  ? 'bg-slate-200/70 font-medium text-slate-900'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'bg-line/70 font-medium text-ink'
+                  : 'text-ink-2 hover:bg-line/40 hover:text-ink'
               }`}
             >
               {v.label}
@@ -63,25 +63,28 @@ export function ConversationSidebar(props: Props) {
         ))}
       </ul>
       <section aria-labelledby="conversations-heading" className="flex min-h-0 flex-1 flex-col">
-        <h2 id="conversations-heading" className="px-2.5 pb-1.5 text-xs font-medium text-slate-500">
+        <h2
+          id="conversations-heading"
+          className="px-2.5 pb-1.5 text-caption font-medium text-muted"
+        >
           Conversations
         </h2>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {list.state === 'loading' && <LoadingRows />}
           {list.state === 'error' && (
-            <div role="alert" className="px-2.5 py-1 text-xs text-red-800">
+            <div role="alert" className="px-2.5 py-1 text-caption text-danger">
               <p>Could not load conversations: {list.message}</p>
               <button
                 type="button"
                 onClick={onRetry}
-                className="mt-1.5 rounded-md border border-red-300 bg-white px-2 py-0.5 hover:bg-red-50"
+                className="mt-1.5 rounded-control border border-danger/30 bg-surface px-2 py-0.5 hover:bg-danger-soft"
               >
                 Retry
               </button>
             </div>
           )}
           {list.state === 'ready' && list.items.length === 0 && (
-            <p className="px-2.5 py-1 text-xs text-slate-500">
+            <p className="px-2.5 py-1 text-caption text-muted">
               No conversations yet. Ask a question to start one.
             </p>
           )}
@@ -153,10 +156,10 @@ function ConversationItem({
     void act(() => onRename(title))
   }
 
-  const base = 'rounded-md px-2.5 py-1.5'
+  const base = 'rounded-control px-2.5 py-1.5'
   if (mode === 'rename') {
     return (
-      <li className={`${base} bg-white ring-1 ring-sky-300`}>
+      <li className={`${base} bg-surface ring-1 ring-accent/30`}>
         <form onSubmit={submitRename} className="flex items-center gap-1.5">
           <input
             ref={input}
@@ -166,28 +169,28 @@ function ConversationItem({
             maxLength={200}
             disabled={busy}
             aria-label="Conversation name"
-            className="min-w-0 flex-1 rounded border border-slate-300 px-1.5 py-0.5 text-sm outline-none focus:border-sky-500"
+            className="min-w-0 flex-1 rounded-chip border border-line-strong px-1.5 py-0.5 text-body text-ink outline-none focus:border-accent"
           />
-          <button type="submit" disabled={busy} className="text-xs font-medium text-sky-700">
+          <button type="submit" disabled={busy} className="text-caption font-medium text-accent">
             Save
           </button>
         </form>
-        {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+        {error && <p className="mt-1 text-caption text-danger">{error}</p>}
       </li>
     )
   }
   if (mode === 'confirm-delete') {
     return (
-      <li className={`${base} bg-red-50 ring-1 ring-red-200`}>
-        <p className="text-xs text-red-900">
+      <li className={`${base} bg-danger-soft ring-1 ring-danger/20`}>
+        <p className="text-caption text-danger">
           Delete “{conversation.title}” and its answers? This cannot be undone.
         </p>
-        <div className="mt-1.5 flex gap-2 text-xs">
+        <div className="mt-1.5 flex gap-2 text-caption">
           <button
             type="button"
             disabled={busy}
             onClick={() => void act(onDelete)}
-            className="rounded border border-red-300 bg-white px-2 py-0.5 font-medium text-red-800 hover:bg-red-100 disabled:opacity-50"
+            className="rounded-chip border border-danger/30 bg-surface px-2 py-0.5 font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
           >
             {busy ? 'Deleting…' : 'Delete'}
           </button>
@@ -196,19 +199,19 @@ function ConversationItem({
             disabled={busy}
             autoFocus
             onClick={() => setMode('idle')}
-            className="px-1 text-slate-600 hover:text-slate-900"
+            className="px-1 text-ink-2 hover:text-ink"
           >
             Cancel
           </button>
         </div>
-        {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+        {error && <p className="mt-1 text-caption text-danger">{error}</p>}
       </li>
     )
   }
   return (
     <li
-      className={`group relative flex items-center rounded-md ${
-        active ? 'bg-sky-50 ring-1 ring-sky-200' : 'hover:bg-slate-100'
+      className={`group relative flex items-center rounded-control ${
+        active ? 'bg-accent-soft ring-1 ring-accent/20' : 'hover:bg-line/40'
       }`}
     >
       <button
@@ -216,15 +219,15 @@ function ConversationItem({
         onClick={onSelect}
         aria-current={active ? 'true' : undefined}
         title={conversation.last_question ?? conversation.title}
-        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-sky-600"
+        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-control px-2.5 py-1.5 text-left focus-visible:-outline-offset-2"
       >
-        <span className={`truncate ${active ? 'font-medium text-slate-900' : 'text-slate-700'}`}>
+        <span className={`truncate ${active ? 'font-medium text-ink' : 'text-ink-2'}`}>
           {conversation.title}
         </span>
         <time
           dateTime={conversation.last_activity_at}
           title={activityTitle(conversation.last_activity_at)}
-          className="ml-auto shrink-0 text-xs tabular-nums text-slate-400 group-focus-within:invisible group-hover:invisible"
+          className="ml-auto shrink-0 text-caption tabular-nums text-muted group-focus-within:invisible group-hover:invisible"
         >
           {activityLabel(conversation.last_activity_at)}
         </time>
@@ -265,7 +268,7 @@ function IconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-sky-600"
+      className="rounded-chip p-1 text-muted hover:bg-line hover:text-ink focus-visible:-outline-offset-2"
     >
       {children}
     </button>
@@ -276,7 +279,7 @@ function LoadingRows() {
   return (
     <ul aria-busy="true" aria-label="Loading conversations" className="space-y-2 px-2.5 py-1">
       {[0, 1, 2].map((i) => (
-        <li key={i} className="h-4 animate-pulse rounded bg-slate-200/70" />
+        <li key={i} className="h-4 animate-pulse rounded-chip bg-line/70" />
       ))}
     </ul>
   )

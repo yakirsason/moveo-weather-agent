@@ -32,7 +32,8 @@ test('J2: hurricane and flood comparison, then the same evidence as a table with
   ])
   await expect(asTable.answer).toContainText('no new data was retrieved')
   const trace = await openSection(asTable.answer, /^Analysis trace/)
-  await expect(trace).not.toContainText('tool call')
+  await expect(trace).not.toContainText(/Tool [a-z_]+/) // no tool step in the Analysis trace
+  await expect(trace).toContainText('Model request')
 
   // Golden values (E02), as displayed by the shared formatter (3 significant digits for %/yr).
   const table = await readTable(asTable.answer.getByRole('table'))

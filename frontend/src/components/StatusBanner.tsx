@@ -11,14 +11,14 @@ type Tone = 'warn' | 'danger'
 
 const TONE: Record<Tone, { box: string; title: string; button: string }> = {
   warn: {
-    box: 'border-warn/30 bg-warn-soft',
+    box: 'border-warn/25 bg-warn-soft',
     title: 'text-warn',
-    button: 'border-warn/40 text-warn hover:bg-surface',
+    button: 'border-warn/30 text-warn hover:bg-warn-soft',
   },
   danger: {
-    box: 'border-danger/30 bg-danger-soft',
+    box: 'border-danger/25 bg-danger-soft',
     title: 'text-danger',
-    button: 'border-danger/40 text-danger hover:bg-surface',
+    button: 'border-danger/30 text-danger hover:bg-danger-soft',
   },
 }
 
@@ -112,7 +112,7 @@ function RetryButton({
       type="button"
       disabled={busy}
       onClick={onRetry}
-      className={`mt-1 rounded-control border bg-surface/60 px-3 py-1 text-meta disabled:opacity-50 ${TONE[tone].button}`}
+      className={`mt-2 rounded-control border bg-surface px-3 py-1 text-meta disabled:opacity-50 ${TONE[tone].button}`}
     >
       {label}
     </button>

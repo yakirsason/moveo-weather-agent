@@ -107,11 +107,11 @@ function Step({ e, index }: { e: TraceEvent; index: number }) {
         <p className="text-ink-2">
           <span className="sr-only">{index}. </span>
           {stepLabel(e)}
-          {status.word && <span className={`ml-2 ${status.tone}`}>{status.word}</span>}
+          {status.word && <span className={`ml-1 ${status.tone}`}> {status.word}</span>}
           {e.kind === 'model_request' && e.detail && e.status === 'ok' && (
-            <span className="ml-2 text-muted">{e.detail}</span>
+            <span className="ml-1 text-muted"> {e.detail}</span>
           )}
-          {e.evidence_id && <span className="ml-2 text-muted">→ {e.evidence_id}</span>}
+          {e.evidence_id && <span className="ml-1 text-muted"> → {e.evidence_id}</span>}
         </p>
         {e.arguments && (
           <p className="mt-0.5 font-mono text-caption break-all text-muted" title="Tool arguments">
