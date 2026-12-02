@@ -283,9 +283,9 @@ def test_usage_cost_comes_from_the_price_table(tmp_path, monkeypatch):
         monkeypatch.setattr(agent, "build_model_settings", lambda s: None)
         view = ask(client, new_conversation(client), "Which hubs are most at risk?")
     usage = view["trace"]["usage"]
-    assert usage["model_id"] == "google:gemini-3.5-flash-lite"
+    assert usage["model_id"] == "google:gemini-3.8-flash"
     assert usage["cost_usd"] == pytest.approx(
-        (usage["input_tokens"] * 0.3 + usage["output_tokens"] * 2.5) / 1_000_000
+        (usage["input_tokens"] * 0.75 + usage["output_tokens"] * 3.75) / 1_000_000
     )
 
 

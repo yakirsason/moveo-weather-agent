@@ -24,9 +24,9 @@ ThinkingLevel = Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"]
 class Settings(BaseModel):
     """All runtime configuration. Every limit is configurable (D21, A6)."""
 
-    model_id: str = "google:gemini-3.5-flash-lite"  # D65: owner default (cost)
+    model_id: str = "google:gemini-3.8-flash"  # D66: owner default
     google_api_key: SecretStr | None = None
-    thinking_level: ThinkingLevel | None = None  # None = model default
+    thinking_level: ThinkingLevel | None = "MEDIUM"  # D66 (None = model default)
     model_max_retries: int = Field(2, ge=0)
     request_limit: int = Field(10, ge=1)
     tool_calls_limit: int = Field(24, ge=1)
@@ -72,9 +72,15 @@ MODEL_PRICES: Mapping[str, ModelPrice] = {
     "gemini-4-hydrogen": ModelPrice(
         input_per_mtok=Decimal("1.5"), output_per_mtok=Decimal("7.5"), cache_read_per_mtok=Decimal("0.075")
     ),
-    # D65: the application default model
+    # D65: the previous default model (comparison runs)
     "gemini-3.5-flash-lite": ModelPrice(
         input_per_mtok=Decimal("0.3"), output_per_mtok=Decimal("2.5"), cache_read_per_mtok=Decimal("0.03")
+    ),
+    # D66: the application default model. Official Gemini API pricing (aistudio.google.com/docs/pricing),
+    # valid through 2026-12-31; it doubles from 2027-01-01 ($1.50 in / $7.50 out / $0.15 cache). Output
+    # includes thinking tokens.
+    "gemini-3.8-flash": ModelPrice(
+        input_per_mtok=Decimal("0.75"), output_per_mtok=Decimal("3.75"), cache_read_per_mtok=Decimal("0.075")
     ),
 }
 

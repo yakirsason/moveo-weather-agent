@@ -12,7 +12,7 @@ def test_health_without_key(tmp_path):
     assert body == {
         "status": "ok",
         "version": "0.1.0",
-        "model_id": "google:gemini-3.5-flash-lite",
+        "model_id": "google:gemini-3.8-flash",
         "api_key_configured": False,
     }
 

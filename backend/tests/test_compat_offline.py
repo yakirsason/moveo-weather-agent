@@ -97,7 +97,11 @@ def test_build_model_requires_key_and_gemini():
 
 
 def test_model_settings_explicit_retries_and_thinking():
-    assert build_model_settings(Settings()) == {"max_retries": 2}
+    assert build_model_settings(Settings()) == {
+        "max_retries": 2,
+        "google_thinking_config": {"thinking_level": "MEDIUM"},  # D66 default
+    }
+    assert build_model_settings(Settings(thinking_level=None)) == {"max_retries": 2}  # model default
     s = build_model_settings(Settings(thinking_level="LOW", model_max_retries=1))
     assert s == {"max_retries": 1, "google_thinking_config": {"thinking_level": "LOW"}}
 

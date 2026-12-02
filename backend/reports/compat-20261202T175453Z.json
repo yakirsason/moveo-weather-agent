@@ -1,0 +1,219 @@
+{
+  "generated_utc": "2026-12-02T17:54:53+00:00",
+  "model_id": "google:gemini-3.8-flash",
+  "live": true,
+  "pydantic_ai_version": "2.77.0",
+  "settings": {
+    "model_id": "google:gemini-3.8-flash",
+    "thinking_level": "MEDIUM",
+    "model_max_retries": 2,
+    "request_limit": 10,
+    "tool_calls_limit": 24,
+    "run_deadline_s": 90.0,
+    "source_timeout_s": 10.0,
+    "source_max_retries": 2,
+    "source_concurrency": 5,
+    "source_max_retry_wait_s": 5.0,
+    "max_matrix_hubs": 50,
+    "max_metric_columns": 8,
+    "model_rows_cap": 20,
+    "max_weather_years": 30,
+    "max_group_months": 60,
+    "db_path": "C:\\projects\\moveo-weather-agent\\backend\\data\\app.db",
+    "today_override": null,
+    "google_api_key": "***configured***"
+  },
+  "scenarios": [
+    {
+      "scenario": "tool_call_structured_output",
+      "passed": true,
+      "checks": {
+        "called_rank_hubs": true,
+        "cites_E1": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "rank_hubs",
+            "args": {
+              "metric": "aggregate_building_loss_rate"
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": false,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "Based on aggregate building loss rate, the distribution hubs most at risk are Houston (0.1895%/year), Miami (0.1637%/year), and St. Louis (0.1419%/year), followed by Denver, Dallas, Chicago, Minneapolis, and Detroit.",
+        "evidence_ids": [
+          "E1"
+        ]
+      },
+      "latency_ms": 35081,
+      "usage": {
+        "requests": 2,
+        "input_tokens": 1193,
+        "output_tokens": 381,
+        "tool_calls": 1,
+        "cost_usd": 0.0023235
+      },
+      "model_names": [
+        "gemini-3.8-flash"
+      ]
+    },
+    {
+      "scenario": "parallel_calls",
+      "passed": true,
+      "checks": {
+        "queried_both_hubs": true,
+        "cites_both": true,
+        "states_9.32": true,
+        "states_14.25": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "snowfall_days",
+            "args": {
+              "hub_id": "denver",
+              "year": 2025
+            }
+          },
+          {
+            "tool": "snowfall_days",
+            "args": {
+              "hub_id": "minneapolis",
+              "year": 2025
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": true,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "In 2025, 9.32% of days had snowfall in Denver (34 days) and 14.25% of days had snowfall in Minneapolis (52 days).",
+        "evidence_ids": [
+          "S-denver-2025",
+          "S-minneapolis-2025"
+        ]
+      },
+      "latency_ms": 45418,
+      "usage": {
+        "requests": 2,
+        "input_tokens": 1215,
+        "output_tokens": 414,
+        "tool_calls": 2,
+        "cost_usd": 0.00246375
+      },
+      "model_names": [
+        "gemini-3.8-flash"
+      ]
+    },
+    {
+      "scenario": "sequential_dependency",
+      "passed": true,
+      "checks": {
+        "ranked_first": true,
+        "then_queried_top_hub": true,
+        "states_2_snow_days": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "rank_hubs",
+            "args": {
+              "metric": "aggregate_building_loss_rate"
+            }
+          }
+        ],
+        [
+          {
+            "tool": "snowfall_days",
+            "args": {
+              "hub_id": "houston",
+              "year": 2025
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": false,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "The highest-risk hub is Houston, which had 2 snow days in 2025.",
+        "evidence_ids": [
+          "E1",
+          "S-houston-2025"
+        ]
+      },
+      "latency_ms": 67348,
+      "usage": {
+        "requests": 3,
+        "input_tokens": 2208,
+        "output_tokens": 348,
+        "tool_calls": 2,
+        "cost_usd": 0.002961
+      },
+      "model_names": [
+        "gemini-3.8-flash"
+      ]
+    },
+    {
+      "scenario": "follow_up_with_history",
+      "passed": true,
+      "checks": {
+        "turn2_valid_output": true,
+        "turn2_names_miami": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "rank_hubs",
+            "args": {
+              "metric": "aggregate_building_loss_rate"
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": false,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "Miami is the second hub on the list, with an aggregate building loss rate of 0.1637%.",
+        "evidence_ids": [
+          "E1"
+        ]
+      },
+      "latency_ms": 14424,
+      "usage": {
+        "requests": 3,
+        "input_tokens": 2241,
+        "output_tokens": 477,
+        "tool_calls": 1,
+        "cost_usd": 0.0034695000000000004
+      },
+      "model_names": [
+        "gemini-3.8-flash"
+      ]
+    }
+  ],
+  "summary": {
+    "passed": 4,
+    "total": 4
+  },
+  "model_info": {
+    "found": true,
+    "name": "models/gemini-3.8-flash",
+    "display_name": "Gemini 3.8 Flash",
+    "input_token_limit": 1048576,
+    "output_token_limit": 65536,
+    "supported_actions": [
+      "generateContent",
+      "countTokens",
+      "createCachedContent",
+      "batchGenerateContent"
+    ]
+  }
+}

@@ -567,3 +567,10 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **`run-evals --repeats 1`** (`reports/evals-20261202T173743Z.{json,md}`): **12/16 PASS**, 50 requests, **$0.16**, median latency **3.4 s** (max 10.1 s), model share 0.865. E13 and E15 pass after D64.
 - **Failures (all model quality, no product defect):** E02 compared Miami/Houston on a different metric (no building-loss-rate cells); E04 left the premise check empty; E05 follow-up didn't fetch Denver's hail value; E10 ended partial after the model twice wrote 0.9277 for 0.92777 (displayed 0.9278). The D36 check rejected it correctly; reproduced, the second repair succeeded.
 - **Comparison with hydrogen (same build before D64):** 14/16, $1.13, median 22.3 s; its two failures were the rule conflicts fixed by D64. Flash-lite is about 7× cheaper and about 6.5× faster, with 4 model-quality misses.
+
+## 2026-12-02 D66: Gemini 3.8 Flash with MEDIUM thinking
+- **Owner:** switch to `gemini-3.8-flash`, thinking MEDIUM; no routing/fallback; M9 on hold.
+- **Availability:** listed for the key (models.list; thinking supported). **Price:** the official pricing page gives $0.75 in / $3.75 out (incl. thinking) / $0.075 cache per 1M through 2026-12-31, doubling from 2027-01-01; genai-prices 0.2.5 matches, so the drift test holds.
+- **Code:** `config.py` defaults (`model_id`, `thinking_level=MEDIUM`), `MODEL_PRICES`, `.env.example`; tests updated (757 passed). The owner set `.env` accordingly; the effective settings have no process override.
+- **Runtime verification:** `/api/health` = `google:gemini-3.8-flash`; the provider returned `gemini-3.8-flash` in every model response; thinking active (`thoughts_tokens` 57 and 166 on a sample question). The level isn't echoed by the API: MEDIUM is what the app sends (`google_thinking_config`, unit-tested).
+- **Compat check:** 4/4 PASS, about $0.011, but 14–67 s per scenario (flash-lite 1.2–1.8 s) (`reports/compat-20261202T175453Z.json`).

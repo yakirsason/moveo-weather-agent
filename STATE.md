@@ -17,7 +17,7 @@
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- None. Waiting for the owner's review of M8.
+- M8: full 16-case evaluation on gemini-3.8-flash MEDIUM (D66), for comparison with flash-lite and hydrogen.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
@@ -29,7 +29,7 @@
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** default `google:gemini-3.5-flash-lite` (D65), verified at runtime (`/api/health` and the provider's model name in model_request events). The owner's `.env` now sets flash-lite. Hydrogen only with the owner's explicit approval.
+- **Model:** default `google:gemini-3.8-flash`, `THINKING_LEVEL=MEDIUM` (D66); verified at runtime (provider model name `gemini-3.8-flash`; thinking tokens in responses). Prices $0.75/$3.75/$0.075 per 1M through 2026-12-31, doubling from 2027-01-01. No routing/fallback; no model change without the owner's approval.
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
 - **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.
