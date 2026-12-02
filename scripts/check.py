@@ -1,0 +1,106 @@
+"""Project check runner (stdlib only, cross-platform). Run before every commit.
+
+    python scripts/check.py          # full: secrets, ruff, pytest (not live), frontend typecheck + build
+    python scripts/check.py --fast   # pre-commit: secrets, ruff, pytest unit (no frontend build)
+
+Steps whose prerequisites do not exist yet (no backend/, no venv, no frontend/) are reported as
+SKIP, not as failures, so this works from the very first commit. Exit code 1 if any step FAILS.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND, FRONTEND = ROOT / "backend", ROOT / "frontend"
+FAST = "--fast" in sys.argv[1:]
+# Credential-shaped strings that must never be committed (Google API keys, generic sk- keys, private keys).
+SECRET_PATTERNS = [re.compile(p) for p in (r"AIza[0-9A-Za-z_\-]{35}", r"\bsk-[A-Za-z0-9]{20,}",
+                                           r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----")]
+results: list[tuple[str, str, str]] = []  # (step, status, detail)
+
+
+def run(step: str, cmd: list[str], cwd: Path) -> None:
+    try:
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        results.append((step, "FAIL", str(exc)))
+        return
+    tail = (proc.stdout + proc.stderr).strip().splitlines()[-15:]
+    if proc.returncode == 0:
+        results.append((step, "PASS", tail[-1] if tail else ""))
+    else:
+        results.append((step, "FAIL", "\n".join(tail)))
+
+
+def git_files() -> list[str]:
+    """Staged files in --fast/pre-commit mode; otherwise tracked + untracked-not-ignored files."""
+    args = (["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"] if FAST
+            else ["git", "ls-files", "--cached", "--others", "--exclude-standard"])
+    proc = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    return [f for f in proc.stdout.splitlines() if f]
+
+
+def check_secrets() -> None:
+    hits = []
+    for rel in git_files():
+        name = Path(rel).name
+        if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
+            hits.append(f"{rel}: env file must not be committed")
+            continue
+        path = ROOT / rel
+        if rel.startswith("research/") or not path.is_file() or path.stat().st_size > 2_000_000:
+            continue  # raw research evidence is immutable and large; it was scanned when added
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for pat in SECRET_PATTERNS:
+            if pat.search(text):
+                hits.append(f"{rel}: matches {pat.pattern[:20]}...")
+    results.append(("secrets", "FAIL" if hits else "PASS", "\n".join(hits) or "no secret patterns"))
+
+
+def backend_python() -> str | None:
+    py = BACKEND / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return str(py) if py.exists() else None
+
+
+def main() -> int:
+    check_secrets()
+    py = backend_python()
+    if not (BACKEND / "pyproject.toml").exists():
+        results.append(("backend", "SKIP", "backend/ not created yet (M0)"))
+    elif not py:
+        results.append(("backend", "SKIP", "backend/.venv missing - see CLAUDE.md setup"))
+    else:
+        run("ruff format", [py, "-m", "ruff", "format", "--check", "."], BACKEND)
+        run("ruff check", [py, "-m", "ruff", "check", "."], BACKEND)
+        run("pytest", [py, "-m", "pytest", "-m", "not live", "-q"], BACKEND)
+    if FAST:
+        results.append(("frontend", "SKIP", "--fast"))
+    elif not (FRONTEND / "package.json").exists():
+        results.append(("frontend", "SKIP", "frontend/ not created yet (M0)"))
+    elif not (FRONTEND / "node_modules").exists():
+        results.append(("frontend", "SKIP", "frontend/node_modules missing - run npm ci"))
+    else:
+        npm = shutil.which("npm") or "npm"
+        run("npm typecheck", [npm, "run", "typecheck"], FRONTEND)
+        run("npm build", [npm, "run", "build"], FRONTEND)
+
+    width = max(len(s) for s, _, _ in results)
+    for step, status, detail in results:
+        first = detail.splitlines()[0] if detail else ""
+        print(f"{status:<4}  {step:<{width}}  {first}")
+        if status == "FAIL":
+            for line in detail.splitlines()[1:]:
+                print(f"      {'':<{width}}  {line}")
+    failed = [s for s, st, _ in results if st == "FAIL"]
+    print(f"\n{'FAILED: ' + ', '.join(failed) if failed else 'All checks passed'} ({'fast' if FAST else 'full'} mode)")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

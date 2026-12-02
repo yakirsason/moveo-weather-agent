@@ -49,7 +49,7 @@
 | Repository skeleton | `backend/` (`pyproject.toml` with pinned `pydantic-ai-slim[google]==2.77.0`, FastAPI, uvicorn, httpx; dev deps pytest, ruff) and `frontend/` (Vite + React + TS + Tailwind + Recharts) |
 | Secrets | `backend/.env.example` (no secret values) and a local `backend/.env` with an empty key placeholder. `.gitignore` covers `.env`, `backend/data/`, `.venv/`, `node_modules/`. Logs and traces never include secrets (redaction in the config loader) |
 | Model configuration | `MODEL_ID=google:gemini-4-hydrogen`; thinking settings and limits configurable |
-| Development workflow (if approved) | [dev-workflow.md](dev-workflow.md) §9: `CLAUDE.md`, rules, skills, hooks, permissions, `STATE.md`, progress log, `scripts/check.py`, pre-commit |
+| Development workflow | **Done** (2026-12-02): [dev-workflow.md](dev-workflow.md) §9 (`CLAUDE.md`, rules, skills, hooks, permissions, `STATE.md`, progress log, `scripts/check.py`, pre-commit) |
 | **Owner action** | The owner is told the environment is ready and inserts the Gemini key into `backend/.env` himself |
 | Compatibility check | `python -m app.cli compat-check`, a handful of paid calls: §5.1 |
 
@@ -373,6 +373,5 @@ Each step must work without a reload.
 ## 10. Current blockers (actual)
 
 1. Owner authorisation of the implementation phase, including minimal paid Gemini calls.
-2. Owner decision on the development-workflow setup ([dev-workflow.md](dev-workflow.md) §9).
-3. Owner confirmation of the persistence schema (C2 + C10 + C11).
-4. In M0, after the environment is ready: the owner inserts the Gemini key, then the model ID and settings are verified live.
+2. Owner confirmation of the persistence schema (C2 + C10 + C11).
+3. In M0, after the environment is ready: the owner inserts the Gemini key, then the model ID and settings are verified live.

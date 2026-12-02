@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(research/**/evidence/**)",
+      "Read(backend/.env)",
+      "Edit(backend/.env)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push --force-with-lease*)"
+    ],
+    "ask": [
+      "Bash(git push*)",
+      "Bash(git merge*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"$CLAUDE_PROJECT_DIR/STATE.md\" 2>/dev/null || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/format_file.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

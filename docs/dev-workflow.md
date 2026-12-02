@@ -1,6 +1,6 @@
 # Development workflow plan: Claude Code rules, tracking, branches, DB discipline, deploy readiness
 
-**Status:** proposal (2026-12-02). **Nothing here is active yet.** The files in §9 are drafts; they are created only after owner approval, as part of M0 (development prerequisites).
+**Status: ACTIVE since 2026-12-02** (owner-approved). The files in §9 exist in the repository; where a live file differs from a draft here, the live file wins. The only deviation: file-path deny rules use `Edit(path)`, which covers every file-writing tool, so there are no `Write(path)` rules. No `allow` rules were added; the owner may add them through `/permissions`.
 
 **Goal:** a lightweight setup sized for a ~1-day, single-owner project built with Claude Code (sometimes two parallel sessions). It should:
 - keep context across sessions;

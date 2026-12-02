@@ -10,7 +10,7 @@ A conversational analytical workspace for logistics resilience planning. Analyst
 | Owner decisions D1–D30 | **Approved.** LLM: **Google Gemini only** (Gemini 4 Hydrogen to start, D22); three-model Mini Evaluation cancelled | [decisions.md](docs/decisions.md) |
 | Architecture amendments A1–A8 (Pydantic AI and others) | **Approved with conditions** | [decisions.md](docs/decisions.md) |
 | Product decisions P1–P9 | **Approved**, with Phase 3 review clarifications | [product-decisions.md](docs/product-decisions.md) |
-| 3. Architecture and roadmap | **Approved** (Phase 3 review). Three items still await the owner: workflow setup, persistence-schema confirmation, optional CI/PR practices | [architecture.md](docs/architecture.md), [implementation-plan.md](docs/implementation-plan.md) |
+| 3. Architecture and roadmap | **Approved** (Phase 3 review). Still awaiting the owner: persistence-schema confirmation and optional CI/PR practices. The development workflow is active | [architecture.md](docs/architecture.md), [implementation-plan.md](docs/implementation-plan.md) |
 | Implementation | **Not started. Waiting for the owner to authorise the implementation phase.** First steps: M0 (environment, Gemini configuration, compatibility check) → M1 (vertical slice) | [implementation-plan.md](docs/implementation-plan.md) |
 
 ## Documentation map (one source of truth per topic)
@@ -22,7 +22,7 @@ A conversational analytical workspace for logistics resilience planning. Analyst
 | **Current design** (components, repo structure, contracts, SQLite schema, lifecycle, UX) | [docs/architecture.md](docs/architecture.md) |
 | Research and rationale (Pydantic AI verification, options, simplification, P1–P9 reconciliation) | [docs/architecture-review.md](docs/architecture-review.md) |
 | Roadmap (milestones, effort, critical path, evaluations, journeys, traceability, deliverables) | [docs/implementation-plan.md](docs/implementation-plan.md) |
-| Development workflow (Claude Code rules, STATE and progress log, branches, DB discipline, deploy readiness): **proposal** | [docs/dev-workflow.md](docs/dev-workflow.md) |
+| Development workflow (Claude Code rules, branches, DB discipline, deploy readiness): **active** | [docs/dev-workflow.md](docs/dev-workflow.md), [CLAUDE.md](CLAUDE.md), [STATE.md](STATE.md), [progress log](docs/progress-log.md) |
 | Hub onboarding feasibility (P3) | [research/hub-onboarding-feasibility/](research/hub-onboarding-feasibility/) |
 
 At delivery (M8), a short design document for the assignment (`docs/design.md`, ≤ 2 pages) will be derived from `architecture.md`.

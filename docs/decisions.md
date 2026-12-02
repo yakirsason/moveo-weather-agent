@@ -232,7 +232,7 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 These are the only items that still need the owner:
 
 1. **Authorise the implementation phase**, including the minimal paid Gemini calls in M0 and during development.
-2. **Development-workflow setup** ([dev-workflow.md](dev-workflow.md) §9): `CLAUDE.md`, path rules, two skills, `SessionStart` and format hooks, permission rules, `STATE.md`, progress log, check script and pre-commit hook. It is created in M0 if approved.
+2. ~~**Development-workflow setup**~~: **approved and done (2026-12-02).** See [dev-workflow.md](dev-workflow.md) and `docs/progress-log.md`.
 3. **Persistence schema confirmation (C2 + C10 + C11).**
    - Tables: `conversations`, `runs`, `run_events` (one table for trace events and evidence), `source_cache`, and `hubs` (needed by D26).
    - Additions: a `summary` column and the listed indexes on `run_events`.
