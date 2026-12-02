@@ -18,8 +18,15 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from app import store
-from app.contracts import DailyWeather, SourceRef, WeatherAvailability, WeatherVariable
-from app.sources.http import SourceError, SourceHttp
+from app.contracts import (
+    CacheOutcome,
+    DailyWeather,
+    SourceErrorCode,
+    SourceRef,
+    WeatherAvailability,
+    WeatherVariable,
+)
+from app.sources.http import Deadline, SourceError, SourceHttp
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 OPENMETEO_DOCS_URL = "https://open-meteo.com/en/docs/historical-weather-api"
@@ -29,6 +36,7 @@ OPENMETEO_ATTRIBUTION = (
     "Service. Values are modelled for the hub's grid cell, not station measurements."
 )
 MODEL = "era5"
+OPENMETEO_CACHE_SOURCE = "openmeteo_archive"
 SETTLE_DAYS = 7  # cache completeness rule: every day of a permanent chunk is before today - 7 days
 AVAILABILITY_WINDOW = (14, 8)  # check_availability: days before today (start, end), all settled
 VARIABLES = tuple(WeatherVariable)
@@ -166,11 +174,20 @@ class OpenMeteoClient:
         return f"openmeteo:{MODEL}:{lat:.4f}:{lon:.4f}:{timezone}:{year}"
 
     async def daily(
-        self, lat: float, lon: float, timezone: str, start: date, end: date, *, today: date
+        self,
+        lat: float,
+        lon: float,
+        timezone: str,
+        start: date,
+        end: date,
+        *,
+        today: date,
+        deadline: Deadline | None = None,
     ) -> tuple[DailyWeather, SourceRef]:
         """Daily ERA5 series for start..end (inclusive) at one location, served from year chunks.
 
-        Raises SourceError when a needed year can be neither fetched nor served from a stale chunk."""
+        Raises SourceError when a needed year can be neither fetched nor served from a stale chunk.
+        `deadline` (the run's remaining time) bounds the requests and their retries (sources/http.py)."""
         if end < start:
             raise ValueError("end before start")
         years = list(range(start.year, end.year + 1))
@@ -178,29 +195,40 @@ class OpenMeteoClient:
         stale_rows: dict[int, Any] = {}
         accessed: list[str] = []
         for year in years:
-            row = await self._http.cache_get(self.cache_key(lat, lon, timezone, year))
+            key = self.cache_key(lat, lon, timezone, year)
+            row = await self._http.cache_get(key)
             if row is None:
+                self._http.record_cache(OPENMETEO_CACHE_SOURCE, key, CacheOutcome.MISS)
                 continue
             if row["fresh_until"] is None or row["fresh_until"] > today.isoformat():
+                self._http.record_cache(OPENMETEO_CACHE_SOURCE, key, CacheOutcome.HIT)
                 chunks[year] = DailyWeather.model_validate_json(row["payload_json"])
                 accessed.append(row["fetched_at"])
             else:
+                self._http.record_cache(OPENMETEO_CACHE_SOURCE, key, CacheOutcome.EXPIRED)
                 stale_rows[year] = row
         stale = False
         for run in _runs([y for y in years if y not in chunks]):
             fetch_start = date(run[0], 1, 1)
             fetch_end = min(date(run[-1], 12, 31), today - timedelta(days=1))
             if fetch_end < fetch_start:
-                raise SourceError(f"no ERA5 day of {run[0]} is available yet")
+                raise SourceError(
+                    f"no ERA5 day of {run[0]} is available yet", code=SourceErrorCode.UNAVAILABLE
+                )
             try:
                 fresh = await self._http.dedupe(
                     f"openmeteo:{lat}:{lon}:{timezone}:{fetch_start}:{fetch_end}",
-                    lambda s=fetch_start, e=fetch_end: self._fetch(lat, lon, timezone, s, e),
+                    lambda s=fetch_start, e=fetch_end: self._fetch(lat, lon, timezone, s, e, deadline),
                 )
             except SourceError:
                 if not all(y in stale_rows for y in run):
                     raise
                 for y in run:  # outage: serve the expired chunks, flagged stale
+                    self._http.record_cache(
+                        OPENMETEO_CACHE_SOURCE,
+                        self.cache_key(lat, lon, timezone, y),
+                        CacheOutcome.STALE_SERVED,
+                    )
                     chunks[y] = DailyWeather.model_validate_json(stale_rows[y]["payload_json"])
                     accessed.append(stale_rows[y]["fetched_at"])
                 stale = True
@@ -212,7 +240,7 @@ class OpenMeteoClient:
                 complete = chunk_is_complete(chunk, y, today)
                 await self._http.cache_put(
                     key=self.cache_key(lat, lon, timezone, y),
-                    source="openmeteo_archive",
+                    source=OPENMETEO_CACHE_SOURCE,
                     request_json=json.dumps(
                         {
                             "lat": lat,
@@ -238,12 +266,25 @@ class OpenMeteoClient:
         )
         return weather, source
 
-    async def _fetch(self, lat: float, lon: float, timezone: str, start: date, end: date) -> DailyWeather:
-        body = await self._http.get_json(ARCHIVE_URL, request_params(lat, lon, timezone, start, end))
+    async def _fetch(
+        self,
+        lat: float,
+        lon: float,
+        timezone: str,
+        start: date,
+        end: date,
+        deadline: Deadline | None = None,
+    ) -> DailyWeather:
+        body = await self._http.get_json(
+            ARCHIVE_URL,
+            request_params(lat, lon, timezone, start, end),
+            deadline=deadline,
+            source=OPENMETEO_CACHE_SOURCE,
+        )
         return parse_response(body, start=start, end=end, timezone=timezone)
 
     async def check_availability(
-        self, lat: float, lon: float, timezone: str, *, today: date
+        self, lat: float, lon: float, timezone: str, *, today: date, deadline: Deadline | None = None
     ) -> WeatherAvailability:
         """Probe ERA5 for a location (hub onboarding, M7): one uncached request for a settled 7-day window.
 
@@ -251,7 +292,7 @@ class OpenMeteoClient:
         request fails (outage, or HTTP 400 for e.g. an invalid timezone)."""
         start = today - timedelta(days=AVAILABILITY_WINDOW[0])
         end = today - timedelta(days=AVAILABILITY_WINDOW[1])
-        weather = await self._fetch(lat, lon, timezone, start, end)
+        weather = await self._fetch(lat, lon, timezone, start, end, deadline)
         expected = len(weather.dates)
         valid = sum(1 for i in range(expected) if all(s[i] is not None for s in weather.values.values()))
         return WeatherAvailability(

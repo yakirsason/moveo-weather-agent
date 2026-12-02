@@ -87,9 +87,10 @@ backend/
     periods.py            # [M3] period resolution against the clock, grouping buckets (pure)
     weather.py            # [M3] non-LLM weather orchestration: hubs + resolved periods -> cached fetch -> engine
     sources/              # the ONLY place that makes outbound HTTP (architecture test)
-      __init__.py         # SourceError, SourceHttp, Transport
+      __init__.py         # SourceError, SourceHttp, Transport, Deadline, record_source_telemetry
       http.py             # shared client: 10 s timeout, <=2 retries (timeout/429/5xx, Retry-After),
-                          # Semaphore(5), in-flight de-duplication, source-cache access
+                          # run deadline, Semaphore(5), in-flight de-duplication, source-cache access,
+                          # [M5] typed error codes + per-request telemetry
       fema.py             # FEMA NRI counties: consolidated POST, error-in-200, D10 mapping, cache
       openmeteo.py        # [M3] historical weather (archive API, ERA5), calendar-year chunk cache,
                           # availability probe for onboarding
@@ -97,6 +98,7 @@ backend/
     agent.py              # Pydantic AI agent, tools, dynamic instructions, output validator, Hooks → run_events
     presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
     store.py              # SQLite schema + queries (stdlib sqlite3)
+    usage.py              # [M5] token usage -> estimated USD cost from config.MODEL_PRICES (pure)
     cli.py                # compat-check (M0 live Gemini check) · export-openapi · [later] warm-cache, run-evals
   tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
   evals/
@@ -119,9 +121,9 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 | `hubs.py` | Active hubs, region selection, snapshots; [P2] persistence, revisions, archive, onboarding workflow | Weather or risk numbers | `list_active(region?)`, `get(id)`, `snapshot(id)`, [P2] `resolve_candidates(q)`, `create_from_candidate(...)`, `rename`, `archive` | Unit + recorded geocoding fixtures |
 | `metrics.py` | Metric definitions and calc functions; validation of metric requests | HTTP, persistence | `REGISTRY`, `catalog_text()`, `validate(MetricRequest)` | Unit |
 | `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)` (M1: `build_ranking`, `build_hub_list`); filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
-| `sources/http.py` | Shared outbound HTTP: 10 s timeout; ≤2 retries on timeout/429/5xx (Retry-After honoured, capped); retry on upstream errors reported inside HTTP 200 (callback); `Semaphore(5)`; in-flight de-duplication; cache access | Source-specific parsing | `SourceHttp.post_json/get_json(url, …, retry_on_body)`, `dedupe(key, factory)`, `cache_get/put` | MockTransport |
-| `sources/fema.py` | FEMA NRI county records: one consolidated query; ArcGIS error-in-200; D10 status mapping; cache keyed county × NRI version, written only for COMPLETE validated responses (partial responses are returned, never cached) | Ranking | `FemaClient.counties(fips) -> (records, SourceRef)` | MockTransport + recorded fixture; `-m live` |
-| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive (strict validation, year-chunk cache, stale-on-outage); hub location resolution | Ranking | `OpenMeteoClient.daily(lat, lon, tz, start, end, *, today) -> (DailyWeather, SourceRef)`, `OpenMeteoClient.check_availability(lat, lon, tz, *, today) -> WeatherAvailability`, `geocode_place(q)`, `census_county(lat, lon)` | Recorded JSON + MockTransport; `-m live` |
+| `sources/http.py` | Shared outbound HTTP: 10 s timeout; ≤2 retries on timeout/429/5xx (Retry-After honoured; a longer wait than `SOURCE_MAX_RETRY_WAIT_S` is not retried); retry on upstream errors reported inside HTTP 200 (callback, same attempt budget); [M5] optional run `Deadline` bounding every attempt and wait; `Semaphore(5)` held per attempt (not during waits); in-flight de-duplication; cache access; typed `SourceError.code` (§5.6); per-request telemetry collected by `record_source_telemetry()` | Source-specific parsing | `SourceHttp.post_json/get_json(url, …, retry_on_body, deadline=None, source=None)`, `dedupe(key, factory)`, `cache_get/put`, `record_cache(source, key, outcome)`; `Deadline.from_remaining(s)`; `record_source_telemetry() -> SourceTelemetry` | MockTransport + fake clock |
+| `sources/fema.py` | FEMA NRI county records: one consolidated query; ArcGIS error-in-200; D10 status mapping; cache keyed county × NRI version, written only for COMPLETE validated responses (partial responses are returned, never cached) | Ranking | `FemaClient.counties(fips, *, deadline=None) -> (records, SourceRef)` | MockTransport + recorded fixture; `-m live` |
+| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive (strict validation, year-chunk cache, stale-on-outage); hub location resolution | Ranking | `OpenMeteoClient.daily(lat, lon, tz, start, end, *, today, deadline=None) -> (DailyWeather, SourceRef)`, `OpenMeteoClient.check_availability(lat, lon, tz, *, today, deadline=None) -> WeatherAvailability`, `geocode_place(q)`, `census_county(lat, lon)` | Recorded JSON + MockTransport; `-m live` |
 | `periods.py` | [M3] `resolve_period(spec, today, max_years) -> ResolvedPeriod` (dates, label, clipping, disclosure notes); `group_buckets(start, end, group_by, max_months)` | HTTP, persistence | Pure functions; `PeriodError` = correction text | Unit with fixed clock |
 | `weather.py` | [M3] Fetch every distinct period per hub (concurrently, cached), then `engine.build_weather_ranking` / `build_weather_comparison` / `build_time_series`; per-hub source failures become `unavailable` cells + warnings | LLM, HTTP details, persistence | `ranking(...)`, `comparison(...)`, `time_series(...)` → `(Matrix, warnings)` | MockTransport + fixtures |
 | `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, …) -> run_id` (the RunView is built from the store) | `FunctionModel` / `TestModel` |
@@ -346,6 +348,19 @@ RunView = {
 | Run-level failure: `RunTimedOut`, `UsageLimitExceeded`, a provider error after SDK retries, or output repair exhausted | Status is `partial` if any evidence exists. Components are built from the stored evidence by `presentation.build_degraded()`, with a fixed explanation and **no LLM text**. Otherwise status is `failed` with an error code |
 | Messages on failure | Kept: `RunTimedOut.all_messages()` / `capture_run_messages()` are stored in `runs.model_messages_json`, so a follow-up can continue |
 
+[M5] **Source error codes** (`contracts.SourceErrorCode`, carried by `SourceError.code`; not part of the HTTP API until M5b puts them in the trace):
+
+| Code | Raised when | Retried by `sources/http.py` | Run-level `ErrorCode` |
+|---|---|---|---|
+| `SOURCE_TIMEOUT` | Every attempt timed out | Yes (≤2) | — (row `unavailable`) |
+| `SOURCE_RATE_LIMITED` | HTTP 429 after the retries, or a `Retry-After` longer than `SOURCE_MAX_RETRY_WAIT_S` (never retried early) | Yes (≤2) | — (row `unavailable`) |
+| `SOURCE_UNAVAILABLE` | 5xx, connection failure, upstream server error inside HTTP 200, or no data published yet | 500/502/503/504, connection failures and body errors: yes (≤2); other 5xx: no | — (row `unavailable`) |
+| `SOURCE_REJECTED` | Non-retryable 4xx, or an upstream client error inside HTTP 200 | No | — (row `unavailable`) |
+| `SOURCE_INVALID_RESPONSE` | Non-JSON, wrong shape, or failed validation (default code) | No | — (row `unavailable`) |
+| `SOURCE_DEADLINE` | The run's remaining time cannot fit another attempt or wait (fail fast) | No | `DEADLINE` |
+
+Source failures are row-level by design (`unavailable` + warning). `SourceError.run_error_code` maps `SOURCE_DEADLINE` to `DEADLINE`; any other source error that escapes a tool is unexpected and maps to `INTERNAL`. `SourceError.retryable` is true for TIMEOUT, RATE_LIMITED, UNAVAILABLE and DEADLINE. Each failed request carries its `SourceRequestTelemetry`.
+
 ### 5.7 CSV export [P2]
 
 `matrix_csv(evidence, view)` writes the **same resolved rows and columns** the component shows, using the same view options. Values are full precision with unit and status columns. The UI formats the same values with one shared formatter.
@@ -520,10 +535,11 @@ A Hubs view with these functions:
 | Output repair | `retries={'output': 1}` |
 | Deadline | `run(timeout=90)` → `RunTimedOut` with completed messages → `partial` |
 | Model retries | Provider SDK only: `ModelSettings.max_retries=2`, explicit for every provider |
-| Data retries | `sources/http.py` only: ≤2 retries on timeout, 429 and 5xx, honouring `Retry-After`, within `ctx.remaining_time()`; 10 s timeout |
+| Data retries | `sources/http.py` only: ≤2 retries on timeout, 429 and 5xx, honouring `Retry-After` (seconds or HTTP-date; a wait longer than `SOURCE_MAX_RETRY_WAIT_S`=5 s is not retried), else backoff 0.5 s, 1 s; within `ctx.remaining_time()` passed as `Deadline` (no attempt or wait past it: `SOURCE_DEADLINE`); 10 s timeout. Clients never retry themselves (one retry layer, verified by exact attempt counters) |
 | Result size | `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8) per result, never derived from the seed hub count; a larger request is rejected with a `ModelRetry` correction |
 | Weather periods | `MAX_WEATHER_YEARS` (default 30) per period; `MAX_GROUP_MONTHS` (default 60) for `group_by=month`; both rejected with a `ModelRetry` correction |
-| Concurrency | `asyncio.Semaphore(5)` around outbound source requests (Pydantic AI has no per-run tool concurrency cap) |
+| Concurrency | `asyncio.Semaphore(5)` around each outbound source attempt, released during retry waits (Pydantic AI has no per-run tool concurrency cap) |
+| Telemetry and cost | [M5] `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes and client-reported cache hits/misses/expired/stale; `usage.py` estimates USD cost from `config.MODEL_PRICES` (kept equal to the genai-prices data Pydantic AI uses, by test). M5b writes both into the trace |
 | Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
 | Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |

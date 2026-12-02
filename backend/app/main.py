@@ -48,6 +48,7 @@ def create_app(
             timeout_s=s.source_timeout_s,
             max_retries=s.source_max_retries,
             concurrency=s.source_concurrency,
+            max_retry_wait_s=s.source_max_retry_wait_s,
             transport=transport,
         )
         app.state.fema = FemaClient(http)
