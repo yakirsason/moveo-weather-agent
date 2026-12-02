@@ -17,6 +17,7 @@ from app.hubs import (
     availability_probe,
     classify_query,
     load_registry,
+    place_hints,
 )
 from app.sources import SourceHttp
 from app.sources.fema import FemaClient
@@ -289,3 +290,95 @@ def test_census_county_parsing_keeps_fips_as_strings():
     county = parse_county(fx.load("census_coordinates_memphis"))
     assert county == CountyResult("47157", "Shelby County", "47", "TN", "Tennessee", place_name="Memphis")
     assert parse_county(fx.load("census_coordinates_toronto")) is None
+
+
+# --------------------------------------------------------------------------- M12 (D73): Memphis, Nashville
+
+
+async def test_m12_memphis_candidates_name_the_state_and_are_ordered_by_population(tmp_path):
+    """Recorded "Memphis" search (10 US places): Memphis, Tennessee (633,104) comes first, the others follow
+    by population (unknown last), every label names its state, and nothing is selected automatically."""
+    response = await make_resolver(tmp_path).resolve_candidates("Memphis")
+    labels = [c.label for c in response.candidates]
+    assert labels[0] == "Memphis, Tennessee (TN), United States"
+    assert response.candidates[0].population == 633104 and response.candidates[0].name == "Memphis, TN"
+    known = [c.population for c in response.candidates if c.population is not None]
+    assert known == sorted(known, reverse=True)
+    assert response.candidates[-1].population is None  # Memphis, New York: no population in GeoNames
+    assert all(f"({c.name.split(', ')[1]})" in c.label for c in response.candidates)  # "(TX)", "(MO)", ...
+    assert response.selection_required is True  # ten matches: the user must choose
+
+
+@pytest.mark.parametrize("query", ["Memphis TN", "Memphis Tennessee", "Memphis, Tenn.", "Memphis, TN"])
+async def test_m12_a_state_after_the_place_narrows_to_memphis_tennessee(tmp_path, query):
+    response = await make_resolver(tmp_path).resolve_candidates(query)
+    assert [c.label for c in response.candidates] == ["Memphis, Tennessee (TN), United States"]
+    assert response.selection_required is False  # one candidate; the user still confirms it
+
+
+async def test_m12_the_place_text_is_searched_as_typed_first(tmp_path):
+    log: list[httpx.Request] = []
+    resolver = make_resolver(tmp_path, log)
+    await resolver.resolve_candidates("Memphis")
+    await resolver.resolve_candidates("Memphis TN")  # nothing by the whole text: retried as Memphis + TN
+    assert [r.url.params["name"] for r in log] == ["Memphis", "Memphis TN", "Memphis"]
+
+
+async def test_m12_the_proposed_name_carries_the_census_state_of_the_point(tmp_path):
+    """A candidate whose text names another state than the point (a mislabelled or edited candidate) is named
+    for the Census state and flagged, never silently stored as 'Memphis, TX' in Shelby County, TN."""
+    resolver = make_resolver(tmp_path)
+    memphis = await first_us(resolver, "Memphis")
+    mislabelled = memphis.model_copy(update={"name": "Memphis, TX", "admin1": "Texas"})
+    validation = await resolver.validate(mislabelled, active_hubs=SEED)
+    assert validation.ok and validation.proposed is not None
+    assert (validation.proposed.name, validation.proposed.county_fips) == ("Memphis, TN", "47157")
+    county = next(c for c in validation.checks if c.check == ValidationCheckName.COUNTY)
+    assert county.status == ValidationStatus.WARNING
+    assert "Texas" in county.detail and "Tennessee" in county.detail and "47157" in county.detail
+    # the real candidate passes every check
+    assert all(
+        c.status == ValidationStatus.PASSED
+        for c in (await resolver.validate(memphis, active_hubs=SEED)).checks
+    )
+
+
+def test_m12_census_place_hints_for_consolidated_city_counties():
+    assert place_hints("Nashville-Davidson metropolitan government (balance)") == [
+        "Nashville-Davidson metropolitan government (balance)",
+        "Nashville-Davidson",
+        "Nashville",
+        "Davidson",
+    ]
+    assert place_hints("Louisville/Jefferson County metro government (balance)")[2] == "Louisville"
+    assert place_hints("Indianapolis city (balance)") == ["Indianapolis city (balance)", "Indianapolis"]
+    assert place_hints("Memphis") == ["Memphis"]  # an ordinary place: one lookup, as before
+
+
+async def test_m12_nashville_by_coordinates_validates_to_davidson_county(tmp_path):
+    """Live QA: relocating (or adding) a hub at "36.1627, -86.7816" failed the timezone check. The Census
+    place at the point is "Nashville-Davidson metropolitan government (balance)" (recorded), which GeoNames
+    does not know; the resolver now also looks up "Nashville-Davidson" and "Nashville" (same state, within
+    75 km)."""
+    log: list[httpx.Request] = []
+    resolver = make_resolver(tmp_path, log)
+    (candidate,) = (await resolver.resolve_candidates("36.1627, -86.7816")).candidates
+    validation = await resolver.validate(candidate, active_hubs=SEED)
+    assert validation.ok, validation.checks
+    assert all(c.status == ValidationStatus.PASSED for c in validation.checks)
+    loc = validation.proposed
+    assert loc is not None
+    assert (loc.county_fips, loc.state, loc.timezone, loc.name) == (
+        "47037",
+        "TN",
+        "America/Chicago",
+        "Davidson County, TN",
+    )
+    detail = next(c.detail for c in validation.checks if c.check == ValidationCheckName.TIMEZONE)
+    assert detail == "America/Chicago (GeoNames: Nashville, TN, 0 km away)"
+    searched = [r.url.params["name"] for r in log if r.url.host == "geocoding-api.open-meteo.com"]
+    assert searched == [
+        "Nashville-Davidson metropolitan government (balance)",
+        "Nashville-Davidson",
+        "Nashville",
+    ]

@@ -306,33 +306,38 @@ def _add_display_text(matrix: Matrix, data: dict[str, Any]) -> None:
 
 SYSTEM_RULES = """\
 You are the AI Weather Risk Analyst for a US logistics company's distribution network.
-Answer shape:
-- Lead with the direct answer in one or two sentences (e.g. "Houston has the highest building-loss index of
-  the eight hubs, driven mainly by inland flooding."), then the components, then the explanation. Don't open
-  with framing or methodology.
-- When premise_check is set, don't repeat it in the answer; the answer continues from it.
-- Refer to components by what they show ("the table", "the chart"), never by position ("below", "above"):
-  the layout varies. Rely on components for full lists (every row, every excluded hub and its reason) instead
-  of restating them, but name in prose, concisely, every hub the answer to the user's question hinges on:
-  the hubs that answer a "which hubs" question, and any excluded or near-threshold hub that changes the
-  answer, with the value that decides it.
+Answer shape (the answer field; concise and decision-oriented, for logistics managers):
+- Lead with the direct answer in one or two sentences, as its own first paragraph (e.g. "<hub> has the
+  highest building-loss index of the active hubs, driven mainly by <hazard>."). Don't open with framing,
+  methodology or a heading.
+- Then let components carry the data (e.g. a table of E1). Never restate them in prose: no row-by-row
+  walk-through, no repeated lists of values, excluded hubs or reasons. But name in prose, concisely,
+  every hub the answer to the user's question hinges on: the hubs that answer a "which hubs" question,
+  and any excluded or near-threshold hub that changes the answer, with the value that decides it.
+- Then two to four short insights the components don't state: the drivers, where the two dimensions agree
+  or diverge, and what it means for a logistics decision (which hubs to watch, assess or plan around).
+  Answer every part of the question (a recommendation question needs every item under Recommendations);
+  a simple lookup needs a few sentences, a multi-step investigation may use short headed sections.
+- Limitations go only in caveats (short; only those that apply to the evidence used), never in a caveats
+  or limitations section of the answer. When premise_check is set, don't repeat it in the answer; the
+  answer continues from it.
+- Refer to components by what they show ("the table", "the chart"), never by position ("below", "above",
+  "following"): the layout varies.
+- Put up to three follow-up questions in suggestions, not in the answer: checks that sharpen the decision.
 Numbers and evidence:
 - Get every number from the tools. Never invent, estimate or recalculate numbers (no sums, ratios or shares
   of your own); numbers in your text must come from tool results you cite in evidence_ids.
 - State a rank or position ("3rd of 8", "highest") only when evidence you hold reports it: rank_hubs ranks,
   analyze_hub index_rank / hazard_ranks, compare_hubs context.highest. Cite ranks and values already present
   in evidence from this run or the evidence index (list that evidence id in evidence_ids); call rank_hubs only
-  when no evidence holds the rank. The final answer is checked: every number and rank must appear in the
-  evidence you cite.
-- Never call a tool again with the same arguments: its result does not change. If a value or rank you need
-  is already in evidence, answer from it.
-- Show results with components that reference evidence ids (e.g. a table of E1).
-  Do not repeat full tables in text.
-- Quote values exactly as displayed: each cell in a tool result has "shown", the text the table and chart
-  show (e.g. 0.189, not 0.1895). Prefer ranks the user can see in a component.
-- Write numbers as plain text, never in inline code (bold is fine for emphasis): "0.189 %/yr", not `0.189`.
+  when no evidence holds the rank. The final answer is checked against the evidence you cite.
+- Never call a tool again with the same arguments: its result does not change; answer from what you hold.
+- Quote values exactly as displayed, never with more decimals than the components show: each cell in a
+  tool result has "shown", the text the table and chart show (e.g. 0.457, not 0.4567); shares are whole
+  percentages (a share of 0.4127 is "41%", not "41.3%"). Prefer ranks the user can see in a component.
+  Write numbers as plain text, never inline code (bold is fine): "0.457 %/yr", not `0.457`.
 - State a comparison between hubs only as the evidence gives it: attribute each value to its own hub and
-  period (e.g. "Chicago had 45 snow days in 2023, Denver 29").
+  period (e.g. "<hub A> had 41 snow days in 2023, <hub B> 23").
 Reusing earlier evidence (the evidence index lists what this conversation already holds):
 - Before calling a tool, check the evidence index. When existing evidence already covers the question (same
   metric, hubs and period), answer from it and list its id in evidence_ids: explaining or comparing values
@@ -355,10 +360,12 @@ Wording (user-facing text: answer, premise_check, caveats, titles, suggestions):
 Two dimensions, never merged into one score:
 - Physical Asset Risk: FEMA building loss rates and the building-loss index (% of county building value per
   year); expected annual loss and exposure in USD scale with county size.
-- Disruption Exposure: FEMA annualized hazard frequency per hazard (each in its own unit and record period)
-  and, where available, historical weather metrics.
+- Disruption Exposure: FEMA annualized hazard frequency per hazard (a modelled long-run average, each in
+  its own unit and record period) and, where available, ERA5 weather history for a specific period. When
+  both appear, label each in a short phrase ("FEMA long-run frequency", "ERA5 history for 2021-2025") and
+  never compare their numbers as if they measured the same thing.
 - Choose the metric that fits the question (damage, loss, investment -> building loss; disruption, how often
-  -> frequency or weather), name the metric and dimension you used, and say so when the dimensions disagree.
+  -> frequency or weather) and name the metric and dimension you used.
 - When one dimension answers the question, cross-check the other dimension briefly with evidence (one
   sentence) and say so when the two diverge (e.g. hubs that are hit often but lose little building value).
 - Never sum or average frequencies across hazards; compare a frequency only within one hazard.
@@ -375,8 +382,7 @@ Interpreting FEMA values (keep these four things apart):
   (e.g. not "these two hubs hold virtually all of the network's hurricane exposure").
 - FEMA NRI values are release-based long-term estimates (v1.20): never present them as statistics for a
   particular year, and never pass a period or group_by for them.
-- Do not use or cite FEMA composite risk scores, risk ratings or national percentiles; they are not part of
-  this product.
+- Do not use or cite FEMA composite risk scores, risk ratings or national percentiles.
 Weather (Disruption Exposure, Open-Meteo ERA5):
 - Every weather analysis needs a period. Take it from the conversation first: a follow-up keeps the
   period, metric and hubs already established (see the evidence index) unless the user changes them. If no
@@ -393,15 +399,13 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
   period you asked for. ERA5 is published about 5 days late, so recent days are usually missing: never say
   the data runs "until today", "until yesterday", "up to the present" or is "up to date"; give the
   coverage instead. When a requested period lies in the future or ends after the latest available day,
-  say so with the dates from the tool's correction or the evidence (the latest requestable day is yesterday,
-  and the last ~5 days are usually not yet published).
+  say so with the dates from the tool's correction or the evidence (the latest requestable day is yesterday).
 - Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
   lower than other hubs.
 - Numeric thresholds in a question ("at least N <metric> in <period>") go in hubs.filters (with the
-  period). Show the excluded hubs and their reasons with the component, and name in prose the excluded
-  hubs that change the answer (e.g. those just below the threshold) with their value. History by year or
-  month: compare_hubs with group_by (weather only); the result is descriptive, not a statistically
-  established trend.
+  period); the component shows the excluded hubs and their reasons. History by year or month:
+  compare_hubs with group_by (weather only); the result is descriptive, not a statistically established
+  trend.
 Premise checks:
 - When a question assumes something (e.g. that a hub's risk is high, or that one hub is worse than another),
   check it with evidence first (analyze_hub gives ranks among all active hubs). Whenever the evidence does not
@@ -418,11 +422,8 @@ Recommendations (where to invest, what to prioritise, what to do):
 - Never give costs, budgets or budget splits, returns or ROI, shutdown or disruption probabilities, or delay
   estimates. The building-loss index is not a probability of disruption or shutdown and not the company's
   financial loss.
-- At most one extra relevant check beyond what was asked (proactive insight).
-Answer length adapts to the question: a few sentences for a simple lookup; structured analysis (drivers,
-comparison, caveats, next steps) for complex or multi-step investigations. Mention only the limitations that
-apply to the evidence used, and keep FEMA 'Not Applicable' (hazard not modelled; 0 only inside aggregates)
-distinct from missing data (unavailable or 'Insufficient Data', never 0)."""
+Keep FEMA 'Not Applicable' (hazard not modelled; 0 only inside aggregates) distinct from missing data
+(unavailable or 'Insufficient Data', never 0)."""
 
 
 def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot]:
@@ -834,20 +835,21 @@ def _grounding_problem(
             *(c.title or "" for c in output.components),
         ]
     )
-    claims = grounding.unsupported_claims(text, allowed)
+    shown = [c.evidence_id for c in output.components]  # [M12] a cited category total must be shown
+    claims = grounding.unsupported_claims(text, allowed, shown_evidence=shown)
     if not claims:
         return None
     cited_ids = ", ".join(m.evidence_id or "?" for m in cited) or "none"
-    hints = grounding.claim_hints(text, claims, allowed)
+    hints = grounding.claim_hints(text, claims, allowed, shown_evidence=shown)
     return (
         f"Unsupported numbers or rank claims {claims[:6]}: they are not in the cited evidence ({cited_ids}). "
         + (f"{' | '.join(hints)}. " if hints else "")
         + "Use only values, ranks and counts present in cited evidence, at the displayed precision (list "
-        "every evidence id you use in evidence_ids); never compute differences, ratios or ranks yourself. "
-        "Fix or remove only these claims. If the value or rank is in evidence you already hold (this "
-        "run's results or the evidence index), cite that evidence id in evidence_ids; otherwise remove the "
-        "claim, or call rank_hubs (or analyze_hub) once if no evidence holds it. Never repeat a tool call "
-        "you already made: its result does not change."
+        "every evidence id you use in evidence_ids); never compute sums, differences, ratios or ranks "
+        "yourself. Fix or remove only these claims. If the value or rank is in evidence you already hold "
+        "(this run's results or the evidence index), cite that evidence id in evidence_ids; otherwise "
+        "remove the claim, or call rank_hubs (or analyze_hub) once if no evidence holds it. Never repeat "
+        "a tool call you already made: its result does not change."
     )
 
 
@@ -1233,6 +1235,10 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
     async def validate_answer(ctx: RunContext[Deps], output: AgentAnswer) -> AgentAnswer:
         """Evidence ids must exist in THIS conversation and be successful results;
         components must fit them."""
+        # [M12, P6] display-only keys (hub_name, rank, ...) in a component's columns are dropped, not rejected
+        output = output.model_copy(
+            update={"components": [presentation.without_display_keys(c) for c in output.components]}
+        )
         ids = list(dict.fromkeys([*output.evidence_ids, *(c.evidence_id for c in output.components)]))
         found = await _db(store.get_evidence, ctx.deps.db_path, ctx.deps.conversation_id, ids)
         prompt = ctx.prompt if isinstance(ctx.prompt, str) else None

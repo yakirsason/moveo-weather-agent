@@ -26,6 +26,7 @@ from urllib.parse import quote
 from app import metrics, store
 from app.contracts import (
     AgentAnswer,
+    Cell,
     ChartPoint,
     ChartSeries,
     Column,
@@ -113,6 +114,15 @@ CSV_FIELDS = (  # QA-18 / D39: readable labels in data rows; machine keys only i
     "rank_among_hubs",  # D50: hub breakdown, loss-rate lines: e.g. "1 of 8"
 )
 BREAKDOWN_RANKED_COLUMN = "building_loss_rate"  # hazard ranks and shares are about the loss rate
+# [M12, P6] Row attributes every table, chart and card already shows (hub, rank, period, hazard). Models
+# sometimes list them in a component's `columns` (or sort by them); they are not metric columns, so they are
+# dropped instead of rejecting the whole answer. Unknown keys are still rejected by the output validator.
+DISPLAY_KEYS = frozenset(
+    {"hub_id", "hub_name", "rank", "tied_with", "dominant_hazard", "dominant_share", "hazard", "period_label"}
+)
+# [M12, D73] A chart has one value axis. A column whose largest value differs from the first column's by more
+# than this factor would be flattened to nothing (or flatten everything else), so it is left out of the chart.
+MAX_AXIS_SCALE_RATIO = 50.0
 
 
 class RunNotFoundError(LookupError):
@@ -154,6 +164,19 @@ def _apply_view(matrix: Matrix, component: TableComponent) -> tuple[list[Column]
     if component.top_n:
         rows = rows[: component.top_n]
     return columns, rows, excluded
+
+
+def without_display_keys(component: TableComponent) -> TableComponent:
+    """[M12, P6] The component without display-only keys in `columns` and `sort` (see DISPLAY_KEYS). Columns
+    that named only display keys mean "every metric column"; a sort on a display key keeps the evidence order
+    (rank order for a ranking)."""
+    columns = component.columns
+    if columns is not None and any(c in DISPLAY_KEYS for c in columns):
+        columns = [c for c in columns if c not in DISPLAY_KEYS] or None
+    sort = component.sort if component.sort is None or component.sort.column not in DISPLAY_KEYS else None
+    if columns == component.columns and sort is component.sort:
+        return component
+    return component.model_copy(update={"columns": columns, "sort": sort})
 
 
 def component_problem(matrix: Matrix, component: TableComponent) -> str | None:
@@ -209,17 +232,25 @@ def _subtitle(matrix: Matrix, columns: list[Column]) -> str | None:
         parts.append("; ".join(f"{s.isoformat()} to {e.isoformat()}" for s, e in periods))
     if isinstance(matrix.context, TimeSeriesContext):
         parts.append(f"by {matrix.context.group_by.value}")
-    sources = list(
-        dict.fromkeys(
-            f"{c.source} {c.dataset_version}"
-            if c.dataset_version and c.dataset_version not in c.source
-            else c.source
-            for c in columns
-        )
-    )
-    if sources:
-        parts.append(", ".join(sources))
+    bases: dict[str, list[str]] = {}
+    for c in columns:
+        kinds = bases.setdefault(_source_text(c), [])
+        if _basis(c) not in kinds:
+            kinds.append(_basis(c))
+    if bases:
+        parts.append(", ".join(f"{source} ({'; '.join(kinds)})" for source, kinds in bases.items()))
     return " | ".join(parts) or None
+
+
+def _basis(column: Column) -> str:
+    """[M12, D73] The kind of number a column gives, said next to its source, so FEMA long-run estimates and
+    frequencies are never read as the weather history of the period shown, nor ERA5 history as a long-run
+    rate."""
+    if metrics.is_weather(column.metric_id):
+        return "modelled reanalysis history for this period"
+    if column.metric_id == "hazard_frequency":
+        return "long-run annualized frequency over each hazard's record period"
+    return "long-term estimate, not a specific year"
 
 
 def _axis_label(matrix: Matrix) -> str:
@@ -238,17 +269,72 @@ def _point_label(matrix: Matrix, row: Row) -> str:
     return row.hub_name
 
 
-def _series(matrix: Matrix, columns: list[Column], rows: list[Row]) -> tuple[list[ChartSeries], list[str]]:
-    """Chart series from the resolved view. One axis only: columns whose unit or dimension differs from the
-    first column are left out of the chart (never merged) and listed in the notes."""
+def _column_peak(column: Column, rows: list[Row]) -> float | None:
+    values = [abs(c.value) for r in rows if (c := r.cells.get(column.key)) is not None and c.value]
+    return max(values) if values else None
+
+
+def _plotted(columns: list[Column], rows: list[Row]) -> tuple[list[Column], list[tuple[str, list[Column]]]]:
+    """[M12, D73] The columns that share the first column's value axis, and the rest grouped by why they are
+    left out (never merged onto one axis): a different unit or dimension; another hazard's FEMA frequency
+    (frequencies are compared only within one hazard); or values on a very different scale, which one axis
+    would flatten."""
+    first = columns[0]
+    peak = _column_peak(first, rows)
+    plotted: list[Column] = []
+    reasons: dict[str, list[Column]] = {}
+    for c in columns:
+        other = _column_peak(c, rows)
+        if c.unit != first.unit or c.dimension != first.dimension:
+            reasons.setdefault("different unit or measure", []).append(c)
+        elif c.metric_id == "hazard_frequency" and c.hazard != first.hazard:
+            reasons.setdefault("FEMA frequencies are compared within one hazard only", []).append(c)
+        elif other and peak and max(other / peak, peak / other) > MAX_AXIS_SCALE_RATIO:
+            reasons.setdefault("values on a very different scale, unreadable on one axis", []).append(c)
+        else:
+            plotted.append(c)
+    return plotted, list(reasons.items())
+
+
+def _label_terms(column: Column) -> list[str]:
+    """Words a title uses to name a column: its metric label (without the period) and its hazard or
+    category."""
+    terms = [column.label.split(" \u2014 ")[0].split(" - ")[0].split(",")[0]]
+    if column.hazard is not None:
+        terms.append(metrics.HAZARD_LABELS[column.hazard])
+    if column.category is not None:
+        terms.append(column.category.value)
+    return [t.strip().lower() for t in terms if t.strip()]
+
+
+def _chart_title(title: str | None, plotted: list[Column], left_out: list[Column]) -> str:
+    """[M12, UI review M3] A chart's title names only what it plots: the model's title is kept unless it names
+    a column that is not plotted (and no plotted column has the same name); otherwise the plotted labels."""
+    default = ", ".join(c.label for c in plotted)
+    if not title or not left_out:
+        return title or default
+    shared = {t for c in plotted for t in _label_terms(c)}
+    named = [t for c in left_out for t in _label_terms(c) if t not in shared and t in title.lower()]
+    return default if named else title
+
+
+def _series(
+    matrix: Matrix, columns: list[Column], rows: list[Row], in_table: frozenset[str] = frozenset()
+) -> tuple[list[ChartSeries], list[str], list[Column]]:
+    """Chart series from the resolved view. One axis only: columns that cannot share the first column's axis
+    are left out of the chart (never merged) and listed in the notes, which point at the table when the answer
+    shows one with those columns (`in_table`), otherwise at the CSV export."""
     notes: list[str] = []
     if not columns:
-        return [], notes
-    first = columns[0]
-    plotted = [c for c in columns if c.unit == first.unit and c.dimension == first.dimension]
-    left_out = [c.label for c in columns if c not in plotted]
-    if left_out:
-        notes.append(f"Not plotted (different unit or dimension; see the CSV): {', '.join(left_out)}")
+        return [], notes, []
+    plotted, left_out = _plotted(columns, rows)
+    for reason, cols in left_out:
+        where = (
+            "Their values are in the table."
+            if all(c.key in in_table for c in cols)
+            else "Their values are in the CSV export."
+        )
+        notes.append(f"Not plotted ({reason}): {', '.join(c.label for c in cols)}. {where}")
     series: list[ChartSeries] = []
     if matrix.kind == MatrixKind.TIME_SERIES:
         by_hub: dict[str, list[Row]] = {}
@@ -292,7 +378,7 @@ def _series(matrix: Matrix, columns: list[Column], rows: list[Row]) -> tuple[lis
     ]
     if missing:
         notes.append(f"No value to plot: {'; '.join(dict.fromkeys(missing))}")
-    return series, notes
+    return series, notes, plotted
 
 
 def _cards(columns: list[Column], rows: list[Row]) -> list[MetricCard]:
@@ -341,17 +427,22 @@ def csv_url(conversation_id: str, component: TableComponent) -> str:
 
 
 def resolve_component(
-    matrix: Matrix, component: TableComponent, conversation_id: str | None = None
+    matrix: Matrix,
+    component: TableComponent,
+    conversation_id: str | None = None,
+    in_table: frozenset[str] = frozenset(),
 ) -> ResolvedTable:
-    """Resolve one component of any type against its evidence."""
+    """Resolve one component of any type against its evidence. `in_table`: the column keys of this evidence
+    that a table of the same answer shows (a chart's notes then point there instead of the CSV)."""
     columns, rows, excluded = _apply_view(matrix, component)
     keys = [c.key for c in columns]
     series: list[ChartSeries] = []
     notes: list[str] = []
-    if component.type in CHART_TYPES:
-        series, notes = _series(matrix, columns, rows)
-    cards = _cards(columns, rows) if component.type == "metric_cards" else []
     title = component.title or (", ".join(c.label for c in columns) if columns else "Distribution hubs")
+    if component.type in CHART_TYPES:
+        series, notes, plotted = _series(matrix, columns, rows, in_table)
+        title = _chart_title(component.title, plotted, [c for c in columns if c not in plotted])
+    cards = _cards(columns, rows) if component.type == "metric_cards" else []
     return ResolvedTable(
         type=component.type,
         title=title,
@@ -529,17 +620,23 @@ def _rank_text(rank: RankAmongHubs | None) -> str:
 
 
 def _breakdown_header(breakdown: ResolvedBreakdown, hub_name: str) -> str:
-    """D50: the hub's building-loss index and its rank among the active hubs, as a header line."""
-    index = breakdown.index
-    if index is not None and index.value is not None:
-        value = f"{_csv_value(index.value)} %/yr"
-    elif index is not None:
-        value = csv_status(index.status.value, index.source_error)
-    else:
-        value = "Unavailable"
+    """D50: the hub's building-loss index and its rank among the active hubs, as a header line. [M12, D73]
+    Then one line per category total (the category's hazards named), as the breakdown component shows them."""
     rank = _rank_text(breakdown.index_rank)
     suffix = f" | rank {rank} among active hubs" if rank else ""
-    return f"# Building-loss index of {hub_name}: {value}{suffix}\n"
+    lines = [f"# Building-loss index of {hub_name}: {_header_value(breakdown.index)}{suffix}\n"]
+    for category, cell in breakdown.category_totals.items():
+        hazards = " + ".join(metrics.HAZARD_LABELS[h] for h in metrics.CATEGORY_HAZARDS[category])
+        lines.append(f"# {category.value} building-loss index ({hazards}): {_header_value(cell)}\n")
+    return "".join(lines)
+
+
+def _header_value(cell: Cell | None) -> str:
+    if cell is not None and cell.value is not None:
+        return f"{_csv_value(cell.value)} %/yr"
+    if cell is not None:
+        return csv_status(cell.status.value, cell.source_error)
+    return "Unavailable"
 
 
 def evidence_csv(db_path: Path, conversation_id: str, component: TableComponent) -> str | None:
@@ -803,8 +900,15 @@ def build_run_view(db_path: Path, run_id: str, reader: RunReader = store) -> Run
             for k, v in reader.get_evidence(db_path, conversation_id, ids).items()
         }
         matrices = [evidence[i] for i in ids if i in evidence]
+        in_table: dict[str, set[str]] = {}
+        for c in answer.components:
+            if c.type == "table" and c.evidence_id in evidence:
+                shown = _apply_view(evidence[c.evidence_id], c)[0]
+                in_table.setdefault(c.evidence_id, set()).update(col.key for col in shown)
         components = [
-            resolve_component(evidence[c.evidence_id], c, conversation_id)
+            resolve_component(
+                evidence[c.evidence_id], c, conversation_id, frozenset(in_table.get(c.evidence_id, ()))
+            )
             for c in answer.components
             if c.evidence_id in evidence
         ]

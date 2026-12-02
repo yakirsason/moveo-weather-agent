@@ -230,3 +230,51 @@ def test_search_outage_is_reported(tmp_path):
     with TestClient(app) as client:
         r = client.post("/api/hubs/resolve", json={"query": "Memphis"})
     assert r.status_code == 503 and "unavailable" in r.json()["detail"]
+
+
+def test_m12_relocate_and_add_a_hub_by_nashville_coordinates(env):
+    """Live QA: relocating a hub to "36.1627, -86.7816" (Nashville, TN) was refused (no timezone: the Census
+    place is "Nashville-Davidson metropolitan government (balance)"). Relocation and creation now pass."""
+    client, _, _ = env
+    add_memphis(client)
+    (candidate,) = client.post("/api/hubs/resolve", json={"query": "36.1627, -86.7816"}).json()["candidates"]
+    moved = client.patch("/api/hubs/memphis", json={"candidate": candidate})
+    assert moved.status_code == 200, moved.text
+    hub = moved.json()
+    assert (hub["county_fips"], hub["state"], hub["timezone"], hub["revision"]) == (
+        "47037",
+        "TN",
+        "America/Chicago",
+        2,
+    )
+    assert hub["name"] == "Memphis, TN"  # relocation keeps the name; the user renames it
+    client.patch(
+        "/api/hubs/memphis",
+        json={
+            "candidate": next(
+                c
+                for c in client.post("/api/hubs/resolve", json={"query": "Memphis"}).json()["candidates"]
+                if c["admin1"] == "Tennessee"
+            )
+        },
+    )
+    created = client.post("/api/hubs", json={"candidate": candidate, "name": "Nashville, TN"})
+    assert created.status_code == 201, created.text
+    assert (created.json()["hub_id"], created.json()["county_fips"]) == ("nashville", "47037")
+
+
+def test_m12_memphis_search_lists_tennessee_first_with_explicit_states(env):
+    client, _, _ = env
+    body = client.post("/api/hubs/resolve", json={"query": "Memphis"}).json()
+    first = body["candidates"][0]
+    assert (first["label"], first["name"], first["admin2"]) == (
+        "Memphis, Tennessee (TN), United States",
+        "Memphis, TN",
+        "Shelby",
+    )
+    assert body["selection_required"] is True
+    validation = client.post("/api/hubs/validate", json={"candidate": first}).json()
+    assert (validation["proposed"]["county_fips"], validation["proposed"]["county_name"]) == (
+        "47157",
+        "Shelby County",
+    )
