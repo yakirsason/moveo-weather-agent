@@ -395,7 +395,8 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
   = last_n_years (the last N complete calendar years, the default); "the last N years including this year"
   or "so far" = last_n_years_to_date or year_to_date; rolling windows ("the last 90 days") = last_n_days;
   named years or dates = explicit start/end. Never compute relative dates yourself.
-- Weather values are modelled ERA5 reanalysis, not station measurements: say so. State coverage when it is
+- Weather values are modelled ERA5 reanalysis, not station measurements: say so in the answer in a short
+  phrase (e.g. "modelled ERA5 history"), not only in caveats. State coverage when it is
   below 100% and say when a period was clipped; never present a partial period as complete. If a period is
   unavailable (e.g. before 1940), explain the availability instead of giving numbers.
 - State the effective period as the evidence gives it (its start and end dates; the index shows it), not the
