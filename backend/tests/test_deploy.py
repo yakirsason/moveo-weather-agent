@@ -228,7 +228,6 @@ def test_render_blueprint_declares_the_service_and_no_secret_values():
         "region: frankfurt",
         "dockerfilePath: ./Dockerfile",
         'autoDeployTrigger: "off"',
-        "autoDeploy: false",
         "healthCheckPath: /api/health",
         "name: data",
         "mountPath: /data",
@@ -236,6 +235,7 @@ def test_render_blueprint_declares_the_service_and_no_secret_values():
     ):
         assert f"\n    {line}\n" in text or f"\n      {line}\n" in text or f"\n  {line}\n" in text, line
     assert text.count("- type:") == 1  # exactly one service
+    assert "autoDeploy:" not in text  # Render rejects the deprecated key alongside autoDeployTrigger
     env = _render_env()
     assert env["GOOGLE_API_KEY"] == ["sync: false"] and env["ACCESS_TOKEN"] == ["sync: false"]
     assert env["MODEL_ID"] == ["value: google:gemini-3.6-flash"] and env["THINKING_LEVEL"] == ["value: LOW"]

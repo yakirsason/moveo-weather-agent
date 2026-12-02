@@ -12,10 +12,9 @@ services:
     # answer's time is the model.
     region: frankfurt
     dockerfilePath: ./Dockerfile
-    # Deploy manually until the first deploy is verified. `autoDeployTrigger` is the current field and takes
-    # precedence; `autoDeploy: false` is its documented (deprecated) equivalent.
+    # Deploy manually until the first deploy is verified (`autoDeployTrigger`; Render rejects it alongside the
+    # deprecated `autoDeploy`).
     autoDeployTrigger: "off"
-    autoDeploy: false
     healthCheckPath: /api/health
     disk:
       name: data
