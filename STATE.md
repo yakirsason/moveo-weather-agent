@@ -12,7 +12,7 @@
 | M4 Conversations + evidence reuse | **done** | `main` | M4a API + M4b: history replay (repaired on load), evidence index, view options, reuse/invalidation, D40 safe delete, QA-08/10/12/14/15 checks, conversation sidebar (J5) |
 | M5 Reliability + Analysis Trace | **M5a done**; M5b todo | `main` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring, degraded answers, usage/cost in RunView, trace UI |
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
-| M7 Hub management | **done** | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
+| M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | runner + Playwright suite done; realignment + full run todo | `main` | `run-evals` (16/16 ready) + `warm-cache`; Playwright J1–J8 (system Chrome, scripted); specs need realignment to the M6b/M4b UI; full live eval after M5b |
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
@@ -26,7 +26,7 @@
 3. Then M8: full live evaluation + E2E → owner review. M9 on hold.
 
 ## Blockers / waiting on owner
-- None. D45–D55 approved 2026-12-02 (D50/D51 → M5b).
+- None. D56 approved 2026-12-02 (restore refused with 409 when the county is occupied).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment

@@ -467,3 +467,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 ## 2026-12-02 Live check of M4b on `main`; D45–D55 approved
 - **Live (Gemini, 10 requests, about $0.23):** "most at risk" complete, direct answer first, no ids, display precision; "top three as a bar chart" 0 tool calls (QA-08); resume restores both runs; "Rank hubs by tornado risk" complete (QA-14 fixed); "Denver 2027" states the latest requestable day and the ERA5 delay, no recency claim (QA-12). Note: numbers rendered as inline code → M5b instruction line.
 - **Owner approved D45–D55.** D50 (breakdown ranks/shares visible) and D51 (readable period labels) sent to M5b.
+
+## 2026-12-02 M7b merged; D56 approved
+- **M7b** (`c928c6a`, merge `59df6db`): restore of archived hubs (same id, revision n+1, re-validation of FEMA + weather, 409 on an occupied county, evidence unchanged), Hubs UI restore with inline confirmation, `j7b` E2E spec. Strict full check 8/8, 699 tests.
+- **Merge incident:** the worktree pre-commit hook hit a flaky test (`test_deduplicated_callers_share_one_retry_sequence`, 6 attempts vs 3); the merge was completed and verified before `main` moved. The flaky test is assigned to M5b (deterministic fix + stress test). The `main` checkout needed `npm ci` for M8b's Playwright types.
+- **Owner approved D56:** restore into an occupied county stays refused (409).

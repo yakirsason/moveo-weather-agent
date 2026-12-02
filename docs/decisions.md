@@ -11,6 +11,7 @@
 | D37–D43: wave 2 implementation decisions | **Approved** 2026-12-02 (D40, D42, D43 with conditions) |
 | D44: scope additions (bar labels, hub restore, hide cost) | **Approved** 2026-12-02 |
 | D45–D55: wave 3 implementation decisions | **Approved** 2026-12-02 |
+| D56: restore into an occupied county is refused (409) | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -285,6 +286,14 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D53 | **Chart orientation:** category bar charts horizontal (full hub names), period bar charts vertical | M6b agent |
 | D54 | **`scripts/check.py --e2e`:** an opt-in flag that runs the Playwright suite after the frontend steps; used before merging milestones that touch the UI or agent, and before delivery (not in the default gate) | M8b agent |
 | D55 | **E2E asserts only recorded source values;** unrecorded archive days are served synthetic data in the E2E launcher and never asserted | M8b agent |
+
+### D56: Restore into an occupied county
+
+**Approved** by the owner on 2026-12-02: keep the refusal.
+
+| ID | Decision | Source |
+|---|---|---|
+| D56 | **Restoring an archived hub into a county that another active hub already uses is refused (409)**, while onboarding and relocation only warn about a duplicate county (§4.3). Reason: restore is one click with no review step, so a silent second hub with identical FEMA values would be easy to create. The response names the other hub and the FIPS code; restore works once that hub is archived or relocated | M7b agent; owner decision |
 
 ## Open owner decisions
 
