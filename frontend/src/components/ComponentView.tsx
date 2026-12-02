@@ -1,9 +1,11 @@
 import { lazy, Suspense, type ReactNode } from 'react'
+import { Download } from 'lucide-react'
 import type { Cell, ResolvedTable } from '../api/client'
 import { componentTitle, rankText, subtitleParts } from '../display'
 import { isIncompleteCoverage } from '../format'
 import { Breakdown } from './Breakdown'
 import { DataTable } from './DataTable'
+import { Icon } from './Icon'
 import { MetricCards } from './MetricCards'
 
 // Recharts is loaded only when a chart is shown (keeps the welcome screen bundle small).
@@ -106,9 +108,10 @@ export function ComponentView({
             <a
               href={component.csv_url}
               download={`${component.evidence_id}.csv`}
-              className="rounded-control border border-line px-2 py-0.5 text-ink-2 hover:border-line-strong hover:bg-subtle"
+              className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-ink-2 hover:border-line-strong hover:bg-subtle"
               title="Download the values shown here as CSV (full precision)"
             >
+              <Icon icon={Download} size={14} />
               CSV
             </a>
           )}

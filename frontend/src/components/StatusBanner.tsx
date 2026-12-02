@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { CircleX, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { RunView } from '../api/client'
+import { Icon } from './Icon'
 
 type Props = {
   run: RunView
@@ -26,7 +28,7 @@ const TONE: Record<Tone, { box: string; title: string; button: string }> = {
  * runs say what stopped them (the backend's readable `error.message`, never raw exception text: that is in
  * the Analysis trace) and offer a retry when it can help. Source failures for some hubs (QA-17) are a
  * separate warning: those values are marked unavailable in the components and asking again may fill them.
- * Each block has a title word and a glyph, so colour is never the only signal. */
+ * Each block has a title word and an icon, so colour is never the only signal. */
 export function StatusBanner({ run, onRetry, busy }: Props) {
   const issues = run.source_issues ?? []
   const hasData = (run.components ?? []).length > 0
@@ -34,7 +36,7 @@ export function StatusBanner({ run, onRetry, busy }: Props) {
   return (
     <>
       {run.status === 'partial' && (
-        <Banner tone="warn" role="status" glyph="◐" title="Partial result">
+        <Banner tone="warn" role="status" icon={TriangleAlert} title="Partial result">
           <p>
             {run.error?.message ?? 'The analysis stopped early.'}{' '}
             {hasData
@@ -45,13 +47,23 @@ export function StatusBanner({ run, onRetry, busy }: Props) {
         </Banner>
       )}
       {run.status === 'failed' && (
-        <Banner tone="danger" role="alert" glyph="✕" title="The analysis could not be completed.">
+        <Banner
+          tone="danger"
+          role="alert"
+          icon={CircleX}
+          title="The analysis could not be completed."
+        >
           {run.error && <p>{run.error.message}</p>}
           {retry && <RetryButton tone="danger" onRetry={retry} busy={busy} />}
         </Banner>
       )}
       {issues.length > 0 && (
-        <Banner tone="warn" role="status" glyph="!" title="Some source data is unavailable">
+        <Banner
+          tone="warn"
+          role="status"
+          icon={TriangleAlert}
+          title="Some source data is unavailable"
+        >
           <ul className="space-y-0.5">
             {issues.map((issue) => (
               <li key={`${issue.source}-${issue.code}`}>{issue.message}</li>
@@ -69,13 +81,13 @@ export function StatusBanner({ run, onRetry, busy }: Props) {
 function Banner({
   tone,
   role,
-  glyph,
+  icon,
   title,
   children,
 }: {
   tone: Tone
   role: 'status' | 'alert'
-  glyph: string
+  icon: LucideIcon
   title: string
   children: ReactNode
 }) {
@@ -85,9 +97,7 @@ function Banner({
       role={role}
       className={`flex gap-3 rounded-control border px-4 py-3 text-body text-ink-2 ${t.box}`}
     >
-      <span aria-hidden="true" className={`w-3 shrink-0 text-center font-medium ${t.title}`}>
-        {glyph}
-      </span>
+      <Icon icon={icon} className={`mt-[3px] ${t.title}`} />
       <div className="min-w-0 space-y-1">
         <p className={`font-medium ${t.title}`}>{title}</p>
         {children}
@@ -112,7 +122,7 @@ function RetryButton({
       type="button"
       disabled={busy}
       onClick={onRetry}
-      className={`mt-2 rounded-control border bg-surface px-3 py-1 text-meta disabled:opacity-50 ${TONE[tone].button}`}
+      className={`mt-2 rounded-full border bg-surface px-3 py-1 text-meta disabled:opacity-50 ${TONE[tone].button}`}
     >
       {label}
     </button>

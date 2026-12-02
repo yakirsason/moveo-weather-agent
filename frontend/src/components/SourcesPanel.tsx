@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { LimitationView, SourceRef } from '../api/client'
+import { Icon } from './Icon'
 
 /** A quiet disclosure row: chevron, title and a muted count, opening to an indented panel. Shared by
  * Sources, Limitations and the Analysis trace. */
@@ -15,13 +17,7 @@ export function Section({
   return (
     <details className="group text-body text-ink-2">
       <summary className="flex w-fit cursor-pointer select-none items-center gap-1.5 rounded-control py-1 pr-2 text-meta text-muted hover:text-ink">
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          className="h-3.5 w-3.5 transition-transform group-open:rotate-90"
-        >
-          <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
+        <Icon icon={ChevronRight} size={14} className="transition-transform group-open:rotate-90" />
         <span className="text-ink-2 group-hover:text-ink">{title}</span>
         {meta && <span className="tabular-nums">{meta}</span>}
       </summary>

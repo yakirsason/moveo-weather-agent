@@ -17,6 +17,7 @@
 | M9 Delivery | **deployed for cloud QA; submission needs owner approval** | `main` | Render (Frankfurt, Starter 0.5c-512mb, 1 GB disk, auto-deploy off): https://weather-risk-analyst-hr6l.onrender.com, deploy `dep-dc894i59el5s73fh2f9g` @ 85e1d18 (Voice + Alerts); access token required; gemini-3.6-flash LOW |
 
 ## Active work (one row per parallel track)
+- M12b mobile + UI/UX round (D74, `lucide-react` 1.86.0) on `m12-mobile-ui`: committed, checks + E2E 21/21 green; awaiting orchestrator review/merge.
 - Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.
 
 ## Next 3 actions

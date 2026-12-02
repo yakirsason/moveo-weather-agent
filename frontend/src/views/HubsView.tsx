@@ -4,6 +4,8 @@
 // the selected candidate, then the hub list. Confirmations are in-app (no browser dialogs) and every change
 // is acknowledged by a short status line and a highlighted row.
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Archive, ArchiveRestore, CircleCheck, MapPin, Pencil, Plus } from 'lucide-react'
+import { Icon } from '../components/Icon'
 import { formatNumber } from '../format'
 import {
   errorText,
@@ -43,16 +45,20 @@ const CHECK_ICONS: Record<ValidationCheck['status'], string> = {
   skipped: '–',
 }
 
+// Small buttons get a taller hit area on touch screens.
 const BUTTON =
-  'rounded-control border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
+  'inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40 pointer-coarse:py-1.5'
 const PRIMARY =
-  'rounded-control bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
+  'inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
 const CONFIRM =
-  'rounded-control bg-accent px-2.5 py-0.5 text-caption font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
+  'rounded-full bg-accent px-2.5 py-0.5 text-caption font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
 const DANGER =
-  'rounded-control bg-danger px-2.5 py-0.5 text-caption font-medium text-white hover:opacity-90 disabled:opacity-40'
+  'rounded-full bg-danger px-2.5 py-0.5 text-caption font-medium text-white hover:opacity-90 disabled:opacity-40'
 const INPUT =
-  'rounded-control border border-line-strong bg-surface px-3 py-1.5 text-body text-ink outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15'
+  'text-field rounded-control border border-line-strong bg-surface px-3 py-1.5 text-ink outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15'
+// Columns and cells shown only when the hub table's panel is wide (container query, see the table).
+const WIDE_COL = 'hidden @min-[50rem]:table-column'
+const WIDE_CELL = 'hidden @min-[50rem]:table-cell'
 
 const coords = (lat: number, lon: number) =>
   `${formatNumber(lat, { decimals: 4 })}, ${formatNumber(lon, { decimals: 4 })}`
@@ -186,7 +192,7 @@ export function HubsView() {
           <label className="flex cursor-pointer items-center gap-2 text-meta text-ink-2">
             <input
               type="checkbox"
-              className="h-3.5 w-3.5 accent-accent"
+              className="text-field h-3.5 w-3.5 accent-accent"
               checked={showArchived}
               onChange={(e) => setShowArchived(e.target.checked)}
             />
@@ -201,6 +207,7 @@ export function HubsView() {
             }}
             disabled={mode !== null}
           >
+            <Icon icon={Plus} />
             Add hub
           </button>
         </div>
@@ -211,7 +218,7 @@ export function HubsView() {
           role="status"
           className="flex items-center gap-2 rounded-control border border-ok/20 bg-ok-soft px-3 py-2 text-body text-ok"
         >
-          <span aria-hidden="true">✓</span>
+          <Icon icon={CircleCheck} />
           {notice.text}
         </p>
       )}
@@ -252,23 +259,27 @@ export function HubsView() {
       )}
 
       {hubs && hubs.length > 0 && (
-        <div className="overflow-x-auto rounded-panel border border-line bg-surface shadow-panel">
-          {/* Fixed column widths: opening an inline rename or confirmation never shifts the columns. */}
-          <table className="w-full min-w-[52rem] table-fixed text-body">
+        // M12: the layout follows the panel's own width (container query), not the window: with the sidebar
+        // the panel is narrow up to about 1120 px. Wide (>= 50rem): five fixed columns, so opening an inline
+        // rename or confirmation never shifts them. Compact: one column; county, region, timezone and revision
+        // go under the hub name and the actions wrap below them, so every action stays on screen and nothing
+        // scrolls sideways. Hub names wrap; they are never truncated.
+        <div className="@container overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
+          <table className="w-full table-fixed text-body">
             <colgroup>
               <col />
-              <col className="w-56" />
-              <col className="w-44" />
-              <col className="w-16" />
-              <col className="w-60" />
+              <col className={`${WIDE_COL} w-44`} />
+              <col className={`${WIDE_COL} w-36`} />
+              <col className={`${WIDE_COL} w-16`} />
+              <col className={`${WIDE_COL} w-72`} />
             </colgroup>
             <thead className="border-b border-line text-left text-caption text-muted">
               <tr>
                 <th className="py-2 pr-3 pl-4 font-medium">Hub</th>
-                <th className="px-3 py-2 font-medium">County (FIPS)</th>
-                <th className="px-3 py-2 font-medium">Region, timezone</th>
-                <th className="px-3 py-2 text-right font-medium">Revision</th>
-                <th className="py-2 pr-4 pl-3 font-medium">
+                <th className={`${WIDE_CELL} px-3 py-2 font-medium`}>County (FIPS)</th>
+                <th className={`${WIDE_CELL} px-3 py-2 font-medium`}>Region, timezone</th>
+                <th className={`${WIDE_CELL} px-3 py-2 text-right font-medium`}>Revision</th>
+                <th className={`${WIDE_CELL} py-2 pr-4 pl-3 font-medium`}>
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -279,6 +290,66 @@ export function HubsView() {
                 const changed = notice?.hubId === hub.hub_id
                 const confirming = confirmArchive === hub.hub_id
                 const restoring = archived && confirmRestore === hub.hub_id
+                // Rendered in the actions column (wide) or under the hub name (compact); CSS shows one.
+                const actions = (
+                  <>
+                    {!archived && !confirming && (
+                      <>
+                        <button
+                          type="button"
+                          className={BUTTON}
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirmArchive(null)
+                            setRenaming({ id: hub.hub_id, name: hub.name })
+                          }}
+                        >
+                          <Icon icon={Pencil} size={14} />
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          className={BUTTON}
+                          disabled={busy || mode !== null}
+                          onClick={() => {
+                            setNotice(null)
+                            setMode({ kind: 'relocate', hub })
+                          }}
+                        >
+                          <Icon icon={MapPin} size={14} />
+                          Relocate
+                        </button>
+                        <button
+                          type="button"
+                          className={BUTTON}
+                          disabled={busy || activeCount <= 1}
+                          title={
+                            activeCount <= 1 ? 'The last active hub cannot be archived' : undefined
+                          }
+                          onClick={() => {
+                            setRenaming(null)
+                            setConfirmArchive(hub.hub_id)
+                          }}
+                        >
+                          <Icon icon={Archive} size={14} />
+                          Archive
+                        </button>
+                      </>
+                    )}
+                    {archived && !restoring && (
+                      <button
+                        type="button"
+                        className={BUTTON}
+                        disabled={busy}
+                        onClick={() => openRestore(hub)}
+                      >
+                        <Icon icon={ArchiveRestore} size={14} />
+                        Restore
+                      </button>
+                    )}
+                  </>
+                )
+                const renamingThis = renaming?.id === hub.hub_id
                 return (
                   <Fragment key={hub.hub_id}>
                     <tr
@@ -293,8 +364,11 @@ export function HubsView() {
                       } ${archived ? 'text-muted' : 'text-ink'}`}
                     >
                       <td className="py-2 pr-3 pl-4">
-                        {renaming?.id === hub.hub_id ? (
-                          <form onSubmit={(e) => void saveRename(e)} className="flex gap-1.5">
+                        {renamingThis ? (
+                          <form
+                            onSubmit={(e) => void saveRename(e)}
+                            className="flex flex-wrap items-center gap-1.5"
+                          >
                             <input
                               value={renaming.name}
                               onChange={(e) =>
@@ -302,23 +376,25 @@ export function HubsView() {
                               }
                               maxLength={80}
                               aria-label="New hub name"
-                              className={`${INPUT} min-w-0 flex-1 py-0.5`}
+                              className={`${INPUT} min-w-0 flex-1 basis-40 py-1`}
                               autoFocus
                             />
-                            <button type="submit" className={BUTTON} disabled={busy}>
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              className={BUTTON}
-                              onClick={() => setRenaming(null)}
-                            >
-                              Cancel
-                            </button>
+                            <div className="flex gap-1.5">
+                              <button type="submit" className={BUTTON} disabled={busy}>
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className={BUTTON}
+                                onClick={() => setRenaming(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           </form>
                         ) : (
                           <>
-                            <span className="font-medium">{hub.name}</span>
+                            <span className="font-medium break-words">{hub.name}</span>
                             {archived && (
                               <span className="ml-2 rounded-chip bg-subtle px-1.5 py-px text-caption text-ink-2">
                                 Archived
@@ -329,75 +405,41 @@ export function HubsView() {
                             </span>
                           </>
                         )}
+                        <div className="mt-1 space-y-0.5 text-caption text-muted @min-[50rem]:hidden">
+                          <p>
+                            {hub.county_name}, {hub.state}
+                            <span className="tabular-nums"> · FIPS {hub.county_fips}</span>
+                          </p>
+                          <p>
+                            {hub.census_region} · {hub.timezone}
+                            <span className="tabular-nums"> · Revision {hub.revision}</span>
+                          </p>
+                          {!renamingThis && (
+                            <div className="flex flex-wrap gap-1.5 pt-1.5">{actions}</div>
+                          )}
+                        </div>
                       </td>
-                      <td className="truncate px-3 py-2">
+                      <td
+                        className={`${WIDE_CELL} truncate px-3 py-2`}
+                        title={`${hub.county_name}, ${hub.state}`}
+                      >
                         {hub.county_name}, {hub.state}
                         <span className="block text-caption text-muted tabular-nums">
                           FIPS {hub.county_fips}
                         </span>
                       </td>
-                      <td className="truncate px-3 py-2">
+                      <td
+                        className={`${WIDE_CELL} truncate px-3 py-2`}
+                        title={`${hub.census_region}, ${hub.timezone}`}
+                      >
                         {hub.census_region}
                         <span className="block text-caption text-muted">{hub.timezone}</span>
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-ink-2">
+                      <td className={`${WIDE_CELL} px-3 py-2 text-right tabular-nums text-ink-2`}>
                         {hub.revision}
                       </td>
-                      <td className="py-2 pr-4 pl-3">
-                        {!archived && !confirming && (
-                          <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              className={BUTTON}
-                              disabled={busy}
-                              onClick={() => {
-                                setConfirmArchive(null)
-                                setRenaming({ id: hub.hub_id, name: hub.name })
-                              }}
-                            >
-                              Rename
-                            </button>
-                            <button
-                              type="button"
-                              className={BUTTON}
-                              disabled={busy || mode !== null}
-                              onClick={() => {
-                                setNotice(null)
-                                setMode({ kind: 'relocate', hub })
-                              }}
-                            >
-                              Relocate
-                            </button>
-                            <button
-                              type="button"
-                              className={BUTTON}
-                              disabled={busy || activeCount <= 1}
-                              title={
-                                activeCount <= 1
-                                  ? 'The last active hub cannot be archived'
-                                  : undefined
-                              }
-                              onClick={() => {
-                                setRenaming(null)
-                                setConfirmArchive(hub.hub_id)
-                              }}
-                            >
-                              Archive
-                            </button>
-                          </div>
-                        )}
-                        {archived && !restoring && (
-                          <div className="flex justify-end">
-                            <button
-                              type="button"
-                              className={BUTTON}
-                              disabled={busy}
-                              onClick={() => openRestore(hub)}
-                            >
-                              Restore
-                            </button>
-                          </div>
-                        )}
+                      <td className={`${WIDE_CELL} py-2 pr-4 pl-3`}>
+                        <div className="flex justify-end gap-1.5">{actions}</div>
                       </td>
                     </tr>
                     {confirming && (
@@ -632,7 +674,7 @@ function HubLocator({
                   <input
                     type="radio"
                     name="candidate"
-                    className="mt-1 accent-accent"
+                    className="text-field mt-1 accent-accent"
                     disabled={!c.eligible || validating || saving}
                     checked={isSelected}
                     onChange={() => void select(c)}
@@ -721,13 +763,13 @@ function Decision({
       {validation.ok ? (
         <div className="flex flex-wrap items-center gap-2">
           {!relocating && (
-            <label className="flex items-center gap-2 text-meta text-ink-2">
+            <label className="flex w-full items-center gap-2 text-meta text-ink-2 sm:w-auto">
               Display name
               <input
                 value={name}
                 onChange={(e) => onName(e.target.value)}
                 maxLength={80}
-                className={`${INPUT} w-56 py-1`}
+                className={`${INPUT} min-w-0 flex-1 py-1 sm:w-56 sm:flex-none`}
               />
             </label>
           )}

@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { Check, Copy } from 'lucide-react'
 import type { RunView } from '../api/client'
 import { answerAsText } from '../copyText'
 import { parseMarkdown, splitLead } from '../markdown'
 import { ComponentView } from './ComponentView'
 import { MarkdownBlocks } from './Markdown'
 import { AnalysisTrace } from './AnalysisTrace'
+import { Icon } from './Icon'
 import { LimitationsPanel, SourcesPanel } from './SourcesPanel'
 import { StatusBanner } from './StatusBanner'
 
@@ -69,22 +71,29 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
       {caveats.length > 0 && (
         <div className="max-w-[72ch] text-body text-ink-2">
           <p className="text-meta font-medium text-muted">Caveats</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 marker:text-faint">
+          <ul className="mt-1 list-disc space-y-1 ps-5 marker:text-faint">
             {caveats.map((c, i) => (
-              <li key={i}>{c}</li>
+              <li key={i} dir="auto">
+                {c}
+              </li>
             ))}
           </ul>
         </div>
       )}
       {suggestions.length > 0 && onSuggestion && (
-        <div className="flex flex-wrap gap-2" aria-label="Suggested follow-up questions">
+        <div
+          role="group"
+          aria-label="Suggested follow-up questions"
+          className="flex flex-wrap gap-2"
+        >
           {suggestions.map((s) => (
             <button
               key={s}
               type="button"
               disabled={busy}
               onClick={() => onSuggestion(s)}
-              className="rounded-control border border-line bg-surface px-3 py-1 text-meta text-ink-2 enabled:hover:border-accent/40 enabled:hover:bg-accent-soft enabled:hover:text-ink disabled:opacity-50"
+              dir="auto"
+              className="rounded-full border border-line bg-surface px-3 py-1 text-start text-meta text-ink-2 enabled:hover:border-accent/40 enabled:hover:bg-accent-soft enabled:hover:text-ink disabled:opacity-50"
             >
               {s}
             </button>
@@ -100,8 +109,9 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
         <button
           type="button"
           onClick={() => void copy()}
-          className="rounded-control border border-line-strong bg-surface px-2.5 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink"
+          className="flex items-center gap-1.5 rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink"
         >
+          <Icon icon={copied ? Check : Copy} size={14} />
           {copied ? 'Copied' : 'Copy answer'}
         </button>
       </div>

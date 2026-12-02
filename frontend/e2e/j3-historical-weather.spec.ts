@@ -2,7 +2,15 @@
 // yearly line chart with the descriptive-only caveat. Asserted values come from recorded ERA5 responses only
 // (Denver 2024 and 2025); the launcher's synthetic series for 2021-2023 is never asserted.
 import { expect, test } from '@playwright/test'
-import { ask, chart, openAnalyst, openSection, readTable, toolCalls } from './support.ts'
+import {
+  ask,
+  chart,
+  chartFigure,
+  openAnalyst,
+  openSection,
+  readTable,
+  toolCalls,
+} from './support.ts'
 
 test('J3: Denver snowfall 2025, then 2024, then the last five years as a line chart', async ({
   page,
@@ -27,6 +35,9 @@ test('J3: Denver snowfall 2025, then 2024, then the last five years as a line ch
   const five = await ask(page, 'Show the last five years')
   expect(five.run.status).toBe('complete')
   await expect(chart(five.answer, 'line_chart')).toBeVisible()
+  // M12 (UI review M5): a single-hub line chart names its hub in a one-entry legend.
+  const legend = chartFigure(five.answer, 'line_chart').getByRole('list', { name: 'Legend' })
+  await expect(legend.getByRole('listitem')).toHaveText(['Denver, CO'])
   await expect(five.answer).toContainText('descriptive only, not an established trend')
   const limitations = await openSection(five.answer, /^Limitations/)
   await expect(limitations).toContainText('descriptive only, not statistically established trends')

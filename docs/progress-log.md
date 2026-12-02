@@ -689,3 +689,15 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 ## 2026-12-02 Cloud deploy with Voice + Alerts
 - **Manual deploy** `dep-dc894i59el5s73fh2f9g` @ `85e1d18` is live. Startup completed with no errors (the alert rules load; an invalid file would stop startup). Health: `gemini-3.6-flash`, key configured, `access: token_required`; `/` and `POST /api/alerts/check` return 401 without the token.
 - **Note:** with a persistent disk, Render stops the old instance before starting the new one, so each deploy has a short gap (a 502 on health during the switch, about 20 s).
+
+## 2026-12-03 M12b mobile and UI/UX round (D74) on `m12-mobile-ui`
+- **Scope (frozen, owner-approved):** frontend only; one new dependency `lucide-react` 1.86.0 (exact pin); $0 (scripted mode, no model calls).
+- **Mobile:** `text-field` utility makes every input/textarea/select 16 px on touch-first screens (no iOS focus zoom; user zoom kept). Hubs table switches by panel width (container query, 50rem): compact one-column rows with county/region/revision and Rename/Relocate/Archive/Restore under the name; rename field full-width and usable; no sideways scroll at 390/768/1440. Welcome hub names never truncate (3 region columns only from `lg`).
+- **Auto-scroll:** the new question scrolls into view; the answer follows only if the reader stayed at the end, otherwise a "New answer" pill; instant under reduced motion.
+- **Navigation:** one selected state (soft accent fill, inset ring) for view and open conversation; the conversation is not marked on Hubs/Alerts; conversation actions always visible on touch; "New analysis" focuses the question box.
+- **Icons:** lucide via `components/Icon.tsx` (16/14 px, 1.5 px stroke, `aria-hidden`) for navigation, New analysis, menu, mic, Ask, copy, CSV, hub actions, Check now, chevrons, banner/notice status and trace steps.
+- **Trace:** rejected answer checks / tool arguments that the completed run fixed read "self-correction" (derived in `src/trace.ts`); unfixed rejections, partial/failed runs and errors stay issues.
+- **A11y quick wins:** no per-second "Analyzing" announcements; single-hub line chart legend names the hub; suggestions `role="group"`.
+- **Tests:** `src/test/trace.test.ts` (5); E2E J11 (mobile/layout, 4 tests), J12 (auto-scroll), J13 (trace wording), J3 + legend assertion; mutation-checked (old welcome grid and the narrow actions column make J11b fail). `npm run e2e` 21/21; `python scripts/check.py` full passed.
+- **Screenshots:** 390/768/1440 px in the session scratchpad `m12-ui/` (welcome, answer, Hubs + rename, Alerts, sidebar selected on Analyst and on Hubs, trace with a self-correction (one injected event) and with a real unfixed rejection).
+- **Status:** committed on `m12-mobile-ui`, not merged.
