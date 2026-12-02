@@ -1,0 +1,1166 @@
+{
+  "fema_hub_status_matrix": {
+    "chicago": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "valid_value",
+      "HRCN": "valid_value",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "minneapolis": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "not_applicable",
+      "HRCN": "not_applicable",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "detroit": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "valid_value",
+      "HRCN": "valid_value",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "st_louis": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "not_applicable",
+      "HRCN": "valid_value",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "denver": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "not_applicable",
+      "HRCN": "not_applicable",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "dallas": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "not_applicable",
+      "HRCN": "valid_value",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "houston": {
+      "WNTW": "valid_value",
+      "CWAV": "valid_value",
+      "ISTM": "valid_value",
+      "IFLD": "valid_value",
+      "CFLD": "valid_value",
+      "HRCN": "valid_value",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    },
+    "miami": {
+      "WNTW": "valid_zero",
+      "CWAV": "valid_value",
+      "ISTM": "not_applicable",
+      "IFLD": "valid_value",
+      "CFLD": "valid_value",
+      "HRCN": "valid_value",
+      "TRND": "valid_value",
+      "HAIL": "valid_value",
+      "SWND": "valid_value",
+      "HWAV": "valid_value"
+    }
+  },
+  "fema_national_observed_semantics": {
+    "WNTW": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3108,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": true,
+      "non_standard_groups": [
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "Insufficient Data",
+          "n_counties": 88,
+          "nonnull_ALRB": 88,
+          "nonnull_EALB": 88,
+          "nonnull_AFREQ": 88,
+          "nonnull_EXPB": 88,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 34,
+          "nonnull_ALRB": 34,
+          "nonnull_EALB": 34,
+          "nonnull_AFREQ": 34,
+          "nonnull_EXPB": 34,
+          "nonnull_RISKS": 34,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0
+          ]
+        },
+        {
+          "EALR": "Not Applicable",
+          "RISKR": "Not Applicable",
+          "n_counties": 2,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "CWAV": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3077,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": true,
+      "non_standard_groups": [
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "Insufficient Data",
+          "n_counties": 88,
+          "nonnull_ALRB": 88,
+          "nonnull_EALB": 88,
+          "nonnull_AFREQ": 88,
+          "nonnull_EXPB": 88,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 67,
+          "nonnull_ALRB": 67,
+          "nonnull_EALB": 67,
+          "nonnull_AFREQ": 67,
+          "nonnull_EXPB": 67,
+          "nonnull_RISKS": 67,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0.03653302234160593
+          ]
+        }
+      ]
+    },
+    "ISTM": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3001,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "Not Applicable",
+          "RISKR": "Not Applicable",
+          "n_counties": 231,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "IFLD": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3140,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": true,
+      "non_standard_groups": [
+        {
+          "EALR": "Relatively Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 18,
+          "nonnull_ALRB": 18,
+          "nonnull_EALB": 18,
+          "nonnull_AFREQ": 18,
+          "nonnull_EXPB": 18,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0.00042396904263647227,
+            0.003949096861687237
+          ],
+          "AFREQ_range": [
+            0.21428571428571427,
+            5.25
+          ]
+        },
+        {
+          "EALR": "Relatively Moderate",
+          "RISKR": "Insufficient Data",
+          "n_counties": 3,
+          "nonnull_ALRB": 3,
+          "nonnull_EALB": 3,
+          "nonnull_AFREQ": 3,
+          "nonnull_EXPB": 3,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0.00045882590743403595,
+            0.0008233384286314528
+          ],
+          "AFREQ_range": [
+            1.0714285714285714,
+            5.642857142857143
+          ]
+        },
+        {
+          "EALR": "Very Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 67,
+          "nonnull_ALRB": 67,
+          "nonnull_EALB": 67,
+          "nonnull_AFREQ": 67,
+          "nonnull_EXPB": 67,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0,
+            0.001208561358673919
+          ],
+          "AFREQ_range": [
+            0.01,
+            3.107142857142857
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 4,
+          "nonnull_ALRB": 4,
+          "nonnull_EALB": 4,
+          "nonnull_AFREQ": 4,
+          "nonnull_EXPB": 4,
+          "nonnull_RISKS": 4,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0.03571428571428571
+          ]
+        }
+      ]
+    },
+    "CFLD": {
+      "total_counties": 3232,
+      "standard_rating_counties": 436,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "Insufficient Data",
+          "n_counties": 32,
+          "nonnull_ALRB": 32,
+          "nonnull_EALB": 32,
+          "nonnull_AFREQ": 32,
+          "nonnull_EXPB": 32,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0.012
+          ]
+        },
+        {
+          "EALR": "Relatively Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 23,
+          "nonnull_ALRB": 23,
+          "nonnull_EALB": 23,
+          "nonnull_AFREQ": 23,
+          "nonnull_EXPB": 23,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            2.479225965534713e-06,
+            4.838298909600506e-05
+          ],
+          "AFREQ_range": [
+            0.21000000592227092,
+            0.9770000005008281
+          ]
+        },
+        {
+          "EALR": "Relatively Moderate",
+          "RISKR": "Insufficient Data",
+          "n_counties": 1,
+          "nonnull_ALRB": 1,
+          "nonnull_EALB": 1,
+          "nonnull_AFREQ": 1,
+          "nonnull_EXPB": 1,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            8.574993640258636e-06,
+            8.574993640258636e-06
+          ],
+          "AFREQ_range": [
+            0.2120000009509253,
+            0.2120000009509253
+          ]
+        },
+        {
+          "EALR": "Very Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 32,
+          "nonnull_ALRB": 32,
+          "nonnull_EALB": 32,
+          "nonnull_AFREQ": 32,
+          "nonnull_EXPB": 32,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            4.973530548560284e-10,
+            1.772257622205071e-05
+          ],
+          "AFREQ_range": [
+            0.01,
+            0.32500000069698454
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 64,
+          "nonnull_ALRB": 64,
+          "nonnull_EALB": 64,
+          "nonnull_AFREQ": 64,
+          "nonnull_EXPB": 64,
+          "nonnull_RISKS": 64,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            3.1794226903000653
+          ]
+        },
+        {
+          "EALR": "Not Applicable",
+          "RISKR": "Not Applicable",
+          "n_counties": 2644,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "HRCN": {
+      "total_counties": 3232,
+      "standard_rating_counties": 2230,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "Relatively High",
+          "RISKR": "Insufficient Data",
+          "n_counties": 50,
+          "nonnull_ALRB": 50,
+          "nonnull_EALB": 50,
+          "nonnull_AFREQ": 50,
+          "nonnull_EXPB": 50,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0.002476637221741594,
+            0.003800062258649238
+          ],
+          "AFREQ_range": [
+            0.17255262855170816,
+            0.2643757252730747
+          ]
+        },
+        {
+          "EALR": "Relatively Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 4,
+          "nonnull_ALRB": 4,
+          "nonnull_EALB": 4,
+          "nonnull_AFREQ": 4,
+          "nonnull_EXPB": 4,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0.0005669492867149952,
+            0.0033819492621379892
+          ],
+          "AFREQ_range": [
+            0.039474,
+            0.24157367997239151
+          ]
+        },
+        {
+          "EALR": "Relatively Moderate",
+          "RISKR": "Insufficient Data",
+          "n_counties": 28,
+          "nonnull_ALRB": 28,
+          "nonnull_EALB": 28,
+          "nonnull_AFREQ": 28,
+          "nonnull_EXPB": 28,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0.001133884213046054,
+            0.003800066972431607
+          ],
+          "AFREQ_range": [
+            0.078947,
+            0.2645806971126192
+          ]
+        },
+        {
+          "EALR": "Very High",
+          "RISKR": "Insufficient Data",
+          "n_counties": 6,
+          "nonnull_ALRB": 6,
+          "nonnull_EALB": 6,
+          "nonnull_AFREQ": 6,
+          "nonnull_EXPB": 6,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0.002477771425061433,
+            0.005291483604314964
+          ],
+          "AFREQ_range": [
+            0.17255262855170833,
+            0.368421
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 167,
+          "nonnull_ALRB": 167,
+          "nonnull_EALB": 167,
+          "nonnull_AFREQ": 167,
+          "nonnull_EXPB": 167,
+          "nonnull_RISKS": 167,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0.00575175484898884
+          ]
+        },
+        {
+          "EALR": "Not Applicable",
+          "RISKR": "Not Applicable",
+          "n_counties": 747,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "TRND": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3144,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "Insufficient Data",
+          "RISKR": "Insufficient Data",
+          "n_counties": 7,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        },
+        {
+          "EALR": "Very Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 81,
+          "nonnull_ALRB": 81,
+          "nonnull_EALB": 81,
+          "nonnull_AFREQ": 81,
+          "nonnull_EXPB": 81,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            2.556834251240018e-07,
+            2.0770325458298572e-06
+          ],
+          "AFREQ_range": [
+            0.0002952755683075099,
+            0.008166400878161183
+          ]
+        }
+      ]
+    },
+    "HAIL": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3126,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "Insufficient Data",
+          "RISKR": "Insufficient Data",
+          "n_counties": 7,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        },
+        {
+          "EALR": "Very Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 81,
+          "nonnull_ALRB": 81,
+          "nonnull_EALB": 81,
+          "nonnull_AFREQ": 81,
+          "nonnull_EXPB": 81,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            1.6133907258387578e-09,
+            4.693669044032122e-07
+          ],
+          "AFREQ_range": [
+            0.0016611169882894865,
+            0.026577873917546287
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 18,
+          "nonnull_ALRB": 18,
+          "nonnull_EALB": 18,
+          "nonnull_AFREQ": 18,
+          "nonnull_EXPB": 18,
+          "nonnull_RISKS": 18,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            1.1217931061459906e-05
+          ]
+        }
+      ]
+    },
+    "SWND": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3121,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "Insufficient Data",
+          "RISKR": "Insufficient Data",
+          "n_counties": 7,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "Insufficient Data",
+          "n_counties": 10,
+          "nonnull_ALRB": 10,
+          "nonnull_EALB": 10,
+          "nonnull_AFREQ": 10,
+          "nonnull_EXPB": 10,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0
+          ]
+        },
+        {
+          "EALR": "Very Low",
+          "RISKR": "Insufficient Data",
+          "n_counties": 71,
+          "nonnull_ALRB": 71,
+          "nonnull_EALB": 71,
+          "nonnull_AFREQ": 71,
+          "nonnull_EXPB": 71,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            1.7346764849234745e-10,
+            9.324997458292626e-08
+          ],
+          "AFREQ_range": [
+            7.132480655555326e-06,
+            0.00996707961428685
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 23,
+          "nonnull_ALRB": 23,
+          "nonnull_EALB": 23,
+          "nonnull_AFREQ": 23,
+          "nonnull_EXPB": 23,
+          "nonnull_RISKS": 23,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    "HWAV": {
+      "total_counties": 3232,
+      "standard_rating_counties": 3062,
+      "standard_rating_null_ALRB": 0,
+      "standard_rating_with_zero_ALRB_present": false,
+      "non_standard_groups": [
+        {
+          "EALR": "Insufficient Data",
+          "RISKR": "Insufficient Data",
+          "n_counties": 30,
+          "nonnull_ALRB": 0,
+          "nonnull_EALB": 0,
+          "nonnull_AFREQ": 0,
+          "nonnull_EXPB": 0,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            null,
+            null
+          ],
+          "AFREQ_range": [
+            null,
+            null
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "Insufficient Data",
+          "n_counties": 88,
+          "nonnull_ALRB": 88,
+          "nonnull_EALB": 88,
+          "nonnull_AFREQ": 88,
+          "nonnull_EXPB": 88,
+          "nonnull_RISKS": 0,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0.10466979482164773
+          ]
+        },
+        {
+          "EALR": "No Expected Annual Losses",
+          "RISKR": "No Rating",
+          "n_counties": 52,
+          "nonnull_ALRB": 52,
+          "nonnull_EALB": 52,
+          "nonnull_AFREQ": 52,
+          "nonnull_EXPB": 52,
+          "nonnull_RISKS": 52,
+          "ALRB_range": [
+            0,
+            0
+          ],
+          "AFREQ_range": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  "fema_version_consistency": [
+    {
+      "attributes": {
+        "n": 3232,
+        "NRI_VER": "December 2025"
+      }
+    }
+  ],
+  "fema_per_hub_query_checks": [
+    {
+      "hub_id": "chicago",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "17031",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "minneapolis",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "27053",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "detroit",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "26163",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "st_louis",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "29510",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "denver",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "08031",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "dallas",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "48113",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "houston",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "48201",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    },
+    {
+      "hub_id": "miami",
+      "arcgis_error": null,
+      "n_features": 1,
+      "stcofips": "12086",
+      "exceededTransferLimit": null,
+      "nri_ver": "December 2025",
+      "identical_to_combined_query": true
+    }
+  ],
+  "openmeteo_null_counts": {
+    "denver_2025_snowfall_best_match.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "denver_2025_snowfall_era5.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "denver_2025_snowfall_era5_land.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 365
+      }
+    },
+    "edge_daily_without_timezone.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "edge_recent_week_era5_delay.json": {
+      "snowfall_sum": {
+        "n": 7,
+        "nulls": 6
+      }
+    },
+    "hub_2025_daily_era5_chicago.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_dallas.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_denver.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_detroit.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_houston.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_miami.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_minneapolis.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "hub_2025_daily_era5_st_louis.json": {
+      "snowfall_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_min": {
+        "n": 365,
+        "nulls": 0
+      },
+      "temperature_2m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "precipitation_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "rain_sum": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_speed_10m_max": {
+        "n": 365,
+        "nulls": 0
+      },
+      "wind_gusts_10m_max": {
+        "n": 365,
+        "nulls": 0
+      }
+    },
+    "invalid_model.json": {
+      "error_body": {
+        "reason": "Invalid value: Cannot initialize MultiDomains from invalid String value not_a_model",
+        "error": true
+      }
+    },
+    "invalid_reversed_dates.json": {
+      "error_body": {
+        "reason": "End-date must be larger or equals than start-date",
+        "error": true
+      }
+    },
+    "invalid_variable_name.json": {
+      "error_body": {
+        "error": true,
+        "reason": "Invalid value: Cannot initialize ForecastVariableDaily from invalid String value snowfall_total"
+      }
+    }
+  }
+}

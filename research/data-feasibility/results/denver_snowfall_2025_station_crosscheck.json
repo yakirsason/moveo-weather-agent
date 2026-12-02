@@ -1,0 +1,24 @@
+{
+  "source": "NOAA NCEI GHCN-Daily USW00003017 (Denver Intl Airport), SNOW in mm (units=metric)",
+  "caveat": "Station ~30 km from hub coordinate; different quantity (measured snowfall) vs ERA5 modelled grid-cell snowfall.",
+  "expected_days": 365,
+  "records_returned": 365,
+  "valid_snow_obs": 364,
+  "missing_dates": [
+    "2025-05-21"
+  ],
+  "days_snow_gt_0": 26,
+  "trace_days_flagged_T_recorded_as_0": 19,
+  "pct_snow_days_among_valid": 7.14,
+  "pct_bounds_full_year_if_missing_were_snow_or_not": [
+    7.12,
+    7.4
+  ],
+  "total_snowfall_cm": 75.5,
+  "max_daily_snowfall_cm": 10.9,
+  "era5_vs_station_day_agreement": {
+    "both_snow": 21,
+    "era5_only": 13,
+    "station_only": 5
+  }
+}

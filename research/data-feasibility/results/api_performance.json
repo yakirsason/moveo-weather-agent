@@ -1,0 +1,109 @@
+{
+  "note": "Single-client measurements from one network location; indicative only.",
+  "by_host": {
+    "geocoding.geo.census.gov": {
+      "requests": 10,
+      "statuses": {
+        "200": 10
+      },
+      "median_ms": 724.3,
+      "p90_ms": 839.7,
+      "max_ms": 1163.2,
+      "max_bytes": 46478
+    },
+    "tigerweb.geo.census.gov": {
+      "requests": 17,
+      "statuses": {
+        "200": 17
+      },
+      "median_ms": 675.6,
+      "p90_ms": 706.7,
+      "max_ms": 721.7,
+      "max_bytes": 1939
+    },
+    "data.iana.org": {
+      "requests": 1,
+      "statuses": {
+        "200": 1
+      },
+      "median_ms": 301.4,
+      "p90_ms": 301.4,
+      "max_ms": 301.4,
+      "max_bytes": 17592
+    },
+    "services.arcgis.com": {
+      "requests": 64,
+      "statuses": {
+        "200": 54,
+        "404": 10
+      },
+      "median_ms": 760.4,
+      "p90_ms": 1024.7,
+      "max_ms": 1310.3,
+      "max_bytes": 219464
+    },
+    "www.arcgis.com": {
+      "requests": 13,
+      "statuses": {
+        "200": 13
+      },
+      "median_ms": 266.4,
+      "p90_ms": 361.5,
+      "max_ms": 1068.6,
+      "max_bytes": 3305948
+    },
+    "archive-api.open-meteo.com": {
+      "requests": 16,
+      "statuses": {
+        "200": 13,
+        "400": 3
+      },
+      "median_ms": 418.7,
+      "p90_ms": 441.6,
+      "max_ms": 866.1,
+      "max_bytes": 18135
+    },
+    "www.ncei.noaa.gov": {
+      "requests": 1,
+      "statuses": {
+        "200": 1
+      },
+      "median_ms": 1512.4,
+      "p90_ms": 1512.4,
+      "max_ms": 1512.4,
+      "max_bytes": 44593
+    },
+    "open-meteo.com": {
+      "requests": 4,
+      "statuses": {
+        "200": 4
+      },
+      "median_ms": 360.6,
+      "p90_ms": 379.3,
+      "max_ms": 576.7,
+      "max_bytes": 395434
+    },
+    "hazards.fema.gov": {
+      "requests": 3,
+      "statuses": {
+        "None": 3
+      },
+      "median_ms": 345.7,
+      "p90_ms": 345.7,
+      "max_ms": 425.6,
+      "max_bytes": 0
+    },
+    "www.fema.gov": {
+      "requests": 1,
+      "statuses": {
+        "403": 1
+      },
+      "median_ms": 520.3,
+      "p90_ms": 520.3,
+      "max_ms": 520.3,
+      "max_bytes": 433
+    }
+  },
+  "first_request_utc": "2026-12-02T09:38:52.718+00:00",
+  "last_request_utc": "2026-12-02T09:46:06.046+00:00"
+}

@@ -1,0 +1,136 @@
+{
+  "location": {
+    "lat": 39.7392,
+    "lon": -104.9903,
+    "timezone": "America/Denver"
+  },
+  "period": [
+    "2025-01-01",
+    "2025-12-31"
+  ],
+  "primary_model": "era5",
+  "by_model": {
+    "era5": {
+      "source_file": "evidence/openmeteo/denver_2025_snowfall_era5.json",
+      "returned_grid_lat": 39.75,
+      "returned_grid_lon": -105.0,
+      "grid_elevation_m": 1599.0,
+      "timezone": "America/Denver",
+      "utc_offset_seconds": -25200,
+      "unit": "cm",
+      "expected_calendar_days": 365,
+      "returned_dates": 365,
+      "unique_dates": 365,
+      "duplicate_dates": 0,
+      "dates_equal_expected_sequence": true,
+      "first_date": "2025-01-01",
+      "last_date": "2025-12-31",
+      "arrays_aligned": true,
+      "valid_observations": 365,
+      "missing_or_invalid": 0,
+      "days_snowfall_gt_0": 34,
+      "days_snowfall_eq_0": 331,
+      "pct_snow_days_among_valid": 9.32,
+      "coverage_pct": 100.0,
+      "pct_bounds_full_year": [
+        9.32,
+        9.32
+      ],
+      "total_snowfall_cm": 58.52,
+      "max_daily_snowfall_cm": 7.77,
+      "min_positive_daily_snowfall_cm": 0.07,
+      "descriptive_distribution_of_snow_days_cm": {
+        ">0": 34,
+        ">=0.1": 31,
+        ">=1.0": 20,
+        ">=2.54 (1 inch)": 6,
+        ">=15.24 (6 inch)": 0
+      },
+      "snow_days_by_month": {
+        "01": 13,
+        "02": 10,
+        "03": 3,
+        "04": 4,
+        "05": 0,
+        "06": 0,
+        "07": 0,
+        "08": 0,
+        "09": 0,
+        "10": 0,
+        "11": 2,
+        "12": 2
+      }
+    },
+    "best_match(default)": {
+      "source_file": "evidence/openmeteo/denver_2025_snowfall_best_match.json",
+      "returned_grid_lat": 39.753952,
+      "returned_grid_lon": -105.02086,
+      "grid_elevation_m": 1599.0,
+      "timezone": "America/Denver",
+      "utc_offset_seconds": -25200,
+      "unit": "cm",
+      "expected_calendar_days": 365,
+      "returned_dates": 365,
+      "unique_dates": 365,
+      "duplicate_dates": 0,
+      "dates_equal_expected_sequence": true,
+      "first_date": "2025-01-01",
+      "last_date": "2025-12-31",
+      "arrays_aligned": true,
+      "valid_observations": 365,
+      "missing_or_invalid": 0,
+      "days_snowfall_gt_0": 43,
+      "days_snowfall_eq_0": 322,
+      "pct_snow_days_among_valid": 11.78,
+      "coverage_pct": 100.0,
+      "pct_bounds_full_year": [
+        11.78,
+        11.78
+      ],
+      "total_snowfall_cm": 57.54,
+      "max_daily_snowfall_cm": 7.21,
+      "min_positive_daily_snowfall_cm": 0.07,
+      "descriptive_distribution_of_snow_days_cm": {
+        ">0": 43,
+        ">=0.1": 37,
+        ">=1.0": 17,
+        ">=2.54 (1 inch)": 10,
+        ">=15.24 (6 inch)": 0
+      },
+      "snow_days_by_month": {
+        "01": 11,
+        "02": 10,
+        "03": 9,
+        "04": 7,
+        "05": 1,
+        "06": 0,
+        "07": 0,
+        "08": 0,
+        "09": 0,
+        "10": 0,
+        "11": 2,
+        "12": 3
+      }
+    },
+    "era5_land": {
+      "source_file": "evidence/openmeteo/denver_2025_snowfall_era5_land.json",
+      "returned_grid_lat": 39.699997,
+      "returned_grid_lon": -105.0,
+      "grid_elevation_m": 1599.0,
+      "timezone": "America/Denver",
+      "utc_offset_seconds": -25200,
+      "unit": "cm",
+      "expected_calendar_days": 365,
+      "returned_dates": 365,
+      "unique_dates": 365,
+      "duplicate_dates": 0,
+      "dates_equal_expected_sequence": true,
+      "first_date": "2025-01-01",
+      "last_date": "2025-12-31",
+      "arrays_aligned": true,
+      "valid_observations": 0,
+      "missing_or_invalid": 365,
+      "note": "all values null - model provides no snowfall variable"
+    }
+  }
+}

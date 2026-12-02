@@ -1,0 +1,211 @@
+{
+  "metric": "sum of WNTW+CWAV+ISTM building ALRB (fraction of county building value per year)",
+  "ranking": [
+    {
+      "hub_id": "detroit",
+      "county": "Wayne County",
+      "winter_ALRB": 7.213238364324791e-06,
+      "winter_ALRB_pct_per_year": 0.0007213238364324791,
+      "winter_EALB_usd": 2570811.078584232,
+      "contributions": {
+        "WNTW": {
+          "ALRB": 1.282696900639636e-06,
+          "share": 0.17782538658137154,
+          "EALB": 457155.4738769138,
+          "AFREQ": 10.210526315789497,
+          "AFREQ_unit": "events/year",
+          "EVNTS": 194,
+          "ALR_NPCTL": 77.08978328173374,
+          "RISKS": 94.74856779121579,
+          "EALR": "Relatively High"
+        },
+        "CWAV": {
+          "ALRB": 5.065610840581354e-09,
+          "share": 0.00070226583189526,
+          "EALB": 1805.3927807475063,
+          "AFREQ": 2.6842105263158005,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 51,
+          "ALR_NPCTL": 9.003712871287128,
+          "RISKS": 99.74554707379136,
+          "EALR": "Very High"
+        },
+        "ISTM": {
+          "ALRB": 5.9254758528445735e-06,
+          "share": 0.8214723475867332,
+          "EALB": 2111850.2119265706,
+          "AFREQ": 1.8821806105065,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 120,
+          "ALR_NPCTL": 50.44985004998333,
+          "RISKS": 99.00033322225926,
+          "EALR": "Very High"
+        }
+      },
+      "winter_share_of_10_hazard_aggregate": 0.009629341894991036,
+      "rank": 1,
+      "tied_with": []
+    },
+    {
+      "hub_id": "st_louis",
+      "county": "St. Louis city",
+      "winter_ALRB": 5.3411639027344635e-06,
+      "winter_ALRB_pct_per_year": 0.0005341163902734463,
+      "winter_EALB_usd": 396636.5663285789,
+      "contributions": {
+        "WNTW": {
+          "ALRB": 6.940768871053816e-07,
+          "share": 0.12994862163844884,
+          "EALB": 51542.37508580603,
+          "AFREQ": 8.736842105263138,
+          "AFREQ_unit": "events/year",
+          "EVNTS": 166,
+          "ALR_NPCTL": 40.9907120743034,
+          "RISKS": 79.72628898790579,
+          "EALR": "Relatively Moderate"
+        },
+        "CWAV": {
+          "ALRB": 2.2413203214050784e-09,
+          "share": 0.0004196314440486673,
+          "EALB": 166.4411750909666,
+          "AFREQ": 1.6842105263157892,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 32,
+          "ALR_NPCTL": 5.507425742574258,
+          "RISKS": 87.21374045801527,
+          "EALR": "Relatively High"
+        },
+        "ISTM": {
+          "ALRB": 4.6448456953076765e-06,
+          "share": 0.8696317469175024,
+          "EALB": 344927.75006768195,
+          "AFREQ": 1.546896646933531,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 104,
+          "ALR_NPCTL": 47.28423858713762,
+          "RISKS": 83.70543152282572,
+          "EALR": "Relatively Moderate"
+        }
+      },
+      "winter_share_of_10_hazard_aggregate": 0.0037650472003378584,
+      "rank": 2,
+      "tied_with": []
+    },
+    {
+      "hub_id": "chicago",
+      "county": "Cook County",
+      "winter_ALRB": 2.6912722606396434e-06,
+      "winter_ALRB_pct_per_year": 0.00026912722606396434,
+      "winter_EALB_usd": 2698203.975384557,
+      "contributions": {
+        "WNTW": {
+          "ALRB": 1.161032897302243e-06,
+          "share": 0.43140670465882053,
+          "EALB": 1164023.285517981,
+          "AFREQ": 14.59880820330166,
+          "AFREQ_unit": "events/year",
+          "EVNTS": 162.52793735688516,
+          "ALR_NPCTL": 43.962848297213625,
+          "RISKS": 100,
+          "EALR": "Very High"
+        },
+        "CWAV": {
+          "ALRB": 2.7725180193427725e-09,
+          "share": 0.0010301886062927797,
+          "EALB": 2779.658992895054,
+          "AFREQ": 4.2509644490462115,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 47.32442728024532,
+          "ALR_NPCTL": 4.919554455445545,
+          "RISKS": 100,
+          "EALR": "Very High"
+        },
+        "ISTM": {
+          "ALRB": 1.5274668453180578e-06,
+          "share": 0.5675631067348867,
+          "EALB": 1531401.030873681,
+          "AFREQ": 0.5755526292849785,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 23,
+          "ALR_NPCTL": 33.322225924691764,
+          "RISKS": 97.1676107964012,
+          "EALR": "Very High"
+        }
+      },
+      "winter_share_of_10_hazard_aggregate": 0.00220768394967943,
+      "rank": 3,
+      "tied_with": []
+    },
+    {
+      "hub_id": "minneapolis",
+      "county": "Hennepin County",
+      "winter_ALRB": 2.5743315616217706e-06,
+      "winter_ALRB_pct_per_year": 0.00025743315616217705,
+      "winter_EALB_usd": 768676.4871053821,
+      "contributions": {
+        "WNTW": {
+          "ALRB": 1.3170769701957675e-06,
+          "share": 0.5116190120304623,
+          "EALB": 393269.50490390207,
+          "AFREQ": 16.578947368421062,
+          "AFREQ_unit": "events/year",
+          "EVNTS": 315,
+          "ALR_NPCTL": 47.73993808049536,
+          "RISKS": 97.42202418841502,
+          "EALR": "Very High"
+        },
+        "CWAV": {
+          "ALRB": 1.1907044575635793e-08,
+          "share": 0.0046252956507803625,
+          "EALB": 3555.3560126656516,
+          "AFREQ": 8.947368421052609,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 170,
+          "ALR_NPCTL": 6.25,
+          "RISKS": 99.84096692111959,
+          "EALR": "Very High"
+        },
+        "ISTM": {
+          "ALRB": 1.2453475468503671e-06,
+          "share": 0.48375569231875726,
+          "EALB": 371851.62618881447,
+          "AFREQ": 0.48541409790960266,
+          "AFREQ_unit": "event-days/year",
+          "EVNTS": 33,
+          "ALR_NPCTL": 31.989336887704102,
+          "RISKS": 79.70676441186271,
+          "EALR": "Relatively Moderate"
+        }
+      },
+      "winter_share_of_10_hazard_aggregate": 0.0028809990969686774,
+      "rank": 4,
+      "tied_with": []
+    }
+  ],
+  "alternative_orderings_for_context": {
+    "by_winter_EALB_usd": [
+      "chicago",
+      "detroit",
+      "minneapolis",
+      "st_louis"
+    ],
+    "by_WNTW_AFREQ_events_per_year": [
+      "minneapolis",
+      "chicago",
+      "detroit",
+      "st_louis"
+    ],
+    "by_CWAV_AFREQ_event_days_per_year": [
+      "minneapolis",
+      "chicago",
+      "detroit",
+      "st_louis"
+    ],
+    "by_WNTW_RISKS": [
+      "chicago",
+      "minneapolis",
+      "detroit",
+      "st_louis"
+    ]
+  }
+}

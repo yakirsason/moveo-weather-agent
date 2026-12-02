@@ -1,0 +1,391 @@
+{
+  "overall_10_hazards": [
+    {
+      "hub_id": "houston",
+      "name": "Houston, TX",
+      "aggregate_ALRB": 0.0018947841157862268,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.6837377737362301,
+      "IFLD_share": 0.6837377737362301,
+      "rank": 1,
+      "tied_with": []
+    },
+    {
+      "hub_id": "miami",
+      "name": "Miami, FL",
+      "aggregate_ALRB": 0.0016371354366511183,
+      "dominant_hazard": "HRCN",
+      "dominant_share": 0.49289216718605317,
+      "IFLD_share": 0.4575420193505242,
+      "rank": 2,
+      "tied_with": []
+    },
+    {
+      "hub_id": "st_louis",
+      "name": "St. Louis, MO",
+      "aggregate_ALRB": 0.0014186180460779275,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.8611470036968875,
+      "IFLD_share": 0.8611470036968875,
+      "rank": 3,
+      "tied_with": []
+    },
+    {
+      "hub_id": "denver",
+      "name": "Denver, CO",
+      "aggregate_ALRB": 0.0013554253448464417,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.5077417396941782,
+      "IFLD_share": 0.5077417396941782,
+      "rank": 4,
+      "tied_with": []
+    },
+    {
+      "hub_id": "dallas",
+      "name": "Dallas, TX",
+      "aggregate_ALRB": 0.0012260306129581455,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.5914000022844685,
+      "IFLD_share": 0.5914000022844685,
+      "rank": 5,
+      "tied_with": []
+    },
+    {
+      "hub_id": "chicago",
+      "name": "Chicago, IL",
+      "aggregate_ALRB": 0.0012190477994055416,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.8932000956379585,
+      "IFLD_share": 0.8932000956379585,
+      "rank": 6,
+      "tied_with": []
+    },
+    {
+      "hub_id": "minneapolis",
+      "name": "Minneapolis, MN",
+      "aggregate_ALRB": 0.000893555143536985,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.7055414081595581,
+      "IFLD_share": 0.7055414081595581,
+      "rank": 7,
+      "tied_with": []
+    },
+    {
+      "hub_id": "detroit",
+      "name": "Detroit, MI",
+      "aggregate_ALRB": 0.0007490894438047685,
+      "dominant_hazard": "IFLD",
+      "dominant_share": 0.8866212141597193,
+      "IFLD_share": 0.8866212141597193,
+      "rank": 8,
+      "tied_with": []
+    }
+  ],
+  "category_rankings": {
+    "Winter": [
+      {
+        "hub_id": "detroit",
+        "category_ALRB": 7.213238364324791e-06,
+        "rank": 1,
+        "tied_with": []
+      },
+      {
+        "hub_id": "dallas",
+        "category_ALRB": 6.947305878369302e-06,
+        "rank": 2,
+        "tied_with": []
+      },
+      {
+        "hub_id": "st_louis",
+        "category_ALRB": 5.3411639027344635e-06,
+        "rank": 3,
+        "tied_with": []
+      },
+      {
+        "hub_id": "houston",
+        "category_ALRB": 5.007437480065878e-06,
+        "rank": 4,
+        "tied_with": []
+      },
+      {
+        "hub_id": "chicago",
+        "category_ALRB": 2.6912722606396434e-06,
+        "rank": 5,
+        "tied_with": []
+      },
+      {
+        "hub_id": "minneapolis",
+        "category_ALRB": 2.5743315616217706e-06,
+        "rank": 6,
+        "tied_with": []
+      },
+      {
+        "hub_id": "miami",
+        "category_ALRB": 1.7321879943995647e-06,
+        "rank": 7,
+        "tied_with": []
+      },
+      {
+        "hub_id": "denver",
+        "category_ALRB": 1.7252184672376738e-06,
+        "rank": 8,
+        "tied_with": []
+      }
+    ],
+    "Flood": [
+      {
+        "hub_id": "houston",
+        "category_ALRB": 0.0012981068532876578,
+        "rank": 1,
+        "tied_with": []
+      },
+      {
+        "hub_id": "st_louis",
+        "category_ALRB": 0.0012216386797703402,
+        "rank": 2,
+        "tied_with": []
+      },
+      {
+        "hub_id": "chicago",
+        "category_ALRB": 0.0010888883723944624,
+        "rank": 3,
+        "tied_with": []
+      },
+      {
+        "hub_id": "miami",
+        "category_ALRB": 0.0007999049839710308,
+        "rank": 4,
+        "tied_with": []
+      },
+      {
+        "hub_id": "dallas",
+        "category_ALRB": 0.0007250745073042757,
+        "rank": 5,
+        "tied_with": []
+      },
+      {
+        "hub_id": "denver",
+        "category_ALRB": 0.0006882060226179139,
+        "rank": 6,
+        "tied_with": []
+      },
+      {
+        "hub_id": "detroit",
+        "category_ALRB": 0.0006643830168658047,
+        "rank": 7,
+        "tied_with": []
+      },
+      {
+        "hub_id": "minneapolis",
+        "category_ALRB": 0.0006304401542393005,
+        "rank": 8,
+        "tied_with": []
+      }
+    ],
+    "Hurricane": [
+      {
+        "hub_id": "miami",
+        "category_ALRB": 0.0008069312333480552,
+        "rank": 1,
+        "tied_with": []
+      },
+      {
+        "hub_id": "houston",
+        "category_ALRB": 0.0005102848699428368,
+        "rank": 2,
+        "tied_with": []
+      },
+      {
+        "hub_id": "dallas",
+        "category_ALRB": 1.4421690350301007e-06,
+        "rank": 3,
+        "tied_with": []
+      },
+      {
+        "hub_id": "detroit",
+        "category_ALRB": 3.286629371915768e-07,
+        "rank": 4,
+        "tied_with": []
+      },
+      {
+        "hub_id": "st_louis",
+        "category_ALRB": 1.7715358559457084e-07,
+        "rank": 5,
+        "tied_with": []
+      },
+      {
+        "hub_id": "chicago",
+        "category_ALRB": 5.632704889370349e-08,
+        "rank": 6,
+        "tied_with": []
+      },
+      {
+        "hub_id": "denver",
+        "category_ALRB": 0.0,
+        "rank": 7,
+        "tied_with": [
+          "minneapolis"
+        ]
+      },
+      {
+        "hub_id": "minneapolis",
+        "category_ALRB": 0.0,
+        "rank": 8,
+        "tied_with": [
+          "denver"
+        ]
+      }
+    ],
+    "Severe Storm": [
+      {
+        "hub_id": "denver",
+        "category_ALRB": 0.0006654921817095068,
+        "rank": 1,
+        "tied_with": []
+      },
+      {
+        "hub_id": "dallas",
+        "category_ALRB": 0.0004925630112324762,
+        "rank": 2,
+        "tied_with": []
+      },
+      {
+        "hub_id": "minneapolis",
+        "category_ALRB": 0.0002605373482028706,
+        "rank": 3,
+        "tied_with": []
+      },
+      {
+        "hub_id": "st_louis",
+        "category_ALRB": 0.00019145359587375516,
+        "rank": 4,
+        "tied_with": []
+      },
+      {
+        "hub_id": "chicago",
+        "category_ALRB": 0.00012739079180259464,
+        "rank": 5,
+        "tied_with": []
+      },
+      {
+        "hub_id": "houston",
+        "category_ALRB": 8.138216088064377e-05,
+        "rank": 6,
+        "tied_with": []
+      },
+      {
+        "hub_id": "detroit",
+        "category_ALRB": 7.716238877349342e-05,
+        "rank": 7,
+        "tied_with": []
+      },
+      {
+        "hub_id": "miami",
+        "category_ALRB": 2.8565882371646373e-05,
+        "rank": 8,
+        "tied_with": []
+      }
+    ],
+    "Heat": [
+      {
+        "hub_id": "chicago",
+        "category_ALRB": 2.1035898951269054e-08,
+        "rank": 1,
+        "tied_with": []
+      },
+      {
+        "hub_id": "st_louis",
+        "category_ALRB": 7.452945503059384e-09,
+        "rank": 2,
+        "tied_with": []
+      },
+      {
+        "hub_id": "dallas",
+        "category_ALRB": 3.619507994282947e-09,
+        "rank": 3,
+        "tied_with": []
+      },
+      {
+        "hub_id": "minneapolis",
+        "category_ALRB": 3.3095331921155907e-09,
+        "rank": 4,
+        "tied_with": []
+      },
+      {
+        "hub_id": "houston",
+        "category_ALRB": 2.7941950224638272e-09,
+        "rank": 5,
+        "tied_with": []
+      },
+      {
+        "hub_id": "detroit",
+        "category_ALRB": 2.1368639540393e-09,
+        "rank": 6,
+        "tied_with": []
+      },
+      {
+        "hub_id": "denver",
+        "category_ALRB": 1.9220517833575626e-09,
+        "rank": 7,
+        "tied_with": []
+      },
+      {
+        "hub_id": "miami",
+        "category_ALRB": 1.148965986546441e-09,
+        "rank": 8,
+        "tied_with": []
+      }
+    ]
+  },
+  "diagnostic_overall_excluding_inland_flooding": [
+    {
+      "hub_id": "miami",
+      "aggregate_ALRB_excl_IFLD": 0.0008880771830154635,
+      "rank": 1,
+      "tied_with": []
+    },
+    {
+      "hub_id": "denver",
+      "aggregate_ALRB_excl_IFLD": 0.0006672193222285279,
+      "rank": 2,
+      "tied_with": []
+    },
+    {
+      "hub_id": "houston",
+      "aggregate_ALRB_excl_IFLD": 0.0005992486427477807,
+      "rank": 3,
+      "tied_with": []
+    },
+    {
+      "hub_id": "dallas",
+      "aggregate_ALRB_excl_IFLD": 0.0005009561056538699,
+      "rank": 4,
+      "tied_with": []
+    },
+    {
+      "hub_id": "minneapolis",
+      "aggregate_ALRB_excl_IFLD": 0.0002631149892976845,
+      "rank": 5,
+      "tied_with": []
+    },
+    {
+      "hub_id": "st_louis",
+      "aggregate_ALRB_excl_IFLD": 0.00019697936630758725,
+      "rank": 6,
+      "tied_with": []
+    },
+    {
+      "hub_id": "chicago",
+      "aggregate_ALRB_excl_IFLD": 0.00013019418838926895,
+      "rank": 7,
+      "tied_with": []
+    },
+    {
+      "hub_id": "detroit",
+      "aggregate_ALRB_excl_IFLD": 8.493085162435588e-05,
+      "rank": 8,
+      "tied_with": []
+    }
+  ],
+  "tie_policy": "descending by value at full float64 precision; ties broken by hub_id ascending and listed in tied_with"
+}

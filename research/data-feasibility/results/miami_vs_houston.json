@@ -1,0 +1,105 @@
+{
+  "miami": {
+    "county": "Miami-Dade County",
+    "BUILDVALUE": 358740883789,
+    "HRCN": {
+      "ALRB": 0.0008069312333480552,
+      "EALB": 289479223.8082291,
+      "EXPB": 358729132902.4085,
+      "AFREQ": 0.30497455032244414,
+      "EVNTS": 124,
+      "HLRB": 0.002783247,
+      "EALR": "Very High",
+      "ALR_NPCTL": 85.3118712273642,
+      "RISKS": 99.95828118481434,
+      "AFREQ_unit_v1_19_doc": "events/year",
+      "EXPB_share_of_BUILDVALUE": 0.9999672440830625
+    },
+    "IFLD": {
+      "ALRB": 0.0007490582536356548,
+      "EALB": 268717819.91869974,
+      "EXPB": 358306228571.4593,
+      "AFREQ": 4,
+      "EVNTS": 112,
+      "HLRB": 0.00018749173087923842,
+      "EALR": "Very High",
+      "ALR_NPCTL": 49.65965346534654,
+      "RISKS": 99.71374045801527,
+      "AFREQ_unit_v1_19_doc": "event-days/year (documented for v1.19 'Riverine Flooding')",
+      "EXPB_share_of_BUILDVALUE": 0.9987883867237268
+    },
+    "CFLD": {
+      "ALRB": 5.084673033537591e-05,
+      "EALB": 18240800.97829371,
+      "EXPB": 181093679480.1707,
+      "AFREQ": 2.250236987657198,
+      "EVNTS": null,
+      "HLRB": 0.003426414,
+      "EALR": "Very High",
+      "ALR_NPCTL": 68.19727891156462,
+      "RISKS": 99.6,
+      "AFREQ_unit_v1_19_doc": "events/year",
+      "EXPB_share_of_BUILDVALUE": 0.5048035717799152
+    },
+    "sum_HRCN_IFLD_CFLD_ALRB": 0.0016068362173190858
+  },
+  "houston": {
+    "county": "Harris County",
+    "BUILDVALUE": 838838945279,
+    "HRCN": {
+      "ALRB": 0.0005102848699428368,
+      "EALB": 428046822.0946809,
+      "EXPB": 838732368395.684,
+      "AFREQ": 0.18361075931264648,
+      "EVNTS": 75,
+      "HLRB": 0.002783247,
+      "EALR": "Very High",
+      "ALR_NPCTL": 83.82293762575452,
+      "RISKS": 100,
+      "AFREQ_unit_v1_19_doc": "events/year",
+      "EXPB_share_of_BUILDVALUE": 0.9998729471444836
+    },
+    "IFLD": {
+      "ALRB": 0.001295535473038446,
+      "EALB": 1086745609.7751005,
+      "EXPB": 838543904794.8258,
+      "AFREQ": 5.142857142857143,
+      "EVNTS": 144,
+      "HLRB": 0.0002519983093751805,
+      "EALR": "Very High",
+      "ALR_NPCTL": 85.51980198019803,
+      "RISKS": 99.96819338422391,
+      "AFREQ_unit_v1_19_doc": "event-days/year (documented for v1.19 'Riverine Flooding')",
+      "EXPB_share_of_BUILDVALUE": 0.9996482751714919
+    },
+    "CFLD": {
+      "ALRB": 2.5713802492117873e-06,
+      "EALB": 2156973.896160068,
+      "EXPB": 197921460021.50748,
+      "AFREQ": 3.760667716463098,
+      "EVNTS": null,
+      "HLRB": 0.003426414,
+      "EALR": "Relatively Moderate",
+      "ALR_NPCTL": 48.29931972789115,
+      "RISKS": 83.2,
+      "AFREQ_unit_v1_19_doc": "events/year",
+      "EXPB_share_of_BUILDVALUE": 0.23594691345151875
+    },
+    "sum_HRCN_IFLD_CFLD_ALRB": 0.0018083917232304947
+  },
+  "higher_by_hazard": {
+    "HRCN": "miami",
+    "IFLD": "houston",
+    "CFLD": "miami"
+  },
+  "ratio_miami_over_houston_ALRB": {
+    "HRCN": 1.5813348207609004,
+    "IFLD": 0.5781842869025215,
+    "CFLD": 19.774100058115522
+  },
+  "ratio_miami_over_houston_EALB_usd": {
+    "HRCN": 0.6762793434410742,
+    "IFLD": 0.24726837403494115,
+    "CFLD": 8.456662832483378
+  }
+}

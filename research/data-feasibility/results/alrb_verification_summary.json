@@ -1,0 +1,174 @@
+{
+  "hypothesis": "ALRB = EALB / BUILDVALUE (county total building value)",
+  "n_hub_hazard_pairs": 80,
+  "n_numeric_pairs_compared": 73,
+  "n_null_pairs_not_applicable": 7,
+  "max_abs_diff": 0.0,
+  "max_rel_diff": 0.0,
+  "median_rel_diff": 0.0,
+  "pairs_exactly_equal_float64": 73,
+  "alternative_EALB_div_EXPB_max_rel_diff_vs_reported": 23.811238698040107,
+  "coastal_flood_EXPB_share_of_BUILDVALUE": {
+    "chicago": 0.19514686469610132,
+    "detroit": 0.04030431580503847,
+    "houston": 0.23594691345151875,
+    "miami": 0.5048035717799152
+  },
+  "denominator_is_constant_across_hazards": "BUILDVALUE is a single county-level field; ALRB matches EALB/BUILDVALUE for every hazard, while EALB/EXPB diverges (e.g. coastal flooding, where EXPB is a fraction of BUILDVALUE).",
+  "representation": "dimensionless fraction of total county building value per year (multiply by 100 for %/yr)",
+  "composite_checks": [
+    {
+      "hub_id": "chicago",
+      "EAL_VALB": 1260921853.126313,
+      "sum_EALB_17_hazards": 1260921853.1263132,
+      "sum_EALB_over_EAL_VALB": 1.0000000000000002,
+      "ALR_VALB": 0.0014118218708339156,
+      "EAL_VALB_div_BUILDVALUE": 0.001257682531458553,
+      "sum_ALRB_17_hazards": 0.0012576825314585531,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255615851,
+      "ALR_NPCTL_composite": 28.279702970297027,
+      "sum_EALB_10_selected": 1222187612.3964002,
+      "selected_share_of_composite_EAL_VALB": 0.9692810140185328,
+      "non_selected_hazard_EALB": {
+        "ERQK": 38319104.943101145,
+        "LNDS": 1496.6230418668517,
+        "LTNG": 365939.3606731051,
+        "WFIR": 47699.803096789976
+      }
+    },
+    {
+      "hub_id": "minneapolis",
+      "EAL_VALB": 267494526.7136104,
+      "sum_EALB_17_hazards": 267494526.71361038,
+      "sum_EALB_over_EAL_VALB": 0.9999999999999999,
+      "ALR_VALB": 0.0010056449133526398,
+      "EAL_VALB_div_BUILDVALUE": 0.0008958510039419462,
+      "sum_ALRB_17_hazards": 0.0008958510039419461,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255615898,
+      "ALR_NPCTL_composite": 8.756188118811881,
+      "sum_EALB_10_selected": 266808999.66756895,
+      "selected_share_of_composite_EAL_VALB": 0.9974372296343267,
+      "non_selected_hazard_EALB": {
+        "ERQK": 244017.32909535192,
+        "LNDS": 16795.171499897035,
+        "LTNG": 143584.03817245274,
+        "WFIR": 281130.5072737394
+      }
+    },
+    {
+      "hub_id": "detroit",
+      "EAL_VALB": 274166211.1372662,
+      "sum_EALB_17_hazards": 274166211.1372662,
+      "sum_EALB_over_EAL_VALB": 1.0,
+      "ALR_VALB": 0.0008635409317845848,
+      "EAL_VALB_div_BUILDVALUE": 0.0007692615956307437,
+      "sum_ALRB_17_hazards": 0.0007692615956307435,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255624478,
+      "ALR_NPCTL_composite": 4.517326732673268,
+      "sum_EALB_10_selected": 266976820.07962656,
+      "selected_share_of_composite_EAL_VALB": 0.9737772534849666,
+      "non_selected_hazard_EALB": {
+        "ERQK": 7006776.860189295,
+        "LNDS": 1463.634500451058,
+        "LTNG": 139039.74908746654,
+        "WFIR": 42110.81386243797
+      }
+    },
+    {
+      "hub_id": "st_louis",
+      "EAL_VALB": 138623322.63624576,
+      "sum_EALB_17_hazards": 138623322.6362458,
+      "sum_EALB_over_EAL_VALB": 1.0000000000000002,
+      "ALR_VALB": 0.0020955032375609716,
+      "EAL_VALB_div_BUILDVALUE": 0.00186672119970014,
+      "sum_ALRB_17_hazards": 0.0018667211997001405,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255655435,
+      "ALR_NPCTL_composite": 38.211633663366335,
+      "sum_EALB_10_selected": 105347036.895842,
+      "selected_share_of_composite_EAL_VALB": 0.7599517519305007,
+      "non_selected_hazard_EALB": {
+        "ERQK": 33232698.093379643,
+        "LNDS": 335.2842777601463,
+        "LTNG": 42657.49076812188,
+        "WFIR": 594.8719782673639
+      }
+    },
+    {
+      "hub_id": "denver",
+      "EAL_VALB": 189456195.94400823,
+      "sum_EALB_17_hazards": 189456195.94400823,
+      "sum_EALB_over_EAL_VALB": 1.0,
+      "ALR_VALB": 0.0015645938060019522,
+      "EAL_VALB_div_BUILDVALUE": 0.0013937751916760473,
+      "sum_ALRB_17_hazards": 0.0013937751916760473,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255632571,
+      "ALR_NPCTL_composite": 63.025990099009896,
+      "sum_EALB_10_selected": 184243292.07058272,
+      "selected_share_of_composite_EAL_VALB": 0.9724849121589767,
+      "non_selected_hazard_EALB": {
+        "ERQK": 5034992.672688406,
+        "LNDS": 142.8510438671512,
+        "LTNG": 86591.39588013508,
+        "VLCN": 0.48934885848099907,
+        "WFIR": 91176.4644642619
+      }
+    },
+    {
+      "hub_id": "dallas",
+      "EAL_VALB": 539496159.0597588,
+      "sum_EALB_17_hazards": 539496159.0597588,
+      "sum_EALB_over_EAL_VALB": 1.0,
+      "ALR_VALB": 0.0013888101667326358,
+      "EAL_VALB_div_BUILDVALUE": 0.0012371831902421302,
+      "sum_ALRB_17_hazards": 0.0012371831902421302,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255614308,
+      "ALR_NPCTL_composite": 29.455445544554454,
+      "sum_EALB_10_selected": 534632875.5494572,
+      "selected_share_of_composite_EAL_VALB": 0.9909855085552836,
+      "non_selected_hazard_EALB": {
+        "ERQK": 4117863.163684252,
+        "LNDS": 893.5336327756947,
+        "LTNG": 455404.15483978606,
+        "WFIR": 289122.65814475436
+      }
+    },
+    {
+      "hub_id": "houston",
+      "EAL_VALB": 1594525898.8367593,
+      "sum_EALB_17_hazards": 1594525898.836759,
+      "sum_EALB_over_EAL_VALB": 0.9999999999999999,
+      "ALR_VALB": 0.0021338400817979305,
+      "EAL_VALB_div_BUILDVALUE": 0.0019008725188676306,
+      "sum_ALRB_17_hazards": 0.0019008725188676304,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255611128,
+      "ALR_NPCTL_composite": 75.27846534653465,
+      "sum_EALB_10_selected": 1589418709.2175212,
+      "selected_share_of_composite_EAL_VALB": 0.9967970481865713,
+      "non_selected_hazard_EALB": {
+        "ERQK": 4098918.983325508,
+        "LNDS": 36538.90647969915,
+        "LTNG": 513793.0279828545,
+        "WFIR": 457938.70145000145
+      }
+    },
+    {
+      "hub_id": "miami",
+      "EAL_VALB": 592154139.2230128,
+      "sum_EALB_17_hazards": 592154139.2230128,
+      "sum_EALB_over_EAL_VALB": 1.0,
+      "ALR_VALB": 0.0018529460393950435,
+      "EAL_VALB_div_BUILDVALUE": 0.0016506458170273647,
+      "sum_ALRB_17_hazards": 0.0016506458170273649,
+      "ALR_VALB_over_EAL_VALB_div_BV": 1.122558225562889,
+      "ALR_NPCTL_composite": 79.76485148514851,
+      "sum_EALB_10_selected": 587307413.4265126,
+      "selected_share_of_composite_EAL_VALB": 0.9918150942880181,
+      "non_selected_hazard_EALB": {
+        "ERQK": 235649.2188029081,
+        "LNDS": 819.7486750019663,
+        "LTNG": 37931.49720190834,
+        "WFIR": 4572325.331820413
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+[
+  {"hub_id": "chicago",     "name": "Chicago, IL",     "lat": 41.8781, "lon": -87.6298,  "proposed_fips": "17031"},
+  {"hub_id": "minneapolis", "name": "Minneapolis, MN", "lat": 44.9778, "lon": -93.2650,  "proposed_fips": "27053"},
+  {"hub_id": "detroit",     "name": "Detroit, MI",     "lat": 42.3314, "lon": -83.0458,  "proposed_fips": "26163"},
+  {"hub_id": "st_louis",    "name": "St. Louis, MO",   "lat": 38.6270, "lon": -90.1994,  "proposed_fips": "29510"},
+  {"hub_id": "denver",      "name": "Denver, CO",      "lat": 39.7392, "lon": -104.9903, "proposed_fips": "08031"},
+  {"hub_id": "dallas",      "name": "Dallas, TX",      "lat": 32.7767, "lon": -96.7970,  "proposed_fips": "48113"},
+  {"hub_id": "houston",     "name": "Houston, TX",     "lat": 29.7604, "lon": -95.3698,  "proposed_fips": "48201"},
+  {"hub_id": "miami",       "name": "Miami, FL",       "lat": 25.7617, "lon": -80.1918,  "proposed_fips": "12086"}
+]

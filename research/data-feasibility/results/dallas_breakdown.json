@@ -1,0 +1,105 @@
+{
+  "county": "Dallas County",
+  "aggregate_weather_ALRB_10": 0.0012260306129581455,
+  "rank_among_8_overall": 5,
+  "hazards_sorted_by_ALRB": [
+    {
+      "hazard": "IFLD",
+      "ALRB": 0.0007250745073042757,
+      "share": 0.5914000022844685,
+      "EALR": "Very High",
+      "ALR_NPCTL": 38.58292079207921,
+      "RISKS": 99.55470737913485,
+      "rank_among_8_for_this_hazard": 5
+    },
+    {
+      "hazard": "HAIL",
+      "ALRB": 0.00029223734063254055,
+      "share": 0.23836055767599093,
+      "EALR": "Very High",
+      "ALR_NPCTL": 98.29457364341086,
+      "RISKS": 100,
+      "rank_among_8_for_this_hazard": 2
+    },
+    {
+      "hazard": "TRND",
+      "ALRB": 0.00019700135601654346,
+      "share": 0.1606822488234792,
+      "EALR": "Very High",
+      "ALR_NPCTL": 97.92248062015504,
+      "RISKS": 99.84096692111959,
+      "rank_among_8_for_this_hazard": 1
+    },
+    {
+      "hazard": "ISTM",
+      "ALRB": 5.779862997026658e-06,
+      "share": 0.004714289297459795,
+      "EALR": "Very High",
+      "ALR_NPCTL": 38.75374875041653,
+      "RISKS": 99.66677774075309,
+      "rank_among_8_for_this_hazard": 2
+    },
+    {
+      "hazard": "SWND",
+      "ALRB": 3.324314583392194e-06,
+      "share": 0.0027114450065576627,
+      "EALR": "Relatively High",
+      "ALR_NPCTL": 15.534883720930232,
+      "RISKS": 98.47328244274809,
+      "rank_among_8_for_this_hazard": 6
+    },
+    {
+      "hazard": "HRCN",
+      "ALRB": 1.4421690350301007e-06,
+      "share": 0.0011762912114816285,
+      "EALR": "Relatively Low",
+      "ALR_NPCTL": 28.85311871227364,
+      "RISKS": 73.55027117229871,
+      "rank_among_8_for_this_hazard": 3
+    },
+    {
+      "hazard": "CWAV",
+      "ALRB": 6.295729849493451e-07,
+      "share": 0.0005135051101459223,
+      "EALR": "Very High",
+      "ALR_NPCTL": 21.03960396039604,
+      "RISKS": 99.87277353689568,
+      "rank_among_8_for_this_hazard": 3
+    },
+    {
+      "hazard": "WNTW",
+      "ALRB": 5.37869896393299e-07,
+      "share": 0.0004387083737620024,
+      "EALR": "Very High",
+      "ALR_NPCTL": 27.18266253869969,
+      "RISKS": 98.66327180140038,
+      "rank_among_8_for_this_hazard": 6
+    },
+    {
+      "hazard": "HWAV",
+      "ALRB": 3.619507994282947e-09,
+      "share": 2.9522166543214286e-06,
+      "EALR": "Very High",
+      "ALR_NPCTL": 5.090568394753279,
+      "RISKS": 99.93577392421324,
+      "rank_among_8_for_this_hazard": 3
+    },
+    {
+      "hazard": "CFLD",
+      "ALRB": null,
+      "share": null,
+      "EALR": "Not Applicable",
+      "ALR_NPCTL": null,
+      "RISKS": null,
+      "rank_among_8_for_this_hazard": 8
+    }
+  ],
+  "category_ranks": {
+    "Winter": 2,
+    "Flood": 5,
+    "Hurricane": 3,
+    "Severe Storm": 2,
+    "Heat": 3
+  },
+  "composite_all_hazard_ALR_NPCTL": 29.455445544554454
+}
