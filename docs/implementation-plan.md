@@ -360,6 +360,21 @@ M1 passed manual Product QA (5/5 scenarios, numbers verified against Phase 1; ar
 
 Already addressed in the merged build and re-verified in the rerun: raw Markdown (QA-04, M6), no "new conversation" control (M6 "New analysis"; full sidebar in M4b). Latency of a clarification turn (2,173 tokens, 12.7 s) is QA-09 baseline data; no optimisation now.
 
+**Pre-evaluation Chrome QA (3 parallel agents, build `e7cbab7`, 2026-12-02):** weather 12/12 and UX/hubs 12/12 functionally PASS; analytics 8 of 11 complete. All engine numbers matched goldens. Findings beyond QA-01–13, all within existing milestones:
+
+| ID | Finding | Milestone |
+|---|---|---|
+| QA-14 | **D36 checker false rejection (major):** `grounding.py` splits sentences at "St." so a true rank claim about St. Louis is attributed to another hub, then the single output repair is used up → partial answer; in one run a rejection (`4th of 8`, `50`) was followed by the 90 s deadline. Fix the attribution, with regression tests; limits unchanged | M4b |
+| QA-15 | Narrative precision differs from components (0.1226 vs 0.123; 4-decimal text made 0.000269 and 0.000257 both "0.0003"); a wrong comparative claim with grounded numbers ("slightly exceeded… 45 vs 29"); positional words ("below") that don't match the layout | M4b |
+| QA-16 | Ranks, shares and category totals cited from `HubBreakdownContext` are not visible in any component (or CSV) | M6b (Breakdown); CSV → M5b |
+| QA-17 | A failed weather fetch for some hubs (concurrent load) is shown as "no weather data for the period (unavailable)", indistinguishable from data that doesn't exist | M5b (with QA-11) |
+| QA-18 | CSV: machine keys in data rows (`hub_id`, hazard codes, status values), scientific notation, "Open-Meteo ERA5 ERA5", the "N/A" wording in a limitation vs "Not applicable" in the UI (D39 conformance) | M5b (`presentation.py`) |
+| QA-19 | UX: a new question doesn't scroll into view; the header nav shifts between views; Hubs uses a native confirm, off-screen validation and no action feedback; odd chart ticks; prominent evidence badges; scrollbar layout jump | M4b (chat/shell), M6b (components/Hubs) |
+
+Note: the QA brief's "Dallas: tornado #1, hail #2" means rank among hubs (Dallas is #1 of 8 for tornado). Within Dallas's own index, inland flooding is the largest share (59 %). The app was correct.
+
+**Approved additions (D44, 2026-12-02):** direct value labels on bar charts → M6b; restore of archived hubs (backend endpoint + Hubs UI, evidence unchanged, the same revision rules) → M7b after M6b merges; model cost/tokens hidden from end users (kept in the trace details) → M5b.
+
 ## 7. Testing strategy (risk → test)
 
 **Categories (D28):** unit, integration, AI evaluation (M0 check + M8 product evaluation), and a small browser E2E suite.

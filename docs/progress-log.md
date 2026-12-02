@@ -381,6 +381,12 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M8a merged** (`7949e83`, merge `423ba39`): `run-evals` deterministic scorer adapted to M2/M6 contracts (breakdown context, `Exclusion.cells`, `not_comparable`, chart points = evidence) and to the central price table; all 16 cases ready (dry run, ~70 calls ≈ $1.40). Strict full check 8/8, 619 tests.
 - **Owner approved D37–D43**, with conditions: D40 safe in-flight handling (M4b); D42 any tool producing correct, suitable evidence while each case still checks its original intent (M8); D43 95 % is provisional, reviewed against the full live evaluation (M8).
 
+## 2026-12-02 Pre-evaluation Chrome QA (3 agents) on build `e7cbab7`
+- **A, weather:** 12/12 values correct (Denver 9.32 % / 7.92 %, Minneapolis 14.25 %, freezing ranking, 2021–2025 series). Markdown, weather-only limitations and coverage now correct. QA-10 identifier leaks in 13/15 answers. About $0.47.
+- **B, analytics:** 8/11 complete; values and exclusions correct (E15 golden reasons). Partial results traced to a `grounding.py` sentence-split bug on "St." (QA-14); a deadline run after a rejection; precision and comparison issues in the narrative (QA-15). About $0.6.
+- **C, UX/CSV/hubs** (isolated instance, own DB): 12/12 functional; no model call on load; CSV values = displayed; Memphis onboarding with 7 checks; evidence unchanged after rename/archive. About $0.15.
+- **Routing:** QA-14/15 and the chat/shell part of QA-19 → M4b (sent live); QA-16 and the component/Hubs part of QA-19 → M6b (sent live); QA-17/18 → M5b. Post-completion list recorded in `implementation-plan.md` §6.2.
+
 ## 2026-12-02 M4b - Conversations and evidence reuse (agent + UI)
 - **Done:**
   - History replay: `agent._load_history` replays partial/failed runs too; each run's messages are repaired (`repair_messages`) so a run cut off between a tool call and its result no longer breaks every later question (previously `UserError` → INTERNAL); unfinished turns get a short model note.
@@ -394,14 +400,15 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **How:** view options (`columns`, `top_n`, `sort`, `hub_ids`) already existed from M6 and needed no contract change; no API contract change in M4b (no type regeneration needed).
 - **Evidence:** `backend/tests/test_conversation_reuse.py` (37 tests: acceptance items, D40, QA-08/10/12); `frontend/src/test/time.test.ts`; strict full check 8/8, 657 tests. Manual scripted-mode UI run (backend 8026, Vite 5196): ranking → reload → resume from the sidebar → "Show only the top three as a bar chart" (1 step, no tool call) → rename → delete → new analysis; Hubs switch keeps the conversation. Gemini: $0.
 - **Deviations from plan:** none. Phone-width layout not screenshot-verified (the browser window would not shrink); built with the standard `md` breakpoint.
-- **Follow-ups / blockers:** orchestrator live check (≤ 6 Gemini calls); partial-run error text shows a raw validation message (M5b degraded answers); proposed D44–D46.
+- **Follow-ups / blockers:** orchestrator live check (≤ 6 Gemini calls); partial-run error text shows a raw validation message (M5b degraded answers); proposed D45–D49.
 - **Commits:** see the `M4:` commits on `m4b-conversations-reuse`.
 
 ## 2026-12-02 M4b - Live QA follow-ups (build e7cbab7 findings, folded in before merge)
+- **Maps to** QA-14 (D36 split), QA-15 (precision, comparison, positional words), the chat/shell part of QA-19, QA-10 and QA-12.
 - **D36 false rejection (urgent):** the sentence splitter broke "St. Louis, MO ranks 2nd behind Dallas." after "St.", so the true rank was checked against Dallas only and rejected (partial answers on tornado ranking and the freezing-days follow-up). `grounding.sentences` now keeps abbreviations (St., Ft., Mt., U.S., e.g., vs., Inc., ...) and hub names with periods inside one sentence. The Denver case: "4th of 8" passes with the breakdown evidence (index_rank 4 of 8); "50" is not a displayed value (inland-flooding share 50.77 %, shown 51 %) and stays rejected, but corrections now name the closest evidence values and the named hubs' ranks (`grounding.claim_hints`) so one repair suffices. Retry and deadline limits unchanged.
 - **QA-10:** hazard codes (HRCN) and evidence ids (E1) are now rejected too; tool results carry `hazard_names`; instructions updated; the scripted model no longer writes evidence ids or positional words.
 - **QA-07 / D36 precision:** each cell in a tool result carries `shown` (display text, `presentation.display_text`), and the model is told to quote it.
-- **D36 comparisons:** `grounding.misattributed_comparisons` rejects "X exceeded Y (a vs b)" when a and b belong to the other hub or the comparative contradicts them; narrow by design (D47), free-form comparisons remain instructed only (residual risk).
+- **D36 comparisons:** `grounding.misattributed_comparisons` rejects "X exceeded Y (a vs b)" when a and b belong to the other hub or the comparative contradicts them; narrow by design (D48), free-form comparisons remain instructed only (residual risk).
 - **QA-12:** the recency check applies to every answer ("up to the present" for a 2027 request had no weather evidence); instructions say to give the latest requestable day and the ERA5 delay.
 - **QA-06 / QA-05:** lead with the direct answer; no repeated premise check; no "below/above" for components; don't restate excluded hubs a component shows.
 - **Chat UX:** a new question scrolls its turn to the top (never behind the sticky input); a reload lands on the last open conversation (localStorage, guarded; a deleted one falls back to a new analysis); navigation no longer shifts between Analyst and Hubs ("New analysis" lives in the sidebar).
