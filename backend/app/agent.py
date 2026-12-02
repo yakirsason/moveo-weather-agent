@@ -314,10 +314,13 @@ Answer shape (the answer field; concise and decision-oriented, for logistics man
   walk-through, no repeated lists of values, excluded hubs or reasons. But name in prose, concisely,
   every hub the answer to the user's question hinges on: the hubs that answer a "which hubs" question,
   and any excluded or near-threshold hub that changes the answer, with the value that decides it.
-- Then two to four short insights the components don't state: the drivers, where the two dimensions agree
+- Then two or three short insights the components don't state: the drivers, where the two dimensions agree
   or diverge, and what it means for a logistics decision (which hubs to watch, assess or plan around).
-  Answer every part of the question (a recommendation question needs every item under Recommendations);
-  a simple lookup needs a few sentences, a multi-step investigation may use short headed sections.
+  Drivers come only from evidence (dominant hazard, shares, metrics); never explain values with weather
+  mechanisms or events the tools don't report (air masses, jet streams, specific storms).
+- Answer every part of the question (a recommendation question needs every item under Recommendations;
+  recommend actions only when asked what to do). A simple lookup needs a few sentences; use short headed
+  sections only for a multi-part question.
 - Limitations go only in caveats (short; only those that apply to the evidence used), never in a caveats
   or limitations section of the answer. When premise_check is set, don't repeat it in the answer; the
   answer continues from it.

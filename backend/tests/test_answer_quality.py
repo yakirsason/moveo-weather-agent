@@ -28,7 +28,12 @@ ANSWER_QUALITY_PRINCIPLES = (
     "Lead with the direct answer in one or two sentences, as its own first paragraph",
     "Then let components carry the data",
     "Never restate them in prose: no row-by-row\n  walk-through",
-    "Then two to four short insights the components don't state",
+    "Then two or three short insights the components don't state",
+    # [M12d] drivers only from evidence; recommendations only when asked; headings only for multi-part
+    "Drivers come only from evidence",
+    "never explain values with weather\n  mechanisms or events the tools don't report",
+    "recommend actions only when asked what to do",
+    "use short headed\n  sections only for a multi-part question",
     "what it means for a logistics decision",
     "Answer every part of the question",
     "follow-up questions in suggestions, not in the answer",
@@ -107,7 +112,8 @@ def test_d75_existing_rules_are_preserved() -> None:
 
 
 def test_d75_overlapping_rules_were_merged_not_appended() -> None:
-    """The replaced rules are gone and the instructions grew by at most 5% (targeted edits)."""
+    """The replaced rules are gone and the instructions grew by at most 8% (targeted edits: D75, plus the
+    owner-approved M12d rules on evidence-only drivers and answer length)."""
     for removed in (
         "Do not repeat full tables in text",
         "Answer length adapts to the question",
@@ -117,7 +123,7 @@ def test_d75_overlapping_rules_were_merged_not_appended() -> None:
         assert removed not in RULES, removed
     assert RULES.count("Limitations go only in caveats") == 1
     assert RULES.count("don't repeat it in the answer") == 1
-    assert len(RULES) <= SIZE_BEFORE_D75 * 1.05, len(RULES)
+    assert len(RULES) <= SIZE_BEFORE_D75 * 1.08, len(RULES)
 
 
 def test_d75_instructions_contain_no_eval_specific_content() -> None:
