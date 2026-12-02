@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import operator
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,7 +51,7 @@ METRIC_UNITS = {
     "building_loss_rate": "%/yr",
     "aggregate_building_loss_rate": "%/yr",
     "building_expected_annual_loss": "USD/yr",
-    "hazard_frequency": "per hazard (registry)",
+    "hazard_frequency": "event-days/yr | events/yr (per hazard, see value_unit)",
     "snowfall_days": "days",
     "snowfall_percentage": "%",
     "total_snowfall": "cm",
@@ -272,12 +273,59 @@ def within_tolerance(expected: float, actual: float, tolerance: float, kind: str
     raise ValueError(f"unknown tolerance kind {kind!r}")
 
 
+def value_unit(research: Research, spec: dict) -> str:
+    """The unit a golden of `spec` is expressed in; hazard_frequency takes it from the FEMA registry text."""
+    if spec["metric_id"] != "hazard_frequency":
+        return METRIC_UNITS[spec["metric_id"]]
+    text = _hazard(research, spec["hub_id"], spec.get("hazard"))["AFREQ_unit_v1_20"]
+    for prefix, unit in (("event-days/year", "event-days/yr"), ("events/year", "events/yr")):
+        if text.startswith(prefix):
+            return unit
+    raise GoldenUnavailable(f"unrecognised AFREQ unit {text!r}")
+
+
+def iter_value_specs(expect: dict):
+    """Every golden value entry of a case: `values`, and the values of each `ordered_hubs_by_metric`."""
+    yield from expect.get("values", [])
+    for entry in expect.get("ordered_hubs_by_metric", []):
+        yield from entry.get("values", [])
+
+
+# ---------------------------------------------------------------------------- narrative numbers
+# A number is a maximal run of digits (optional thousands commas and decimals) that is not glued to a
+# letter, digit, '.' or ',' on its left. "20 snow days" yields 20, never 2; "E07" and "v1.20" yield nothing.
+NUMBER_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?![\d])(?!\.\d)(?!,\d{3})")
+
+
+def parse_numbers(text: str) -> list[tuple[float, int]]:
+    """(value, end offset) of every number in `text`, parsed with the boundaries above."""
+    found = []
+    for match in NUMBER_RE.finditer(text):
+        found.append((float(match.group(1).replace(",", "") + (match.group(2) or "")), match.end()))
+    return found
+
+
+def narrative_number_satisfied(spec: dict, text: str) -> bool:
+    """True if `text` states spec['value'] within spec['tolerance'], followed by spec['unit_pattern'].
+
+    The unit pattern is matched case-insensitively right after the number (leading whitespace allowed);
+    an empty pattern accepts any following text. `alt_pattern` (no digits) is an accepted wording
+    without a number, e.g. 'fifth'.
+    """
+    unit = re.compile(r"\s*(?:" + spec["unit_pattern"] + ")", re.IGNORECASE) if spec["unit_pattern"] else None
+    for value, end in parse_numbers(text):
+        if abs(value - spec["value"]) <= spec["tolerance"] and (unit is None or unit.match(text, end)):
+            return True
+    alt = spec.get("alt_pattern")
+    return bool(alt and re.search(alt, text, re.IGNORECASE))
+
+
 def check_cases(research: Research, cases_doc: dict) -> list[str]:
     """Every mismatch between the cases file and the research data (empty list = all goldens hold)."""
     problems: list[str] = []
     for case in cases_doc["cases"]:
         expect, cid = case["expect"], case["id"]
-        for spec in expect.get("values", []):
+        for spec in iter_value_specs(expect):
             actual = recompute_value(research, spec)
             if actual is None or not within_tolerance(
                 spec["value"], actual, spec["tolerance"], spec["tolerance_kind"]
@@ -285,10 +333,15 @@ def check_cases(research: Research, cases_doc: dict) -> list[str]:
                 problems.append(
                     f"{cid} value {spec['hub_id']}/{spec['metric_id']}: {spec['value']} != {actual}"
                 )
+            elif spec["unit"] != value_unit(research, spec):
+                problems.append(f"{cid} unit {spec['hub_id']}/{spec['metric_id']}: {spec['unit']}")
+        orderings = list(expect.get("ordered_hubs_by_metric", []))
         if expect.get("ordered_hubs") is not None:
-            actual_order = ranking(research, expect["ordered_by"])
-            if actual_order != expect["ordered_hubs"]:
-                problems.append(f"{cid} ordered_hubs {expect['ordered_hubs']} != {actual_order}")
+            orderings.append({"by": expect["ordered_by"], "ordered_hubs": expect["ordered_hubs"]})
+        for entry in orderings:
+            actual_order = ranking(research, entry["by"])
+            if actual_order != entry["ordered_hubs"]:
+                problems.append(f"{cid} ordered_hubs {entry['ordered_hubs']} != {actual_order}")
         for pair in expect.get("pairwise", []):
             greater = _by_value(research, pair, pair["greater"])
             lesser = _by_value(research, pair, pair["lesser"])
@@ -298,6 +351,19 @@ def check_cases(research: Research, cases_doc: dict) -> list[str]:
             actual_rank = competition_rank(research, spec, spec["hub_id"])
             if actual_rank != (spec["rank"], spec["of"]):
                 problems.append(f"{cid} rank {spec['hub_id']}: {(spec['rank'], spec['of'])} != {actual_rank}")
+        for spec in expect.get("narrative_numbers", []):
+            if spec["basis"] == "metric":
+                actual = recompute_value(research, spec)
+                if actual is None or not within_tolerance(spec["value"], actual, 1e-9, "relative"):
+                    problems.append(
+                        f"{cid} narrative number {spec['metric_id']}: {spec['value']} != {actual}"
+                    )
+            elif spec["basis"] == "rank":
+                actual_rank = competition_rank(research, spec, spec["hub_id"])[0]
+                if actual_rank != spec["value"]:
+                    problems.append(
+                        f"{cid} narrative rank {spec['hub_id']}: {spec['value']} != {actual_rank}"
+                    )
         for spec in expect.get("coverage", []):
             actual_cov = snow_coverage_2025(research, spec["hub_id"], spec["period"])
             if actual_cov != (spec["valid_days"], spec["expected_days"]):
@@ -311,11 +377,14 @@ def check_cases(research: Research, cases_doc: dict) -> list[str]:
 
 
 def write_values(research: Research, path: Path = CASES_PATH) -> None:
-    """Fill every `expect.values[].value` from the research data (keeps everything else)."""
+    """Fill every golden `value` (values, per-metric orderings, metric-based narrative numbers)."""
     doc = load_cases(path)
     for case in doc["cases"]:
-        for spec in case["expect"].get("values", []):
+        for spec in iter_value_specs(case["expect"]):
             spec["value"] = recompute_value(research, spec)
+        for spec in case["expect"].get("narrative_numbers", []):
+            if spec["basis"] == "metric":
+                spec["value"] = recompute_value(research, spec)
     path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
