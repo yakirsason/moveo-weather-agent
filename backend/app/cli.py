@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from datetime import UTC, datetime
 
@@ -51,6 +52,7 @@ def _compat_check() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # suppress the library's promotional banner
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("compat-check", help="Minimal live Gemini compatibility check (paid calls)")

@@ -198,7 +198,7 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 
 | Method and path | Purpose | Priority |
 |---|---|---|
-| `GET /api/health` | Status, active model ID, NRI version, cache warm status | P1 |
+| `GET /api/health` | Status, version, active model ID, `api_key_configured` (never the key) since M0; NRI version and cache-warm status are added with the sources (M1/M3) | P1 |
 | `GET /api/hubs` | Active hubs (+ `?include_archived`); the welcome overview is computed from this | P1 |
 | `GET /api/metrics` | Metric catalog | P1 |
 | `POST /api/conversations` · `GET /api/conversations` · `GET /api/conversations/{id}` | Create · list · detail (all `RunView`s) | P1 |

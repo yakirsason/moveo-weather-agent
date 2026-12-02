@@ -82,3 +82,29 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Follow-ups / blockers:** the owner inserts the Gemini key → live compat-check → close M0.
 - **Commits:** see `git log` on `m0-environment`.
 
+## 2026-12-02 M0 (part 2) - Gemini live compatibility check; M0 closed
+- **Done:** `python -m app.cli compat-check` against the live Gemini API, after the owner inserted the key into `backend/.env`. The Pydantic AI startup banner is suppressed (`PYDANTIC_AI_NO_BANNER`). `architecture.md` §5.1 health row aligned with the real contract; D22 annotated with the verification.
+- **How:** product configuration (`build_model`, explicit `max_retries=2`, thinking level = model default), deterministic fixture tools, 4 scenarios, `UsageLimits(request_limit=10, tool_calls_limit=24)`, `timeout=90`.
+- **Evidence** (`backend/reports/compat-20261202T115243Z.json`):
+
+  | Scenario | Result | Latency | Requests |
+  |---|---|---|---|
+  | Tool call + structured output | PASS | 5.5 s | 2 |
+  | Parallel calls (Denver + Minneapolis in one response) | PASS | 4.4 s | 2 |
+  | Sequential dependency (`rank_hubs(limit=1)` → `snowfall_days(houston)`) | PASS | 5.6 s | 3 |
+  | Two-turn follow-up (turn 2 answered from history, no new tool call) | PASS | 7.0 s | 3 |
+
+  - Model metadata: `models/gemini-4-hydrogen`, input 1,048,576 / output 65,536 tokens.
+  - Output mode: tool output in every scenario; no output repairs needed.
+  - Total cost $0.0206. No secret pattern in the report.
+  - `python scripts/check.py`: all 6 steps PASS.
+- **M0 acceptance:**
+  - check script green on the skeleton: met;
+  - no secrets in git (`backend/.env` ignored): met;
+  - compat report saved with the exact model ID and settings, and shown to the owner: met.
+- **Deviations from plan:** none.
+- **Follow-ups / blockers:**
+  - Owner approval to push and merge `m0-environment`.
+  - M1 must verify that the `Hooks` capability does not force streaming.
+- **Commits:** `01b601f` (M0 part 1) and the M0 closing commit on `m0-environment`.
+

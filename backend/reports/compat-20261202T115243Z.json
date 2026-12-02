@@ -1,0 +1,211 @@
+{
+  "generated_utc": "2026-12-02T11:52:43+00:00",
+  "model_id": "google:gemini-4-hydrogen",
+  "live": true,
+  "pydantic_ai_version": "2.77.0",
+  "settings": {
+    "model_id": "google:gemini-4-hydrogen",
+    "thinking_level": null,
+    "model_max_retries": 2,
+    "request_limit": 10,
+    "tool_calls_limit": 24,
+    "run_deadline_s": 90.0,
+    "source_timeout_s": 10.0,
+    "source_max_retries": 2,
+    "source_concurrency": 5,
+    "db_path": "C:\\projects\\moveo-weather-agent\\backend\\data\\app.db",
+    "today_override": null,
+    "google_api_key": "***configured***"
+  },
+  "scenarios": [
+    {
+      "scenario": "tool_call_structured_output",
+      "passed": true,
+      "checks": {
+        "called_rank_hubs": true,
+        "cites_E1": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "rank_hubs",
+            "args": {
+              "metric": "aggregate_building_loss_rate"
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": false,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "Based on aggregate building loss rate (% of county building value per year), the hubs most at risk are Houston (0.1895%), Miami (0.1637%), and St. Louis (0.1419%), followed by Denver (0.1355%), Dallas (0.1226%), Chicago (0.1219%), Minneapolis (0.0894%), and Detroit (0.0749%).",
+        "evidence_ids": [
+          "E1"
+        ]
+      },
+      "latency_ms": 5524,
+      "usage": {
+        "requests": 2,
+        "input_tokens": 1266,
+        "output_tokens": 425,
+        "tool_calls": 1,
+        "cost_usd": 0.0050865
+      },
+      "model_names": [
+        "gemini-4-hydrogen"
+      ]
+    },
+    {
+      "scenario": "parallel_calls",
+      "passed": true,
+      "checks": {
+        "queried_both_hubs": true,
+        "cites_both": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "snowfall_days",
+            "args": {
+              "year": 2025,
+              "hub_id": "denver"
+            }
+          },
+          {
+            "tool": "snowfall_days",
+            "args": {
+              "year": 2025,
+              "hub_id": "minneapolis"
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": true,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "In 2025, 9.32% of days (34 of 365) had snowfall in Denver, and 14.25% of days (52 of 365) had snowfall in Minneapolis.",
+        "evidence_ids": [
+          "S-denver-2025",
+          "S-minneapolis-2025"
+        ]
+      },
+      "latency_ms": 4397,
+      "usage": {
+        "requests": 2,
+        "input_tokens": 1214,
+        "output_tokens": 347,
+        "tool_calls": 2,
+        "cost_usd": 0.0044235
+      },
+      "model_names": [
+        "gemini-4-hydrogen"
+      ]
+    },
+    {
+      "scenario": "sequential_dependency",
+      "passed": true,
+      "checks": {
+        "ranked_first": true,
+        "then_queried_top_hub": true,
+        "answer_mentions_2_days": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "rank_hubs",
+            "args": {
+              "metric": "aggregate_building_loss_rate",
+              "limit": 1
+            }
+          }
+        ],
+        [
+          {
+            "tool": "snowfall_days",
+            "args": {
+              "year": 2025,
+              "hub_id": "houston"
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": false,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "The highest-risk hub is Houston (aggregate building loss rate of 0.1895% per year), and it had 2 snow days in 2025.",
+        "evidence_ids": [
+          "E1",
+          "S-houston-2025"
+        ]
+      },
+      "latency_ms": 5577,
+      "usage": {
+        "requests": 3,
+        "input_tokens": 1942,
+        "output_tokens": 344,
+        "tool_calls": 2,
+        "cost_usd": 0.005493
+      },
+      "model_names": [
+        "gemini-4-hydrogen"
+      ]
+    },
+    {
+      "scenario": "follow_up_with_history",
+      "passed": true,
+      "checks": {
+        "turn2_valid_output": true,
+        "turn2_names_miami": true
+      },
+      "error": null,
+      "tool_calls_per_response": [
+        [
+          {
+            "tool": "rank_hubs",
+            "args": {
+              "metric": "aggregate_building_loss_rate"
+            }
+          }
+        ]
+      ],
+      "parallel_calls_in_one_response": false,
+      "output_mode": "tool_output",
+      "final_output": {
+        "answer": "Miami is second on the list with an aggregate building loss rate of 0.1637% of county building value per year.",
+        "evidence_ids": [
+          "E1"
+        ]
+      },
+      "latency_ms": 7048,
+      "usage": {
+        "requests": 3,
+        "input_tokens": 2150,
+        "output_tokens": 312,
+        "tool_calls": 1,
+        "cost_usd": 0.0055650000000000005
+      },
+      "model_names": [
+        "gemini-4-hydrogen"
+      ]
+    }
+  ],
+  "summary": {
+    "passed": 4,
+    "total": 4
+  },
+  "model_info": {
+    "found": true,
+    "name": "models/gemini-4-hydrogen",
+    "display_name": "Gemini 4 Hydrogen",
+    "input_token_limit": 1048576,
+    "output_token_limit": 65536,
+    "supported_actions": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ]
+  }
+}
