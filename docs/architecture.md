@@ -242,7 +242,7 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 | `GET /api/conversations/{id}/evidence/{eid}.csv` | CSV of a `Matrix` (same view options as the component) | P2 |
 | `POST /api/hubs/resolve` · `POST /api/hubs/validate` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` · `POST /api/hubs/{id}/restore` | Onboarding candidates · validation report (stores nothing) · create (re-validated) · rename or relocate · archive · restore (M7b, D44: same id, revision n+1, stored location re-validated; → `Hub`). Errors: 422 rejected location or bad query, 404 unknown hub, 409 archived hub / last active hub / restore into a county occupied by another active hub, 503 search source unavailable | P2 |
 | `GET /api/runs/{id}` | Run status + events so far (polling for live progress, C8) | P2 |
-| `POST /api/alerts/check` · `GET /api/alerts` | [D70, bonus A1] Run every alert rule now (single-flight; also the inbound webhook for an external scheduler) → `AlertCheckResult` · rules with their last check and last good snapshot + the latest alerts, newest first (`?limit=1..200`, default 50) → `AlertsView`. No model call (§12) | P3 |
+| `POST /api/alerts/check` · `GET /api/alerts` | [D70, bonus A1] Run every alert rule now (single-flight; also the inbound webhook for an external scheduler) → `AlertCheckResult` · rules with their last check and last good snapshot + the latest alerts: checks newest first, each check in the checker's order (rule, new rank, then hubs that left); every alert of the latest check is always included, older checks fill up to `?limit=1..200` (default 50) → `AlertsView`. No model call (§12) | P3 |
 
 Errors use HTTP 4xx only for bad API input. Agent and run failures are reported inside `RunView` (§5.6).
 
@@ -634,7 +634,7 @@ A Hubs view with these functions:
 | Empty conversation | The welcome screen |
 
 ### 9.6 Alerts [bonus, D70]
-An **Alerts** view in the navigation column (`views/AlertsView.tsx`): a header with **Check now** (`POST /api/alerts/check`), a status line after each check ("Checked 2 rules: 3 new alerts."; amber when a rule was not compared), then one panel per rule: label, dimension and metric (unit, effective period), the last check (chip: Not checked / Baseline set / Checked / Not compared / Error, with the time), the reason when a rule was not compared, the latest alerts for that rule (change chips, hub, rank and value before → after; alerts raised by the check just run are highlighted; the deterministic message is the row tooltip) and the last good snapshot behind a disclosure. Values are the snapshot `Cell`s through `format.ts` (`CellText`), so missing data is a status chip, never 0. States: loading skeleton, load error with Retry, check failure, no rules configured, "Not checked yet", "No alerts". No model request.
+An **Alerts** view in the navigation column (`views/AlertsView.tsx`): a header with **Check now** (`POST /api/alerts/check`), a status line after each check ("Checked 2 rules: 3 new alerts."; amber when a rule was not compared), then one panel per rule: label, dimension and metric (unit, effective period), the last check (chip: Not checked / Baseline set / Checked / Not compared / Error, with the time), the reason when a rule was not compared, every alert of the rule's most recent check with alerts, in the checker's order (change chips, hub, rank and value before → after; alerts raised by the check just run are highlighted and their count equals the status line; the deterministic message is the row tooltip), earlier checks' alerts behind "N earlier alerts" (nothing is dropped silently), and the last good snapshot behind a disclosure. Values are the snapshot `Cell`s through `format.ts` (`CellText`), so missing data is a status chip, never 0. States: loading skeleton, load error with Retry, check failure, no rules configured, "Not checked yet", "No alerts". No model request.
 
 ## 10. Reliability and configuration
 
@@ -719,7 +719,7 @@ in chat, LLM-written alert text.
 
 **Store** (§6): fixed statement counts: a good check = 6 statements in one transaction (read state, read
 snapshots, upsert state, delete the rule's snapshots, batched insert of snapshots, batched insert of events); a
-failed check = 1; listing = 3. Alert tables are independent of conversations (deleting one leaves them).
+failed check = 1; listing = 3 (events: one statement that always includes the whole latest check). Alert tables are independent of conversations (deleting one leaves them).
 
 **Demo recipe** (scripted mode is enough; no API key):
 1. Start the backend and the frontend, open **Alerts** and press **Check now**: both rules show "Baseline set".

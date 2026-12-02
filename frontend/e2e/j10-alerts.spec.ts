@@ -2,7 +2,7 @@
 // now" in the Alerts view reports the rank shift it causes: Detroit (#8 of 8 on the building-loss index)
 // becomes #7 of 7 and Minneapolis (#7) leaves the rule's hubs. Deterministic: recorded FEMA fixtures, no
 // model call. The hub is restored in afterAll so the shared E2E database keeps its 8 active seed hubs.
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import type { AlertCheckResult, AlertsView } from '../src/api/client.ts'
 import { openAnalyst, showView } from './support.ts'
 
@@ -25,7 +25,7 @@ test('J10: archive a hub, then Check now shows the rank-shift alert', async ({ p
   await showView(page, 'Alerts')
   await expect(page.getByRole('heading', { name: 'Alerts', exact: true })).toBeVisible()
   const panel = page.getByRole('region', { name: RULE })
-  await expect(panel.getByText(/Baseline set|Checked/)).toBeVisible()
+  await expect(panel.getByText(/^(Baseline set|Checked)$/)).toBeVisible() // the status chip
 
   const archived = await request.delete(`/api/hubs/${HUB_ID}`)
   expect(archived.ok()).toBe(true)
@@ -41,7 +41,8 @@ test('J10: archive a hub, then Check now shows the rank-shift alert', async ({ p
   expect([detroit?.previous?.rank, detroit?.current?.rank]).toEqual([8, 7])
   expect(events.find((e) => e.hub_id === HUB_ID)?.changes).toEqual(['left'])
 
-  await expect(page.getByRole('status')).toContainText(/new alerts/)
+  await expect(page.getByRole('status')).toContainText(`${result.events?.length} new alerts`)
+  await expectEveryNewAlertShown(page, result)
   const list = panel.getByRole('list', { name: `Alerts for ${RULE}` })
   const row = list.getByRole('listitem').filter({ hasText: 'Detroit, MI' })
   await expect(row).toContainText('Rank')
@@ -58,4 +59,37 @@ test('J10: archive a hub, then Check now shows the rank-shift alert', async ({ p
     detroit?.current?.display ?? 'missing',
   )
   await expect(snapshot.getByText('Minneapolis, MN')).toHaveCount(0)
+
+  // Restore: Minneapolis joins both rules again. Every alert of this check is listed (none hidden), in the
+  // checker's order (by new rank), and the shown count equals the banner count.
+  expect((await request.post(`/api/hubs/${HUB_ID}/restore`)).ok()).toBe(true)
+  const rechecked = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/alerts/check'),
+  )
+  await page.getByRole('button', { name: 'Check now' }).click()
+  const again = (await (await rechecked).json()) as AlertCheckResult
+  const joined = (again.events ?? []).filter((e) => e.hub_id === HUB_ID)
+  expect(joined.map((e) => e.changes[0]).sort()).toEqual(['joined', 'joined']) // both rules
+  await expect(page.getByRole('status')).toContainText(`${again.events?.length} new alerts`)
+  await expectEveryNewAlertShown(page, again)
+  for (const rule of new Set((again.events ?? []).map((e) => e.rule_label))) {
+    const rows = page
+      .getByRole('region', { name: rule })
+      .getByRole('list', { name: `Alerts for ${rule}` })
+      .getByRole('listitem')
+    await expect(rows.filter({ hasText: 'Minneapolis, MN' })).toContainText('Joined')
+  }
+  // The earlier check's alerts are not dropped: they sit behind a count.
+  await expect(panel.getByText(/^[0-9]+ earlier alerts?$/)).toBeVisible()
 })
+
+/** Every alert the check returned is on screen, highlighted, in the returned order. */
+async function expectEveryNewAlertShown(page: Page, result: AlertCheckResult): Promise<void> {
+  const fresh = page.locator('li[data-new="true"]')
+  const events = result.events ?? []
+  await expect(fresh).toHaveCount(events.length)
+  const hubs = await fresh.evaluateAll((rows) =>
+    rows.map((r) => r.querySelector('span')?.textContent ?? ''),
+  )
+  expect(hubs).toEqual(events.map((e) => e.hub_name))
+}

@@ -26,8 +26,15 @@ const PRIMARY =
 const BUTTON =
   'rounded-control border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
 
-/** Latest alerts shown per rule; the API returns the 50 most recent overall. */
-const EVENTS_PER_RULE = 6
+/** "Freezing days" + "days" reads "Freezing days", not "Freezing days days". */
+function withUnit(label: string, unit: string): string {
+  return label.toLowerCase().endsWith(unit.toLowerCase()) ? label : `${label}, ${unit}`
+}
+
+/** The backend message is ASCII (CLI logs); the tooltip uses the UI's arrow. */
+function tooltip(message: string): string {
+  return message.replaceAll(' -> ', ' → ')
+}
 
 const CHANGE_LABEL: Record<AlertChange, string> = {
   rank: 'Rank',
@@ -70,11 +77,11 @@ function spec(metric: AlertMetricView): NumberSpec {
   return { decimals: metric.decimals, significant_digits: metric.significant_digits }
 }
 
-function ruleSubtitle(status: AlertRuleStatus): string {
-  const metric = status.metric
-  // Before the first check there is no column yet: the rule label already names the metric.
-  const parts = metric ? [`${metricLabel(metric)}, ${metric.unit}`] : []
-  if (metric?.period) parts.push(dateRange(metric.period.start, metric.period.end))
+/** Metric, unit, effective period and hub scope of the last good check. Before the first check there is no
+ * column yet and the rule label already says the rest, so there is no subtitle. */
+function ruleSubtitle(metric: AlertMetricView, status: AlertRuleStatus): string {
+  const parts = [withUnit(metricLabel(metric), metric.unit)]
+  if (metric.period) parts.push(dateRange(metric.period.start, metric.period.end))
   parts.push(status.rule.hub_ids ? `${status.rule.hub_ids.length} listed hubs` : 'all active hubs')
   return parts.join(' · ')
 }
@@ -187,7 +194,7 @@ export function AlertsView() {
         <RulePanel
           key={status.rule.id}
           status={status}
-          events={events.filter((e) => e.rule_id === status.rule.id).slice(0, EVENTS_PER_RULE)}
+          events={events.filter((e) => e.rule_id === status.rule.id)}
           fresh={fresh}
         />
       ))}
@@ -204,6 +211,17 @@ function ErrorNote({ text }: { text: string }) {
       {text}
     </p>
   )
+}
+
+// Inside an overflow-hidden card the focus ring is drawn inset, so the card edge never clips it.
+const SUMMARY = 'cursor-pointer px-4 py-2 text-muted hover:text-ink focus-visible:-outline-offset-2'
+
+const EMPTY_TEXT: Record<string, string> = {
+  none: 'Not checked yet. The first check stores a baseline; later checks report changes.',
+  baseline: 'Baseline set. Later checks report changes in value, rank, status or revision.',
+  ok: 'No alerts. Values and ranks match the last good snapshot.',
+  incomplete: 'No alerts. The last check could not be compared.',
+  error: 'No alerts. The rule could not be evaluated.',
 }
 
 const STATUS_CHIP: Record<string, { text: string; style: string }> = {
@@ -228,6 +246,11 @@ function RulePanel({
       ? 'Physical asset risk'
       : 'Disruption exposure'
   const hubs = status.hubs ?? []
+  // Events arrive newest check first, each check in the checker's order. The alerts of the rule's most recent
+  // check with alerts are always shown in full; older checks are behind a disclosure with their count.
+  const latestAt = events[0]?.checked_at
+  const latest = events.filter((e) => e.checked_at === latestAt)
+  const earlier = events.filter((e) => e.checked_at !== latestAt)
   const headingId = `alert-rule-${status.rule.id}`
   return (
     <section
@@ -239,11 +262,12 @@ function RulePanel({
           <h3 id={headingId} className="text-body font-semibold text-ink">
             {status.rule.label}
           </h3>
-          <p className="mt-0.5 text-caption text-muted">
-            {status.metric && <span className="text-ink-2">{dimension}</span>}
-            {status.metric && ' · '}
-            {ruleSubtitle(status)}
-          </p>
+          {status.metric && (
+            <p className="mt-0.5 text-caption text-muted">
+              <span className="text-ink-2">{dimension}</span> ·{' '}
+              {ruleSubtitle(status.metric, status)}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2 text-caption">
           {chip ? (
@@ -279,26 +303,35 @@ function RulePanel({
         )}
 
       <div className="border-t border-line/70">
-        {events.length > 0 ? (
+        {latest.length > 0 ? (
           <ul aria-label={`Alerts for ${status.rule.label}`}>
-            {events.map((event) => (
+            {latest.map((event) => (
               <EventRow key={event.id} event={event} fresh={fresh.has(event.id)} />
             ))}
           </ul>
         ) : (
           <p className="px-4 py-3 text-meta text-muted">
-            {status.last_status == null
-              ? 'Not checked yet. The first check stores a baseline; later checks report changes.'
-              : 'No alerts. Values and ranks match the baseline.'}
+            {EMPTY_TEXT[status.last_status ?? 'none']}
           </p>
         )}
       </div>
 
+      {earlier.length > 0 && (
+        <details className="border-t border-line/70 text-meta">
+          <summary className={SUMMARY}>
+            {earlier.length} earlier {earlier.length === 1 ? 'alert' : 'alerts'}
+          </summary>
+          <ul aria-label={`Earlier alerts for ${status.rule.label}`}>
+            {earlier.map((event) => (
+              <EventRow key={event.id} event={event} fresh={false} />
+            ))}
+          </ul>
+        </details>
+      )}
+
       {hubs.length > 0 && status.metric && (
         <details className="border-t border-line/70 text-meta">
-          <summary className="cursor-pointer px-4 py-2 text-muted hover:text-ink">
-            Last good snapshot ({hubs.length} hubs)
-          </summary>
+          <summary className={SUMMARY}>Last good snapshot ({hubs.length} hubs)</summary>
           <SnapshotTable hubs={hubs} metric={status.metric} />
         </details>
       )}
@@ -321,7 +354,8 @@ function EventRow({ event, fresh }: { event: AlertEvent; fresh: boolean }) {
   )
   return (
     <li
-      title={event.message}
+      title={tooltip(event.message)}
+      data-new={fresh ? 'true' : undefined}
       className={`grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-t border-line/50 px-4 py-2 text-body first:border-t-0 sm:grid-cols-[11rem_minmax(0,1fr)_auto] ${
         fresh ? 'bg-accent-soft' : ''
       }`}
@@ -402,7 +436,7 @@ function SnapshotTable({ hubs, metric }: { hubs: AlertHubState[]; metric: AlertM
           <th className="w-16 py-1.5 pl-4 font-medium">Rank</th>
           <th className="px-3 py-1.5 font-medium">Hub</th>
           <th className="py-1.5 pr-4 text-right font-medium">
-            {metricLabel(metric)} <span className="font-normal">{metric.unit}</span>
+            {withUnit(metricLabel(metric), metric.unit)}
           </th>
         </tr>
       </thead>

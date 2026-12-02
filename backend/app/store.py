@@ -966,11 +966,15 @@ def load_alert_state(db_path: Path) -> tuple[list[AlertRuleStateRow], list[Alert
 
 
 def list_alert_events(db_path: Path, limit: int = 50) -> list[AlertEventRow]:
-    """The most recent alert events, newest first (1 statement)."""
+    """Recent alert events: checks newest first, and within one check the order the checker produced them
+    (rule order, then new rank, then hubs that left; insertion order = rowid). Every event of the latest
+    check is always included, even beyond `limit`; older checks fill up to `limit` (1 statement)."""
+    order = "ORDER BY checked_at DESC, rowid ASC"
     with connect(db_path) as conn:
         rows = conn.execute(
             f"SELECT {', '.join(_EVENT_FIELDS)} FROM alert_events"
-            " ORDER BY checked_at DESC, rowid DESC LIMIT ?",
+            " WHERE checked_at = (SELECT MAX(checked_at) FROM alert_events)"
+            f" OR rowid IN (SELECT rowid FROM alert_events {order} LIMIT ?) {order}",
             (limit,),
         ).fetchall()
     return [AlertEventRow(**dict(r)) for r in rows]

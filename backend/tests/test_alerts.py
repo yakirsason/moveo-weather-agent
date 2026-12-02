@@ -197,6 +197,28 @@ def test_adding_or_restoring_a_hub_joins_and_shifts_the_ranks_below_it(settings,
         assert (events[hub_id].previous.rank, events[hub_id].current.rank) == (i, i + 1)
 
 
+def test_listed_alerts_keep_the_check_order_and_the_whole_latest_check(settings, registry, fema, weather):
+    """QA: the list must show every alert of the latest check, in the checker's order (new rank, then hubs
+    that left), even when the latest check has more alerts than the requested limit."""
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")
+    first = check(c).events  # Detroit (rank), Minneapolis (left)
+    assert [e.hub_id for e in first] == ["detroit", "minneapolis"]
+    set_status(registry, "houston", status="archived")
+    set_status(registry, "minneapolis", status="active", revision=2)
+    latest = check(c).events  # 5 hubs move up, Minneapolis joins (#6), Houston leaves; Detroit stays #7
+    assert len(latest) == 7
+    assert [e.hub_id for e in latest][-1] == "houston"  # hubs that left come after the ranked ones
+    ranks = [e.current.rank for e in latest if e.current is not None]
+    assert ranks == sorted(ranks)
+    listed = c.view(limit=3).events
+    assert [e.id for e in listed[: len(latest)]] == [e.id for e in latest]  # all 7 despite limit=3
+    assert len(listed) == len(latest)  # the limit is filled by the latest check already
+    older = c.view(limit=50).events
+    assert [e.id for e in older] == [e.id for e in latest] + [e.id for e in first]
+
+
 def test_float_noise_below_display_precision_does_not_alert(settings, registry, fema, weather):
     c = checker(settings, registry, fema, weather, INDEX_RULE)
     first = check(c)
