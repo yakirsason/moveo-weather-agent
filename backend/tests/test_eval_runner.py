@@ -25,16 +25,19 @@ from app.contracts import (
     Cell,
     CellStatus,
     Column,
+    ComparisonContext,
     Coverage,
     Dimension,
     Exclusion,
     GroupBy,
     HazardCode,
+    HubBreakdownContext,
     LimitationCode,
     LimitationView,
     Matrix,
     MatrixKind,
     PeriodRange,
+    RankAmongHubs,
     RankingContext,
     Row,
     RunError,
@@ -44,7 +47,7 @@ from app.contracts import (
     TimeSeriesContext,
 )
 from app.hubs import load_registry
-from app.presentation import resolve_table
+from app.presentation import resolve_component
 from app.warm_cache import eval_years, format_report, warm_cache
 from evals import runner
 from evals.goldens import load_cases
@@ -58,10 +61,12 @@ from evals.scoring import (
     ScoreContext,
     ToolCall,
     TurnObservation,
+    ordering_evidence,
     readiness_reasons,
     score_turn,
     turn_status,
 )
+from tests import test_api
 from tests.fema_fixture import fema_handler
 from tests.openmeteo_fixture import is_openmeteo, openmeteo_handler
 from tests.test_api import call, final, model_from
@@ -206,7 +211,7 @@ def observe(
         status=status,
         answer_markdown=text,
         premise_check=premise_check,
-        components=[resolve_table(stored[c.evidence_id], c) for c in components],
+        components=[resolve_component(stored[c.evidence_id], c) for c in components],
         limitations=[LimitationView(code=c, text=c.value) for c in limitations or []],
         error=None
         if status == RunStatus.COMPLETE
@@ -567,7 +572,8 @@ def test_detected_capabilities_reflect_the_current_app() -> None:
     assert {"get_hubs", "rank_hubs"} <= set(caps.tools)
     assert "metric" in caps.tools["rank_hubs"] and "period" in caps.tools["rank_hubs"]
     assert {"aggregate_building_loss_rate", "snowfall_days"} <= caps.metrics
-    assert "table" in caps.component_types
+    assert {"table", "bar_chart", "line_chart"} <= caps.component_types  # M6: `type` is an enum
+    assert {"compare_hubs", "analyze_hub"} <= set(caps.tools) and caps.supports_param("filters")
 
 
 def test_conversation_planning_for_follow_ups() -> None:
@@ -597,13 +603,13 @@ def test_dry_run_lists_conversations_and_estimates_calls() -> None:
     assert by_first["E07"]["estimated_calls"] == 4  # E07 only (E08 not ready): (1 tool round + answer) x 2
     assert by_first["E15"]["estimated_calls"] == 0 and not by_first["E15"]["ready"]
     assert plan["estimated_calls"] == sum(ch["estimated_calls"] for ch in plan["chains"])
-    assert plan["estimated_cost_usd"] == pytest.approx(plan["estimated_calls"] * 0.01)
+    assert plan["estimated_cost_usd"] == pytest.approx(plan["estimated_calls"] * 0.02)  # default $/call
 
 
 def test_cli_dry_run_makes_no_model_call(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["run-evals", "--dry-run", "--cases", "e07,E08", "--repeats", "1"]) == 0
     out = capsys.readouterr().out
-    assert "E07 -> E08(skip)" in out and "No model was called" in out
+    assert "E07 -> E08" in out and "No model was called" in out
 
 
 # ------------------------------------------------------------------------------------------ runner end to end
@@ -663,12 +669,37 @@ def scripted(prompt: str, returned: list[str], info: AgentInfo, retries: int) ->
     raise AssertionError(f"unexpected prompt {prompt!r}")
 
 
-def _run(tmp_path: Path, options: runner.EvalOptions, log: list[httpx.Request] | None = None) -> dict:
+def scripted_compare(prompt: str, returned: list[str], info: AgentInfo, retries: int) -> ModelResponse:
+    """E03 -> E06 the way the cases expect since M2: one compare_hubs call per turn."""
+    if "Denver last year" in prompt or prompt == "And Minneapolis?":
+        hub, eid = ("denver", "E1") if "Denver" in prompt else ("minneapolis", "E2")
+        if not returned:
+            metrics_ = [
+                {"metric_id": m, "period": LAST_YEAR} for m in ("snowfall_percentage", "snowfall_days")
+            ]
+            return call("compare_hubs", {"hubs": {"hub_ids": [hub]}, "metrics": metrics_})
+        share = "9.32" if hub == "denver" else "14.25"
+        text = f"{hub.title()}: {share}% of days in 2025 had snowfall (modelled ERA5)."
+        return final(info, text, [eid], [{"type": "table", "evidence_id": eid}])
+    return scripted(prompt, returned, info, retries)
+
+
+def _run(
+    tmp_path: Path,
+    options: runner.EvalOptions,
+    log: list[httpx.Request] | None = None,
+    *,
+    script: Any = scripted,
+    caps: Capabilities | None = None,
+    cases_doc: Mapping[str, Any] | None = None,
+) -> dict:
     return runner.run_evals(
         options,
         settings=Settings(db_path=tmp_path / "app.db"),
-        model=model_from(scripted),
+        model=model_from(script),
         transport=_transport(log if log is not None else []),
+        caps=caps,
+        cases_doc=cases_doc,
         out=lambda line: None,
     )
 
@@ -691,19 +722,29 @@ def test_runner_end_to_end_ranking_case_passes_twice(tmp_path: Path) -> None:
 
 
 def test_runner_skips_not_ready_cases_without_model_calls(tmp_path: Path) -> None:
-    report = _run(tmp_path, runner.EvalOptions(case_ids=["E03", "E06", "E07", "E08"], repeats=1))
+    """Synthetic cases need a tool and a component type that do not exist; the scripted model would raise
+    on their prompts, so passing proves they were never sent. E07 (the ready start of X2's chain) runs."""
+    missing_tool = {"id": "X1", "title": "needs a missing tool", "follows": None, "prompt": "Forecast it",
+                    "expect": {"tools_any_of": ["forecast_hubs"]}}  # fmt: skip
+    missing_component = {"id": "X2", "title": "needs a missing component", "follows": "E07",
+                         "prompt": "As a radar chart", "expect": {"tools_any_of": [], "min_tool_calls": 0,
+                         "components_required": ["radar_chart"]}}  # fmt: skip
+    doc = {**DOC, "cases": [*DOC["cases"], missing_tool, missing_component]}
+    report = _run(tmp_path, runner.EvalOptions(case_ids=["E07", "X1", "X2"], repeats=1), cases_doc=doc)
     cases = {c["id"]: c for c in report["cases"]}
     assert cases["E07"]["status"] == PASS
-    for cid in ("E03", "E06", "E08"):
+    assert cases["X1"]["readiness"] == ["none of the tools ['forecast_hubs'] is available yet"]
+    assert cases["X2"]["readiness"] == ["component type 'radar_chart' is not available yet"]
+    for cid in ("X1", "X2"):
         assert cases[cid]["status"] == NOT_READY and cases[cid]["runs_total"] == 0
-        assert cases[cid]["readiness"]
     assert report["summary"]["turns_run"] == 1
 
 
 def test_forced_multi_turn_weather_case_scores_every_other_rule(tmp_path: Path) -> None:
-    """Denver 2025 snowfall via rank_hubs (compare_hubs is not merged yet): only the tool rule is
-    not_ready; every other rule is scored and passes."""
-    report = _run(tmp_path, runner.EvalOptions(case_ids=["E03", "E06"], repeats=1, force=True))
+    """Under an application profile without compare_hubs/analyze_hub (M1_CAPS), Denver 2025 snowfall via
+    rank_hubs is forced: only the tool rule is not_ready; every other rule is scored and passes."""
+    options = runner.EvalOptions(case_ids=["E03", "E06"], repeats=1, force=True)
+    report = _run(tmp_path, options, caps=M1_CAPS)
     cases = {c["id"]: c for c in report["cases"]}
     for cid in ("E03", "E06"):
         run = cases[cid]["runs"][0]
@@ -715,6 +756,18 @@ def test_forced_multi_turn_weather_case_scores_every_other_rule(tmp_path: Path) 
     passed = {r["rule"] for r in e03["rules"] if r["status"] == PASS}
     assert "value denver/snowfall_percentage@2025-01-01..2025-12-31" in passed
     assert "coverage denver/snowfall_percentage@2025-01-01..2025-12-31 = 365/365" in passed
+
+
+def test_snowfall_follow_up_through_compare_hubs_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the merged application (compare_hubs since M2) E03 -> E06 is ready and passes every rule."""
+    monkeypatch.setattr(test_api, "FUNCTION_TOOLS", {*test_api.FUNCTION_TOOLS, "compare_hubs"})  # turn parser
+    report = _run(tmp_path, runner.EvalOptions(case_ids=["E03", "E06"], repeats=1), script=scripted_compare)
+    cases = {c["id"]: c for c in report["cases"]}
+    for cid in ("E03", "E06"):
+        assert cases[cid]["status"] == PASS, cases[cid]["runs"][0]["failures"]
+        assert cases[cid]["runs"][0]["tool_calls"][0]["name"] == "compare_hubs"
 
 
 def test_max_cost_stops_before_exceeding_the_budget(tmp_path: Path) -> None:
@@ -770,3 +823,80 @@ def test_runner_starts_from_a_copy_of_the_warm_cache(tmp_path: Path) -> None:
     assert report["source_cache_rows_copied"] == 16  # 8 FEMA counties + 8 Open-Meteo year chunks
     assert report["cases"][0]["runs"][0]["source_requests"] == 0 and len(log) == 9
     assert report["cases"][0]["status"] == PASS
+
+
+# ------------------------------------------------------------------------------- M2/M6 contract adaptations
+
+
+def test_hub_breakdown_context_supplies_index_value_and_ranks() -> None:
+    """analyze_hub (M2) keeps the index, category totals and peer ranks in its context, not in rows."""
+    rate = column("building_loss_rate")
+    rows = [
+        Row(hub_id="dallas", hub_name="Dallas, TX", hazard=HazardCode(h), cells={rate.key: cell(v)})
+        for h, v in (("IFLD", 0.0723), ("HAIL", 0.029223734063254056), ("TRND", 0.019700135601654345))
+    ]
+    breakdown = Matrix(
+        kind=MatrixKind.HUB_BREAKDOWN,
+        columns=[rate],
+        rows=rows,
+        context=HubBreakdownContext(
+            hub_id="dallas",
+            index=cell(0.12260306129581455),
+            index_rank=RankAmongHubs(rank=5, of=8),
+            hazard_ranks={
+                HazardCode.TRND: RankAmongHubs(rank=1, of=8),
+                HazardCode.HAIL: RankAmongHubs(rank=2, of=8),
+            },
+        ),
+        generated_at=NOW,
+    )
+    text = "Dallas ranks 5th of 8; tornado and hail stand out, though inland flooding is the largest share."
+    results = score_turn(
+        CASES["E04"], observe({"E1": breakdown}, text=text, premise_check="Not high."), ctx()
+    )
+    assert statuses(results, "rank ") == {PASS}
+    assert statuses(results, "value ") == {PASS}  # index from the context, hazards from the rows
+
+
+def test_excluded_hub_values_and_not_comparable_hubs() -> None:
+    """D34: an excluded hub keeps its values (E15: Dallas 29 freezing days); a not-comparable hub in a
+    comparison is never ordered."""
+    freezing = column("freezing_days", unit="days", period=Y2025)
+    filtered = ranking(
+        {"st_louis": 82.0}, freezing, excluded={"dallas": "29 freezing days, not > 30"}
+    ).model_copy()
+    filtered.excluded[0].cells[freezing.key] = cell(29.0)
+    spec = {"hub_id": "dallas", "metric_id": "freezing_days", "period": "2025-01-01..2025-12-31", "value": 29,
+            "unit": "days", "tolerance": 0, "tolerance_kind": "absolute"}  # fmt: skip
+    assert statuses(score_turn(case(values=[spec]), observe({"E1": filtered}), ctx()), "value ") == {PASS}
+
+    snow = column("snowfall_days", unit="days", period=Y2025)
+    values = golden_values("E01", 3) | {"minneapolis": 1.0}  # Minneapolis partial: shown, not comparable
+    rows = [Row(hub_id=h, hub_name=NAMES[h], cells={snow.key: cell(v)}) for h, v in values.items()]
+    matrix = Matrix(
+        kind=MatrixKind.COMPARISON,
+        columns=[snow],
+        rows=rows,
+        context=ComparisonContext(not_comparable={snow.key: ["minneapolis"]}),
+        generated_at=NOW,
+    )
+    by = {"metric_id": "snowfall_days", "period": "2025-01-01..2025-12-31", "region": "Midwest"}
+    order = runner_ordering(matrix, by)
+    assert order == ["detroit", "chicago", "st_louis"]
+
+
+def runner_ordering(matrix: Matrix, by: dict) -> list[str]:
+    found = ordering_evidence({"E1": matrix}, by, ctx())
+    return found[0].order if found else []
+
+
+def test_chart_points_must_equal_evidence_cells() -> None:
+    e07 = ranking(golden_values("E07") | REST_OF_E07)
+    chart = TableComponent(type="bar_chart", evidence_id="E1", top_n=3)
+    spec = case(components_required=["bar_chart"], component_top_n=3)
+    obs = observe({"E1": e07}, components=[chart])
+    assert obs.run_view.components[0].series, "M6 resolves bar charts into series"
+    assert statuses(score_turn(spec, obs, ctx()), "component bar_chart") == {PASS}
+    assert statuses(score_turn(spec, obs, ctx()), "components_match_evidence") == {PASS}
+    obs.run_view.components[0].series[0].points[0].cell = cell(0.19)  # a rounded/recomputed plot value
+    assert statuses(score_turn(spec, obs, ctx()), "components_match_evidence") == {FAIL}

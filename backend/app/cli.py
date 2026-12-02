@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--max-cost", type=float, default=None, help="USD; stop before exceeding it")
     ev.add_argument("--dry-run", action="store_true", help="List conversations and estimated calls only")
     ev.add_argument("--force", action="store_true", help="Also run cases that are not ready yet")
-    ev.add_argument("--cost-per-call", type=float, default=0.01, help="USD estimate before costs are known")
+    ev.add_argument("--cost-per-call", type=float, default=0.02, help="USD estimate before costs are known")
     wc = sub.add_parser("warm-cache", help="Pre-fetch source data into the source cache")
     wc.add_argument("--years", help="Extra Open-Meteo year range, e.g. 2015-2025")
     wc.add_argument("--no-eval-years", action="store_true", help="Skip the years the evaluation cases need")

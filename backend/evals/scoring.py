@@ -18,13 +18,16 @@ from typing import Any
 
 from app.contracts import (
     AgentAnswer,
+    Category,
     Cell,
     Column,
+    ComparisonContext,
     GroupBy,
+    HazardCode,
+    HubBreakdownContext,
     Matrix,
     MatrixKind,
     RankingContext,
-    Row,
     RunStatus,
     RunView,
     TimeSeriesContext,
@@ -175,10 +178,23 @@ def readiness_reasons(expect: Spec, caps: Capabilities) -> list[str]:
 @dataclass(frozen=True)
 class Found:
     evidence_id: str
-    matrix: Matrix
-    column: Column
-    row: Row
+    unit: str
     cell: Cell
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A row of a matrix, or the values kept for an excluded hub (D34: `Exclusion.cells`)."""
+
+    hub_id: str
+    hazard: HazardCode | None
+    period_label: str | None
+    cells: Mapping[str, Cell]
+
+
+def _lines(matrix: Matrix) -> list[_Line]:
+    rows = [_Line(r.hub_id, r.hazard, r.period_label, r.cells) for r in matrix.rows]
+    return rows + [_Line(e.hub_id, None, None, e.cells) for e in matrix.excluded if e.cells]
 
 
 def parse_period(text: str | None) -> tuple[date, date] | None:
@@ -195,42 +211,61 @@ def _label(spec: Spec) -> str:
     return text + (f"@{spec['period']}" if spec.get("period") else "")
 
 
-def _column_matches(column: Column, spec: Spec, row: Row | None = None) -> bool:
+def _column_matches(column: Column, spec: Spec, row_hazard: HazardCode | None = None) -> bool:
     if column.metric_id != spec["metric_id"]:
         return False
-    hazard = column.hazard or (row.hazard if row is not None else None)
+    hazard = column.hazard or row_hazard  # hub_breakdown rows carry the hazard
     if (hazard.value if hazard else None) != spec.get("hazard"):
         return False
     return (column.category.value if column.category else None) == spec.get("category")
 
 
-def _period_matches(
-    matrix: Matrix, column: Column, row: Row | None, period: tuple[date, date] | None
-) -> bool:
-    if row is not None and row.period_label is not None:  # a time-series bucket: one whole calendar year
+def _period_matches(column: Column, period_label: str | None, period: tuple[date, date] | None) -> bool:
+    if period_label is not None:  # a time-series bucket: one whole calendar year
         if period is None or column.group_by != GroupBy.YEAR:
             return False
         year = period[0].year
-        return period == (date(year, 1, 1), date(year, 12, 31)) and row.period_label == str(year)
+        return period == (date(year, 1, 1), date(year, 12, 31)) and period_label == str(year)
     if period is None:
         return column.period is None
     return column.period is not None and (column.period.start, column.period.end) == period
 
 
+def _breakdown_cells(eid: str, matrix: Matrix, spec: Spec) -> list[Found]:
+    """Values a hub_breakdown keeps in its context: the hub's building-loss index and category totals."""
+    context = matrix.context
+    if (
+        not isinstance(context, HubBreakdownContext)
+        or context.hub_id != spec["hub_id"]
+        or spec["metric_id"] != "aggregate_building_loss_rate"
+        or spec.get("hazard")
+        or spec.get("period")
+    ):
+        return []
+    unit = next((c.unit for c in matrix.columns if c.metric_id == "building_loss_rate"), "%/yr")
+    if spec.get("category"):
+        cell = context.category_totals.get(Category(spec["category"]))
+    else:
+        cell = context.index
+    return [Found(eid, unit, cell)] if cell is not None else []
+
+
 def find_cells(pool: Mapping[str, Matrix], spec: Spec) -> list[Found]:
-    """Every evidence cell for spec's hub x metric (hazard/category/period); full precision, unformatted."""
+    """Every evidence cell for spec's hub x metric (hazard/category/period); full precision, unformatted.
+    Looks in rows, in the values kept for excluded hubs, and in a hub breakdown's index/category totals."""
     period = parse_period(spec.get("period"))
     found = []
     for eid, matrix in pool.items():
         for column in matrix.columns:
-            for row in matrix.rows:
-                if row.hub_id != spec["hub_id"] or not _column_matches(column, spec, row):
+            for line in _lines(matrix):
+                if line.hub_id != spec["hub_id"] or not _column_matches(column, spec, line.hazard):
                     continue
-                if not _period_matches(matrix, column, row, period):
+                if not _period_matches(column, line.period_label, period):
                     continue
-                cell = row.cells.get(column.key)
+                cell = line.cells.get(column.key)
                 if cell is not None:
-                    found.append(Found(eid, matrix, column, row, cell))
+                    found.append(Found(eid, column.unit, cell))
+        found += _breakdown_cells(eid, matrix, spec)
     return found
 
 
@@ -252,8 +287,16 @@ def _candidates(by: Spec, ctx: ScoreContext) -> list[str]:
     return hubs
 
 
+def _not_comparable(matrix: Matrix, column: Column) -> set[str]:
+    """D34: hubs whose value is shown but must not be ordered (comparison context)."""
+    if isinstance(matrix.context, ComparisonContext):
+        return set(matrix.context.not_comparable.get(column.key, []))
+    return set()
+
+
 def _value_order(matrix: Matrix, column: Column, descending: bool) -> list[str]:
-    rows = [r for r in matrix.rows if r.cells.get(column.key) is not None]
+    skip = _not_comparable(matrix, column)
+    rows = [r for r in matrix.rows if r.cells.get(column.key) is not None and r.hub_id not in skip]
     with_value = sorted(
         (r for r in rows if r.cells[column.key].value is not None),
         key=lambda r: (
@@ -283,11 +326,7 @@ def ordering_evidence(pool: Mapping[str, Matrix], by: Spec, ctx: ScoreContext) -
         if matrix.kind == MatrixKind.TIME_SERIES:
             continue
         column = next(
-            (
-                c
-                for c in matrix.columns
-                if _column_matches(c, by) and _period_matches(matrix, c, None, period)
-            ),
+            (c for c in matrix.columns if _column_matches(c, by) and _period_matches(c, None, period)),
             None,
         )
         if column is None:
@@ -380,9 +419,9 @@ def _rule_values(
         if not found:
             results.append(RuleResult(name, FAIL, "no matching evidence cell"))
             continue
-        same_unit = [f for f in found if _norm_unit(f.column.unit) == _norm_unit(spec["unit"])]
+        same_unit = [f for f in found if _norm_unit(f.unit) == _norm_unit(spec["unit"])]
         if not same_unit:
-            units = sorted({f.column.unit for f in found})
+            units = sorted({f.unit for f in found})
             results.append(RuleResult(name, FAIL, f"evidence unit {units} != {spec['unit']}"))
             continue
         hits = [
@@ -470,11 +509,33 @@ def _rank_in(matrix: Matrix, column: Column, hub_id: str) -> tuple[int, int] | N
         if row is None or row.rank is None:
             return None
         return row.rank, len(matrix.rows) + len(matrix.excluded)
-    values = {r.hub_id: r.cells[column.key].value for r in matrix.rows if column.key in r.cells}
+    skip = _not_comparable(matrix, column)
+    values = {
+        r.hub_id: r.cells[column.key].value
+        for r in matrix.rows
+        if column.key in r.cells and r.hub_id not in skip
+    }
     if values.get(hub_id) is None:
         return None
     mine = values[hub_id] or 0.0
     return 1 + sum(1 for v in values.values() if v is not None and v > mine), len(values)
+
+
+def _breakdown_rank(matrix: Matrix, spec: Spec) -> tuple[int, int] | None:
+    """A hub breakdown states the hub's index rank and per-hazard loss-rate ranks among all active hubs."""
+    context = matrix.context
+    if not isinstance(context, HubBreakdownContext) or context.hub_id != spec["hub_id"]:
+        return None
+    found = None
+    if (
+        spec["metric_id"] == "aggregate_building_loss_rate"
+        and not spec.get("hazard")
+        and not spec.get("category")
+    ):
+        found = context.index_rank
+    elif spec["metric_id"] == "building_loss_rate" and spec.get("hazard"):
+        found = context.hazard_ranks.get(HazardCode(spec["hazard"]))
+    return (found.rank, found.of) if found is not None and found.rank is not None else None
 
 
 def _rule_ranks(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[RuleResult]:
@@ -492,6 +553,8 @@ def _rule_ranks(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[R
                 rank = _rank_in(matrix, column, spec["hub_id"])
                 if rank is not None:
                     seen.append((eid, rank))
+            if (rank := _breakdown_rank(matrix, spec)) is not None:
+                seen.append((eid, rank))
         hit = next((eid for eid, r in seen if r == (spec["rank"], spec["of"])), None)
         if hit:
             results.append(RuleResult(name, PASS, hit))
@@ -659,15 +722,31 @@ def _rule_components_match_evidence(ctx: ScoreContext, obs: TurnObservation) -> 
     problems, checked = [], 0
     for component in _components(obs):
         matrix = obs.evidence.get(getattr(component, "evidence_id", "") or "")
-        rows = getattr(component, "rows", None)
-        if matrix is None or not rows:
+        if matrix is None:
             continue
-        for row in rows:
-            source = [r for r in matrix.rows if r.hub_id == row.hub_id]
+        lines = _lines(matrix)
+        for row in getattr(component, "rows", None) or []:
+            source = [
+                line
+                for line in lines
+                if line.hub_id == row.hub_id
+                and line.hazard == getattr(row, "hazard", None)
+                and line.period_label == getattr(row, "period_label", None)
+            ] or [line for line in lines if line.hub_id == row.hub_id]
             for key, cell in (getattr(row, "cells", {}) or {}).items():
                 checked += 1
-                if not any(key in r.cells and r.cells[key].value == cell.value for r in source):
+                if not any(key in line.cells and line.cells[key].value == cell.value for line in source):
                     problems.append(f"{matrix.evidence_id} {row.hub_id}/{key}: shown {_fmt(cell.value)}")
+        for series in getattr(component, "series", None) or []:  # charts plot evidence cells, copied
+            allowed = {
+                line.cells[series.column_key].value for line in lines if series.column_key in line.cells
+            }
+            for point in series.points:
+                checked += 1
+                if point.cell.value not in allowed:
+                    problems.append(
+                        f"{matrix.evidence_id} {series.key}/{point.label}: plotted {_fmt(point.cell.value)}"
+                    )
     if not checked:
         return []
     if problems:

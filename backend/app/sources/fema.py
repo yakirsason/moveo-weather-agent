@@ -14,8 +14,16 @@ from datetime import datetime
 from typing import Any
 
 from app import store
-from app.contracts import CellStatus, FemaCountyRecord, FemaHazardValues, HazardCode, SourceRef
-from app.sources.http import SourceError, SourceHttp
+from app.contracts import (
+    CacheOutcome,
+    CellStatus,
+    FemaCountyRecord,
+    FemaHazardValues,
+    HazardCode,
+    SourceErrorCode,
+    SourceRef,
+)
+from app.sources.http import Deadline, SourceError, SourceHttp
 
 FEMA_URL = "https://services.arcgis.com/XG15cJAlne2vxtgt/ArcGIS/rest/services/National_Risk_Index_Counties/FeatureServer/0"
 FEMA_QUERY_URL = FEMA_URL + "/query"
@@ -32,6 +40,7 @@ FEMA_FIELDS = ",".join(
     ["STCOFIPS", "COUNTY", "STATEABBRV", "BUILDVALUE", "NRI_VER"]
     + [f"{h.value}_{s}" for h in HazardCode for s in _HAZARD_FIELDS]
 )
+FEMA_CACHE_SOURCE = "fema_nri"
 _STANDARD_RATINGS = {"Very Low", "Relatively Low", "Relatively Moderate", "Relatively High", "Very High"}
 
 
@@ -94,19 +103,29 @@ class FemaClient:
     def cache_key(fips: str) -> str:
         return f"fema:county:{fips}:nri:{FEMA_EXPECTED_VERSION}"
 
-    async def counties(self, fips_codes: Iterable[str]) -> tuple[dict[str, FemaCountyRecord], SourceRef]:
-        """Normalised records for the requested counties; counties FEMA did not return are absent."""
+    async def counties(
+        self, fips_codes: Iterable[str], *, deadline: Deadline | None = None
+    ) -> tuple[dict[str, FemaCountyRecord], SourceRef]:
+        """Normalised records for the requested counties; counties FEMA did not return are absent.
+
+        `deadline` (the run's remaining time) bounds the request and its retries (sources/http.py)."""
         wanted = sorted(set(fips_codes))
         attrs_by_fips: dict[str, dict[str, Any]] = {}
         accessed: list[str] = []
         for fips in wanted:
-            row = await self._http.cache_get(self.cache_key(fips))
+            key = self.cache_key(fips)
+            row = await self._http.cache_get(key)
+            self._http.record_cache(
+                FEMA_CACHE_SOURCE, key, CacheOutcome.MISS if row is None else CacheOutcome.HIT
+            )
             if row is not None:
                 attrs_by_fips[fips] = json.loads(row["payload_json"])
                 accessed.append(row["fetched_at"])
         missing = [f for f in wanted if f not in attrs_by_fips]
         if missing:
-            fresh = await self._http.dedupe("fema:" + ",".join(missing), lambda: self._fetch(missing))
+            fresh = await self._http.dedupe(
+                "fema:" + ",".join(missing), lambda: self._fetch(missing, deadline)
+            )
             attrs_by_fips.update(fresh)
             accessed.append(store.now_iso())
             complete = set(fresh) == set(missing) and all(a.get("NRI_VER") for a in fresh.values())
@@ -114,7 +133,7 @@ class FemaClient:
                 for fips, attrs in fresh.items():
                     await self._http.cache_put(
                         key=self.cache_key(fips),
-                        source="fema_nri",
+                        source=FEMA_CACHE_SOURCE,
                         request_json=json.dumps({"stcofips": fips, "fields": "selected"}),
                         payload_json=json.dumps(attrs),
                         dataset_version=str(attrs["NRI_VER"]),
@@ -131,16 +150,21 @@ class FemaClient:
         )
         return records, source
 
-    async def _fetch(self, fips_codes: list[str]) -> dict[str, dict[str, Any]]:
+    async def _fetch(self, fips_codes: list[str], deadline: Deadline | None) -> dict[str, dict[str, Any]]:
         where = "STCOFIPS IN (" + ",".join(f"'{f}'" for f in fips_codes) + ")"
         body = await self._http.post_json(
             FEMA_QUERY_URL,
             {"where": where, "outFields": FEMA_FIELDS, "returnGeometry": "false", "f": "json"},
             retry_on_body=_arcgis_retry_reason,
+            deadline=deadline,
+            source=FEMA_CACHE_SOURCE,
         )
         if "error" in body:
             error = body["error"] if isinstance(body["error"], dict) else {}
-            raise SourceError(f"FEMA NRI ArcGIS error {error.get('code')}: {error.get('message')}")
+            raise SourceError(  # server-side (>= 500) errors were already retried by SourceHttp
+                f"FEMA NRI ArcGIS error {error.get('code')}: {error.get('message')}",
+                code=SourceErrorCode.REJECTED,
+            )
         features = body.get("features")
         if not isinstance(features, list):
             raise SourceError("FEMA NRI response has no 'features' list")

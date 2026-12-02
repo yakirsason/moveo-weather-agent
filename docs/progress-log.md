@@ -193,6 +193,72 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Result:** PASS, 5/5 scenarios (overall ranking 18.7s, Midwest tornado 12.0s, hurricane investigation 15.7s, unsupported shutdown-probability premise 22.7s, South hub listing 7.8s; average 15.4s). No numerical defects; architecture and model choice remain approved.
 - **Findings:** QA-01–QA-09, recorded with milestone owners in `implementation-plan.md` §6.2 (M2: QA-01–03; M6: QA-04–07; M4: QA-08; M5: QA-09). Performance baseline: about 87% of latency is Gemini requests; no optimisation project now.
 - **Actions:** QA-01–03 forwarded to the running M2 agent and QA-02/04–07 to the running M6 agent (no restart); M4/M5 pick theirs up at start. Re-verified at milestone acceptance and in M8.
+## 2026-12-02 M2 - FEMA analytics, filters and top-N (agent, worktree `m2-fema-analytics`)
+- **Done:**
+  - Metric Registry: `building_expected_annual_loss` (hazard, category or all 10; USD/yr), `building_exposure` (hazard only; USD), `hazard_frequency` (hazard only; column unit and label carry the v1.20 unit and record period). D10 statuses kept per cell; "No Expected Annual Losses" stays a real 0; a category for a per-hazard-only metric is rejected (no cross-hazard frequency sums); FEMA metrics reject a period (hook for M3's `MetricRequest.period`).
+  - Engine: one metric dispatch (`cell_for`, by registry source) over `SourceData`; numeric filters with `excluded` reasons (`'<value> <metric> [(<hazard>)], not <op> <threshold>'`, missing values named by status, never 0); `build_comparison` (`highest`, `dominant`); `build_hub_breakdown` (10 hazard rows; index, `index_rank`, `hazard_ranks` among all active hubs, shares, category totals).
+  - Tools: `get_metrics`, `compare_hubs` (1-6 metrics; `group_by` rejected for FEMA metrics), `analyze_hub`; `rank_hubs` gains filters (region, limit and order already existed). Rejections are `tool_call`/`rejected` events plus a corrective `ModelRetry`. Request keys now keep the filters (`hub_revisions` is a separate key field).
+  - Instructions: premise checks, recommendations per architecture §4.4, dimension choice, release-based FEMA, no composite scores.
+  - Owner QA findings (coordinator, 2026-12-02): QA-01 instructions separate normalised rates, county EAL/exposure dollars and the company's own exposure (never inferred); QA-02 limitation codes follow the metrics and statuses actually used (aggregate-only codes only on aggregates; new `NOT_APPLICABLE_HAZARD`; N/A is never `INCOMPLETE_DATA` and its exclusion reason says "not missing data"); QA-03 adaptive answer length.
+  - Contracts (additive): `MetricFilter`, `HubSelector.filters`, `RankAmongHubs`, filled `ComparisonContext` / `HubBreakdownContext`, `RankingContext.filters`, `MetricInfo`, limitation codes `COUNTY_DOLLAR_SCALE`, `FREQUENCY_BASIS_DIFFERS`, `NOT_APPLICABLE_HAZARD`. `architecture.md` §5.2/§5.3 updated; OpenAPI + `schema.d.ts` regenerated.
+- **Evidence:**
+  - `python scripts/check.py`: 6/6 PASS, pytest 321 passed, 1 skipped (`periods.py`), 1 deselected (live).
+  - Golden tests (`tests/test_fema_analytics.py`): every FEMA metric x hub x hazard/category equals the research values (rel 1e-9); E01 Midwest winter Detroit > St. Louis > Chicago > Minneapolis plus the WNTW/CWAV frequency orders; E02 Miami vs Houston values; E04 Dallas rank 5 of 8, TRND 1, HAIL 2, IFLD 59%; FEMA-threshold filters cross-checked with `evals/goldens.apply_filters`; limitation codes per metric.
+  - Agent tests (`tests/test_agent_fema.py`, `FunctionModel` through the API): the three new tools, filters/limit/order, filter-aware reuse, corrective retries for 5 invalid-argument cases (the model sees the correction and recovers), schema-level `op` error.
+  - `pytest -m live tests/test_live_fema.py`: PASS.
+  - Live Gemini smoke (2 questions, 4 model requests, $0.136 total): Miami vs Houston comparison values equal E02; Dallas answer set `premise_check` with rank 5 of 8 and tornado #1.
+- **Deviations from plan:** the live smoke cost $0.136, above the ~$0.10 guidance (within the 6-call cap). The Dallas answer stated frequency positions it derived from a comparison table; the instructions now allow ranks only from tool output (not re-verified live).
+- **Follow-ups / blockers:**
+  - M3: add weather inputs to `engine.SourceData`, a source branch in `engine.cell_for` / `dataset_version`, a weather branch in `agent._load_source_data`, and replace the `_check_group_by` placeholder; E15 then works through `HubSelector.filters`.
+  - M6: `presentation.resolve_table` does not show `Row.hazard`, so a `hub_breakdown` rendered as a table has no hazard labels; the breakdown component should use `HubBreakdownContext`.
+- **Commits:** the `M2:` commit on `m2-fema-analytics`.
+
+
+## 2026-12-02 M7 - Hub management (agent, worktree `m7-hub-management`)
+- **Done:**
+  - `store.py` (hubs section): migration adding `hubs` + append-only `hub_revisions` (`CREATE TABLE IF NOT EXISTS`, independent of other migrations, so its list position can change at merge); `seed_hubs` (only when empty), `list_hubs`, `insert_hub`, `update_hub` (optimistic revision check), `archive_hub`, `list_hub_revisions`.
+  - `sources/geocoding.py`: Open-Meteo Geocoding (places, worldwide), Census `locations/onelineaddress` and `geographies/coordinates` (county FIPS as a 5-char string, state, Census place), via the shared `SourceHttp`; not cached.
+  - `hubs.py`: in-memory `HubRegistry` backed by the DB and reloaded (1 query) after each change, so the agent catalog updates without any `agent.py` change (`get()` now excludes archived hubs); official Census state → region/division table (50 states + DC); `HubResolver` (candidates for places, addresses and `lat, lon`; checks: country, county, region, timezone, FEMA record, weather availability, duplicate county); `HubService` (create, rename, relocate, archive; every change is revision n+1; the last active hub cannot be archived; archived ids are never reused).
+  - Weather availability: M3's `OpenMeteoClient.check_availability` wired through the injected `WeatherAvailabilityCheck` (`hubs.availability_probe`, honours `TODAY_OVERRIDE`) after merging `main`.
+  - API: `POST /api/hubs/resolve`, `POST /api/hubs/validate`, `POST /api/hubs`, `PATCH /api/hubs/{id}`, `DELETE /api/hubs/{id}`, `GET /api/hubs?include_archived=true`. Contracts (additive): `CandidateKind`, `HubCandidate`, `ResolveHubRequest/Response`, `HubLocation`, `ValidationCheck(Name)`, `ValidationStatus`, `HubValidation`, `ValidateHubRequest`, `CreateHubRequest`, `UpdateHubRequest`. OpenAPI + `schema.d.ts` regenerated; `architecture.md` §3, §4.3, §5.1, §6, §7 and §9.4 updated.
+  - Frontend: `views/HubsView.tsx` (+ `HubsViewApi.ts`): list (active / archived); add (search → explicit selection → validation checks → editable name → activate); rename; relocate; archive; attribution footer; loading, failed, network-error and empty states. `App.tsx`: a minimal, marked Chat | Hubs switch (temporary, for M6's shell).
+- **How:**
+  - The server re-derives county, state, region and timezone after selection and never trusts client values. A failed prerequisite marks later checks `skipped`. Non-US place results are listed as ineligible, with the reason.
+  - Timezone: a place candidate uses its GeoNames timezone. Addresses and coordinates use the GeoNames place matching the Census incorporated place / CDP at the point (same state, nearest, ≤ 75 km). The timezone is never guessed from the state, and never taken from the archive probe: M3's probe validates that the response echoes the requested timezone, so `timezone=auto` is not possible there.
+  - Rename also stores revision n+1 (proposed D31). The evidence reuse key carries `(hub_id, revision)`, so a rename must not let old evidence (with the old name) be reused.
+- **Attribution (open item, verified 2026-12-02):**
+  - Open-Meteo licence: API data are CC BY 4.0, and a link is required next to any location where Open-Meteo data are displayed. The location database is GeoNames (CC BY 4.0); the geocoding docs credit "Location data based on GeoNames". The free API is non-commercial (<10,000 calls/day, 5,000/hour, 600/minute), and the terms do not exempt the geocoding API.
+  - The UI shows, under search results and validation: "Location search by Open-Meteo.com (CC BY 4.0); location data based on GeoNames (geonames.org, CC BY 4.0)", linked to the Open-Meteo geocoding docs. It also shows the Open-Meteo weather attribution for the availability check.
+  - US Census Geocoder: the service page states no terms, attribution or rate limit (only a 10,000-record batch cap). The Census API terms ask services to display a non-endorsement notice, but it is unclear whether they cover the Geocoder, so the UI shows a conservative adapted notice: "This product uses the Census Bureau's geocoding services but is not endorsed or certified by the Census Bureau".
+- **Evidence:**
+  - Recorded-fixture tests (`tests/fixtures/geocoding/`, offline):
+    - ambiguous "Columbus" → 10 US candidates, `selection_required`;
+    - Memphis → Shelby County 47157, South / East South Central, America/Chicago, FEMA NRI December 2025, all 7 checks passed;
+    - Toronto (CA) rejected without any request; Toronto coordinates rejected by the Census lookup (no county);
+    - missing FEMA record (47157 dropped) rejected;
+    - also covered: FEMA, Census and archive outages; incomplete ERA5; the timezone rules; the duplicate-county warning; territory rejection.
+  - Evidence immutability (`test_editing_or_archiving_a_hub_leaves_earlier_evidence_unchanged`): after rename (rev 2), relocate (rev 3) and archive, E1's `run_events.result_json` and the rebuilt `RunView` of the first run are byte-identical. The E1 snapshot keeps revision 1, "Memphis, TN" and the original coordinates. A new question computes E2 with "Memphis DC".
+  - J7 (API test `test_j7_add_memphis_then_compare_with_dallas`, the real M3 probe over the mock transport): resolve → select → validate (47157, FEMA and weather passed) → create → the agent's instructions list `memphis: Memphis, TN (Shelby County, TN; South)` → `rank_hubs(hub_ids=[memphis, dallas])` → a table with both hubs.
+  - Manual UI run (scripted FunctionModel + recorded fixtures, offline). It used ports 8017/5187 because other worktrees held 8000/5173, and it ran before the M3 wiring, with a test double for the probe. Steps: the Hubs view lists 8 hubs → Add hub → "Memphis" → 10 candidates → select Memphis, Tennessee → 7 checks passed (FIPS 47157) → Activate → Memphis listed at revision 1 → in Chat, "How does Memphis compare with Dallas?" → table Dallas 0.1226 / Memphis 0.0942 → rename to "Memphis DC" in the UI (revision 2) → archive via the API → "Show archived" shows it greyed out, with no actions.
+  - DB discipline: `test_fixed_statement_counts` (seed = 1 count + 2 batched inserts; list = 1 query, with 30 hubs).
+  - `python scripts/check.py` (full, after merging `main`): All checks passed (full mode); pytest 380 passed, 3 deselected (live).
+  - External calls:
+    - 10 live recording requests: 3 Open-Meteo Geocoding, 5 Census (including 1 re-record with the place layers) and 2 FEMA. One FEMA response (and its Census lookup) was discarded: Hartford 09110 has an NRI record, so the missing-record case uses a dropped county.
+    - 5 documentation pages read for the attribution check.
+    - Gemini: 0 ($0).
+    - The live test `tests/test_live_geocoding.py` was written but not run.
+- **Deviations from plan:**
+  - Added `POST /api/hubs/validate`: a validation report with no writes, matching §9.4 "select → validation results → activate".
+  - Added the `hub_revisions` table.
+  - Timezone source for addresses and coordinates: Census place → GeoNames, instead of Open-Meteo `timezone=auto`.
+  - Rename creates a revision (proposed D31).
+  - No tzdata is installed, so timezones are checked as IANA identifiers from authoritative sources (adding a dependency needs approval).
+- **Follow-ups / blockers:**
+  - Orchestrator: mount `HubsView` in M6's navigation shell, replacing the marked `App.tsx` switch, and optionally move `HubsViewApi.ts` into `api/client.ts`.
+  - Orchestrator: keep the hubs migration as its own `MIGRATIONS` entry when M2's store changes land.
+  - `MODEL_ID=function:scripted` is not implemented in the app yet; the manual run used a launcher with the test FunctionModel.
+  - Owner: approve or reject the proposed D31.
+- **Commits:** `27819e0` (implementation), then the `M7:` merge/wiring commit on `m7-hub-management`.
 
 ## 2026-12-02 Wave 2 - M3 merged; owner decisions D31–D36
 - **M3 merged** (`a2b0543`, merge `fb81f52`): weather client + calendar-year cache (completeness rule), periods, weather metrics, grouping/time series at engine level; strict full check 6/6 PASS (335 tests) on the merged code. Gemini $0.012.
@@ -214,3 +280,88 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Deviations from plan:** none. Interpretation: "fresh temp DB + warm cache" = a new temporary DB with the app DB's `source_cache` rows copied in.
 - **Follow-ups / blockers:** E03/E06/E14 list only `compare_hubs`/`analyze_hub`; Denver snowfall via `rank_hubs` is correct but stays `not_ready` until M2 lands (owner may widen `tools_any_of`). Live cost is about $0.02 per Gemini request (above the $0.01 default estimate), so the full M8 run (16 cases × 2) is roughly $1. Transient Open-Meteo `ConnectError` under concurrency → M5a reliability.
 - **Commits:** the `M8:` commit on `m8-eval-runner`.
+
+## 2026-12-02 M5a - Data-layer reliability and cost accounting (`m5-source-reliability`)
+- **Done:**
+  - `sources/http.py`: ≤2 retries on timeouts, connection failures, 429 and 500/502/503/504; `Retry-After` honoured (seconds and HTTP-date), a longer wait than `SOURCE_MAX_RETRY_WAIT_S` (5 s) is not retried; backoff 0.5 s, 1 s; optional `Deadline` (from `ctx.remaining_time()`) bounds every attempt, semaphore wait and retry wait, failing fast with `SOURCE_DEADLINE`; `Semaphore(5)` held per attempt only (released during waits); typed `SourceError.code` / `retryable` / `run_error_code` / `telemetry`; `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes, cache outcomes reported by the clients and de-duplicated requests.
+  - `FemaClient.counties(..., deadline=None)`, `OpenMeteoClient.daily(..., deadline=None)` / `check_availability(..., deadline=None)`; both report cache hit/miss (+ expired / stale_served for weather).
+  - Contracts (additive, not in the HTTP API): `SourceErrorCode`, `CacheOutcome`, `SourceRetry`, `SourceRequestTelemetry`, `SourceCacheEvent`, `SourceTelemetry`. Config: `SOURCE_MAX_RETRY_WAIT_S`, `ModelPrice`, `MODEL_PRICES`.
+  - `usage.py` (pure): `estimate_cost_usd`, `usage_view`; prices centralised in `config.MODEL_PRICES` (gemini-4-hydrogen $1.50 / $7.50 / cached $0.075 per 1M tokens), equal to the genai-prices data Pydantic AI used for the M0 report costs.
+- **How:** one retry layer (clients never retry; ArcGIS errors-in-200 go through `retry_on_body` in the same budget); telemetry via a context variable so a run's tool tasks share one collector without changing return types; all new parameters keyword-only with defaults (existing callers unchanged).
+- **Evidence:** `python scripts/check.py`: All checks passed (full mode), pytest 385 passed, 2 deselected. New: `tests/test_source_reliability.py` (34), `tests/test_usage.py` (13, golden = 4 M0 compat costs + a drift test against genai-prices), `test_config.py::test_source_retry_wait_limit_is_configurable`. Gemini $0, no live source calls.
+- **Deviations from plan:** `ErrorCode` not extended: source failures stay row-level (§5.6), `SOURCE_DEADLINE` maps to `DEADLINE`, others to `INTERNAL` if one ever escapes a tool. A `Retry-After` beyond 5 s now fails instead of being shortened to 5 s.
+- **Follow-ups / blockers (M5b, after M2):** pass `Deadline.from_remaining(ctx.remaining_time())` from tool wrappers; wrap runs in `record_source_telemetry()` and write requests/cache outcomes into `run_events`; Hooks → run_events; `build_degraded()`; per-hub source failure → `unavailable` rows with the error code; usage + cost (`usage.usage_view`) in RunView; AnalysisTrace / StatusBanner UI.
+- **Commits:** the `M5:` commit on `m5-source-reliability`.
+
+## 2026-12-02 M4a - Conversation management backend (agent, worktree `m4-conversations`)
+- **Done:**
+  - `store.py` "conversations (M4)" section: `list_conversations` (newest activity first = latest run start else creation, `rowid` tiebreak; title, `run_count`, `last_activity_at`, truncated `last_question`; limit/offset), `load_conversation_runs` (batched detail: runs joined to the conversation + all of its run_events incl. evidence), `rename_conversation` (`UPDATE … RETURNING`), `delete_conversation` (FK cascade conversations → runs → run_events).
+  - `presentation.py`: `build_run_view` / `_trace` read through a `RunReader` (default: the `store` module; same behaviour), and `build_conversation_detail` builds every RunView of a conversation from one preloaded `store.ConversationRuns`.
+  - `main.py`: `GET /api/conversations` (`limit` 1–200, default 50; `offset`), `GET /api/conversations/{id}` (detail with RunViews), `PATCH /api/conversations/{id}` (rename), `DELETE /api/conversations/{id}` (204). Unknown ids → 404.
+  - Contracts (additive): `ConversationSummary`, `ConversationDetail`, `RenameConversationRequest` (trimmed, 1–200 chars, extra fields forbidden). `architecture.md` §5.1 updated; OpenAPI + `schema.d.ts` regenerated.
+- **How:** SQL only in `store.py`; fixed statement counts: list 1, detail 2 (1 for an unknown id), rename 1, delete 1. Rename is not activity (list order unchanged). Delete relies on `PRAGMA foreign_keys = ON` from `connect`; `source_cache`, hubs and other conversations are never touched.
+- **Evidence:**
+  - `python scripts/check.py`: All checks passed (full mode); pytest 355 passed, 2 deselected (live).
+  - New tests: `tests/test_store_conversations.py` (ordering, pagination, preview, batched load equals per-run store reads + isolation, rename, delete cascade limited to one conversation with source_cache intact, statement counts constant for 1 vs 6 runs per conversation), `tests/test_api_conversations.py` (list/pagination/validation, detail equals the message responses and per-run `build_run_view`, detail = 2 statements for 1 and 3 runs, isolation, rename + 422s, delete + cache kept + no new FEMA request, 404s, follow-up after an app restart uses history and earlier evidence with no tool call or source request).
+  - Gemini: none ($0).
+- **Deviations from plan:** none. Scope split by the orchestrator: agent.py and frontend parts of M4 are M4b.
+- **Follow-ups / blockers:** M4b after M2/M6 merge: history replay changes in agent.py (incl. partial messages on failure), evidence index in the instructions, QA-08 (prefer sufficient existing evidence), component view options (`columns`, `top_n`, `sort`, `hub_ids`) acceptance, frontend sidebar (list/resume/rename/delete) and copy-answer. When merging M6, any new store read added to `build_run_view` must go through `reader` (the equivalence test `test_detail_returns_every_run_view_in_order` catches drift).
+- **Commits:** the `M4:` commit on `m4-conversations`.
+
+## 2026-12-02 M6 - Analytical presentation and UX (agent, worktree `m6-presentation`)
+- **Done:**
+  - Contracts (additive): one component shape with `type` table/bar_chart/line_chart/metric_cards/breakdown (`TableComponent`); `AgentAnswer.suggestions` / `RunView.suggestions`; `ResolvedTable` gains `matrix_kind`, `subtitle`, `axis_label`, `series`, `cards`, `notes`, `csv_url`, `hub_names`; `ResolvedColumn.dimension/period/significant_digits`; `ResolvedRow.hazard/period_label`; new `ChartSeries`, `ChartPoint`, `MetricCard`. Architecture §5.4/§5.5/§5.7/§9.2/§11 updated; OpenAPI + `schema.d.ts` regenerated.
+  - `presentation.py`: generic resolution by Matrix kind (hub, period or hazard axis; one axis per chart, never mixing units/dimensions), `component_problem` (called by the output validator), `matrix_csv` + `GET /api/conversations/{id}/evidence/{eid}.csv?view=`, caveat/limitation dedupe (QA-05), metric-aware display precision (QA-07).
+  - Scripted model `MODEL_ID=function:scripted` (`app/scripted.py`, pure; thin `FunctionModel` adapter in `agent.py`): rankings, why-hub, comparisons, weather via `rank_hubs` + period, view changes without tools, `[scripted-fail]` / `[scripted-partial]` triggers.
+  - Frontend: navigation shell with a Hubs slot for M7, `WelcomeView` (registry overview by region, sources, starter chips, no model call), `ComponentView` + `DataTable` (hazard/period columns, status badges, visible partial coverage, value dates), `MatrixChart` (Recharts bar + line, lazy-loaded), `MetricCards`, `Breakdown`, `SourcesPanel`/`LimitationsPanel`/`TracePanel`, states (pending with elapsed time, partial amber, failed red + retry, network error + retry), copy, CSV link, suggestion chips, Markdown parser (QA-04), answer order (QA-06).
+  - `scripts/check.py` full mode also runs `npm run lint` and `npm test`.
+- **How:** numbers only from evidence cells (views select/order/cut; charts plot cells, gaps for missing data); one shared TS formatter (`format.ts`) for table, chart tooltips, cards, copy and the CSV parity test; CSV values are `repr(float)`; parity fixtures written by the backend test and consumed by the Node test (cross-language).
+- **Evidence:**
+  - `python scripts/check.py`: All checks passed (full mode), 8 steps incl. npm lint + npm test.
+  - Backend: `tests/test_presentation.py` (21: every kind, incompatibilities, CSV, real M3 time series as line chart, QA-05/07), `tests/test_scripted_journeys.py` (9: J1, J2, J3, no model on load, CSV endpoint, failed/partial, validator repair).
+  - Frontend `npm test`: 9 (CSV parity for 4 component types, precision, D10 statuses, Markdown QA-04/06).
+  - Browser (scripted mode, live FEMA + Open-Meteo, local dev servers): load makes only `/api/hubs` + `/api/health`; J1 ranking + "Why is Houston ranked first?" (no tool call); J2 three hazard charts → "Show this as a table instead" (1 model request, no tool call); J3 Denver 2025 = 9.32 % (365/365), 2024 = 7.92 % (366/366); network error + retry, failed + retry, partial banner.
+  - Live Gemini sanity (J1 first question): complete, golden order, Gemini chose bar_chart + table and 3 suggestions; 2 requests, $0.0191. Gemini returned 3 caveats; 2 restating shown limitations were dropped (QA-05).
+- **Deviations from plan:** J3 "Show the last five years" (line chart) needs `compare_hubs(group_by)` from M2; the scripted model explains this without numbers until the tool exists, and the line chart is verified on a real M3 `time_series` matrix in tests. Breakdown is generic over `hub_breakdown` rows until M2's `HubBreakdownContext` fields land. One live FEMA test ran once by accident (pytest without `-m "not live"`; read-only public API).
+- **Follow-ups / blockers:** after M2: scripted `compare_hubs`/`analyze_hub` paths (already written against §5.2) need a run; Breakdown can show M2's shares/ranks; M7 adds `HubsView` to `VIEWS` in `App.tsx`; M5: a run whose only evidence is reused reports `failed` rather than `partial`.
+- **Commits:** `beccaa3`, `4d1229f` (merge main/M3), and the final `M6:` commit.
+
+## 2026-12-02 Wave 2 - M7 merged
+- **Merged** `m7-hub-management` (`27819e0`, `85a7f39`, merge with main): `hubs` + `hub_revisions` tables, DB-backed registry, resolver (Open-Meteo Geocoding, Census, coordinates) with 7 validation checks incl. M3's `check_availability`, hub API (resolve / validate / create / update / archive), `HubsView`. Strict full check 6/6 PASS (380 tests) on the merged code. Gemini $0; 10 free live recording requests.
+- **Review:** scope limited to owned paths (no agent/engine/metrics/presentation edits); errors map to 404/409/422/503; server re-validates on create; no auto-selection.
+- **Open:** D37 proposed (rename bumps revision), awaiting owner. `MODEL_ID=function:scripted` (CLAUDE.md) is not implemented in the app yet; tracked for M6/M8 (Playwright needs it). `App.tsx` has M7's minimal Chat | Hubs switch, to be folded into M6's shell at M6 merge.
+
+## 2026-12-02 M2 - M3 integration and owner decisions D31-D36 (agent, worktree `m2-fema-analytics`)
+- **Done:**
+  - Merged `main` (M3 weather, then the D31-D36 decisions). Conflicts in `agent.py`, `engine.py`, `metrics.py`, `contracts.py`, STATE, progress log and the generated API types were resolved by keeping both sides.
+  - One calculation path: `engine.SourceData` carries FEMA records, weather series, resolved periods and requested periods. `column_for` / `cell_for` dispatch by registry source. `build_weather_ranking` / `build_weather_comparison` now delegate to `build_ranking` / `build_comparison`. The agent validates and resolves periods once (`_check_selection` returns `Checked`) and fetches per source (`_load_source_data`). Request keys contain hub revisions, resolved periods and datasets.
+  - `compare_hubs` covers FEMA, weather and mixed metrics, and several periods per comparison. With `group_by` it builds a time series via `build_grouped_comparison` (filters first). `group_by` is rejected for FEMA metrics, for metrics with different periods, and for more than `MAX_GROUP_MONTHS` months. Weather thresholds work in `HubSelector.filters` (E15).
+  - D31: new `last_n_years_to_date` token (n calendar years including the current year so far). `last_n_years` stays the last n complete years. The instructions map period wording by intent.
+  - D32: instructions resolve the period from context first and ask when it is still ambiguous.
+  - D33: `Column.requested_period` records the requested end when the period was clipped (effective period in `Column.period`); new `PERIOD_CLIPPED` code; coverage stays per cell.
+  - D34: per-metric comparability rule in the registry (`always` / `equal_coverage` / `min_coverage`, with `snowfall_percentage` at ≥95%), enforced in rankings, filters and comparisons. `Exclusion.cells` keeps the excluded hub's value and coverage; also added `ComparisonContext.not_comparable`, `RankingContext.ranked_count` and the `NOT_COMPARABLE_COVERAGE` code.
+  - D35: labels such as "Snow days — 2025"; keys stay `<metric_id>:<period label>`.
+  - D36: `app/grounding.py` is a pure, deterministic check run by the output validator. Every number and rank claim in the answer, premise check, caveats and component titles must come from the cited evidence (rounding, %, k/M/B, coverage, counts, years and dates allowed). Rank claims are bound to the hubs named in the sentence. On failure it raises a corrective `ModelRetry` that names the claim.
+- **Evidence:**
+  - `python scripts/check.py`: 6/6 PASS, pytest 435 passed, 2 deselected (live). After merging `main` again (M6 + M7): 8/8 PASS, pytest 512 passed, 3 deselected. Integration fixes: `scripted.ResultContext.dominant` accepts the breakdown shape; J1/J2 journeys assert the new tools (`analyze_hub` breakdown, one `compare_hubs`); CSV parity fixture regenerated (`Exclusion.cells`); M6's `presentation.component_problem` (line_chart needs time_series) kept in the validator next to D36.
+  - Tests: `tests/test_integration_weather_fema.py` (E15 golden, mixed/multi-period, D31/D33/D34/D35), `tests/test_agent_integration.py` (E15 and E16 via the API, `group_by` rules, filter reuse, D32 context/ask, D33 clipping, D36 regression), `tests/test_grounding.py`.
+  - Live Gemini, 9 requests, $0.204:
+    - Dallas recheck (3 requests, $0.090): `premise_check` gives 5th of 8; every rank is grounded; no frequency rank derived from a table.
+    - E15 (2 requests, $0.041): same order and exclusions as the golden.
+    - Ambiguous "snow days in Chicago" (1 request, $0.014): a clarifying question, no numbers.
+    - Denver vs Minneapolis yearly snowfall over the last five years (3 requests, $0.059): 2021-2025 time series with `DESCRIPTIVE_NOT_TREND`.
+- **Remaining:**
+  - `analyze_hub(weather_period)` is not implemented: hazard rows don't fit weather columns.
+  - D34 is not applied inside time-series `period_stats` (they stay descriptive, coverage per bucket).
+  - D36 binds rank claims to hubs, not to metrics, so a rank of the same hub for another hazard can satisfy a claim.
+- **Commits:** the `M2:` integration commits on `m2-fema-analytics`.
+
+## 2026-12-02 M8a - Integration with main (wave 2 merged)
+- **Done:** merged `main` (M2, M3, M4a, M5a, M6, M7) into `m8-eval-runner`; adapted the runner and scorer to the merged contracts:
+  - component types are now one shape with a `type` enum: capability detection reads the enum (previously const/default only, which would have kept E08/E16 `not_ready`);
+  - `analyze_hub` results (`HubBreakdownContext`): the hub's index, category totals and peer ranks are read from the context (`values`, `ranks`), hazard rows from `Row.hazard`;
+  - D34: values of excluded hubs come from `Exclusion.cells` (E15 Dallas 29 freezing days); hubs listed in `ComparisonContext.not_comparable` are never ordered or ranked;
+  - M6 charts: the rendered = evidence invariant also checks every `ChartSeries` point against the evidence cells; row matching uses `hazard`/`period_label`;
+  - cost: `usage.estimate_cost_usd` over `config.MODEL_PRICES` (M5a) is the single price source for `cost_usd`; the app-recorded value is kept as `reported_cost_usd`; `--cost-per-call` default $0.02.
+- **Evidence:** `tests/test_eval_runner.py` 35 passed (the two tests that assumed compare_hubs was missing now use a synthetic capability profile / synthetic cases; new: E03→E06 through `compare_hubs` passes, breakdown context, D34 exclusions and not-comparable hubs, chart points). `run-evals --dry-run`: all 16 cases ready, 70 estimated calls for 2 repeats (~$1.40 at $0.02/call). No Gemini calls in this step.
+- **Commits:** the `M8:` merge commit on `m8-eval-runner`.

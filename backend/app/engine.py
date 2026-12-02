@@ -1,16 +1,24 @@
 """Deterministic analytical engine: builds typed `Matrix` results (A3, D24). Pure: no I/O, no clock calls.
 
-One calculation path (`metric_cells`) feeds every tool; M2/M3 extend it (comparison, filters, grouping).
+Layout:
+- shared: `SourceData` (inputs the tool wrapper already fetched: FEMA records, weather series and resolved
+  periods), `column_for` / `cell_for` (the ONE metric dispatch, by the metric's registry source), numeric
+  filters, competition ranking, ranking / comparison (FEMA, weather or mixed) / grouped history / hub list;
+- FEMA section (M2): FEMA cell calculation and the per-hub hazard breakdown;
+- weather section (M3): weather columns and cells, descriptive time series.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import operator
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
 from app import metrics, periods
 from app.contracts import (
+    Category,
     Cell,
     CellStatus,
     Column,
@@ -21,13 +29,17 @@ from app.contracts import (
     FemaCountyRecord,
     GroupBy,
     HazardCode,
+    HubBreakdownContext,
     HubListContext,
     HubSnapshot,
     LimitationCode,
     Matrix,
     MatrixKind,
+    MetricFilter,
     MetricRequest,
     PeriodRange,
+    PeriodSpec,
+    RankAmongHubs,
     RankingContext,
     Region,
     Row,
@@ -39,6 +51,65 @@ from app.contracts import (
 Order = Literal["desc", "asc"]
 WEATHER_DATASET = "ERA5"
 
+# =========================================================================== shared
+
+
+@dataclass(frozen=True)
+class SourceData:
+    """Source inputs for one engine call, fetched beforehand by the tool wrapper (keeps the engine pure)."""
+
+    fema: Mapping[str, FemaCountyRecord] = field(default_factory=dict)  # county FIPS -> NRI record
+    weather: Mapping[str, DailyWeather] = field(default_factory=dict)  # hub_id -> ERA5 daily series
+    periods: Mapping[str, PeriodRange] = field(default_factory=dict)  # period_key(spec) -> resolved period
+    requested: Mapping[str, PeriodRange] = field(default_factory=dict)  # period_key -> requested (if clipped)
+
+    @property
+    def fema_version(self) -> str | None:
+        versions = sorted({r.nri_version for r in self.fema.values() if r.nri_version})
+        return ", ".join(versions) or None
+
+    def period_for(self, request: MetricRequest) -> PeriodRange:
+        try:
+            return self.periods[period_key(request)]
+        except KeyError:
+            raise metrics.MetricValidationError(
+                f"The period of {request.metric_id} was not resolved"
+            ) from None
+
+
+def period_key(request: MetricRequest) -> str:
+    """Stable key of a request's period spec (the tool wrapper resolves each distinct spec once)."""
+    return request.period.model_dump_json() if request.period is not None else ""
+
+
+@dataclass(frozen=True)
+class CellResult:
+    """One hub x one metric. Aggregates also carry their dominant hazard and Not-Applicable hazards."""
+
+    cell: Cell
+    dominant: DominantHazard | None = None
+    not_applicable: tuple[HazardCode, ...] = ()
+    aggregated: bool = False
+
+
+def dataset_version(request: MetricRequest, data: SourceData) -> str | None:
+    source = metrics.REGISTRY[request.metric_id].source
+    if source == metrics.FEMA_SOURCE:
+        return data.fema_version
+    if source == metrics.WEATHER_SOURCE:
+        return WEATHER_DATASET
+    return None
+
+
+def column_for(request: MetricRequest, data: SourceData) -> Column:
+    """Column of one request: FEMA columns are keyed by metric/hazard/category, weather columns by metric and
+    resolved period (`<metric_id>:<period label>`)."""
+    if metrics.is_weather(request.metric_id):
+        column = weather_column(request, data.period_for(request))
+        requested = data.requested.get(period_key(request))
+        return column.model_copy(update={"requested_period": requested}) if requested else column
+    return make_column(request, dataset_version(request, data))
+
 
 def make_column(request: MetricRequest, dataset_version: str | None) -> Column:
     definition = metrics.validate(request)
@@ -46,7 +117,7 @@ def make_column(request: MetricRequest, dataset_version: str | None) -> Column:
         key=metrics.column_key(request),
         metric_id=definition.metric_id,
         label=metrics.column_label(request),
-        unit=definition.unit,
+        unit=metrics.unit_for(request),
         dimension=definition.dimension,
         hazard=request.hazard,
         category=request.category,
@@ -56,24 +127,17 @@ def make_column(request: MetricRequest, dataset_version: str | None) -> Column:
     )
 
 
-def metric_cell(
-    request: MetricRequest, record: FemaCountyRecord | None
-) -> tuple[Cell, DominantHazard | None, tuple[HazardCode, ...]]:
-    """Cell for one hub and one metric, plus the dominant hazard (aggregates) and Not-Applicable hazards."""
-    if record is None:
-        return Cell(status=CellStatus.UNAVAILABLE), None, ()
-    if request.metric_id == "building_loss_rate":
-        assert request.hazard is not None  # guaranteed by metrics.validate
-        return metrics.building_loss_rate(record, request.hazard), None, ()
-    if request.metric_id == "aggregate_building_loss_rate":
-        result = metrics.aggregate_building_loss_rate(record, request.category)
-        dominant = None
-        total = result.cell.value or 0.0
-        if result.cell.status == CellStatus.VALUE and total > 0:
-            hazard, value = max(result.contributions.items(), key=lambda kv: (kv[1], kv[0].value))
-            dominant = DominantHazard(hazard=hazard, share=value / total)
-        return result.cell, dominant, result.not_applicable
-    raise metrics.MetricValidationError(f"No calculation for metric {request.metric_id!r}")
+def cell_for(request: MetricRequest, hub: HubSnapshot, data: SourceData) -> CellResult:
+    """The single metric dispatch: every tool computes cells through here."""
+    source = metrics.REGISTRY[request.metric_id].source
+    if source == metrics.FEMA_SOURCE:
+        return fema_cell(request, data.fema.get(hub.county_fips))
+    if source == metrics.WEATHER_SOURCE:
+        period = data.period_for(request)
+        return CellResult(
+            metrics.weather_cell(request.metric_id, data.weather.get(hub.hub_id), period.start, period.end)
+        )
+    raise metrics.MetricValidationError(f"No calculation for metric {request.metric_id!r} ({source})")
 
 
 def rank(rows: list[Row], column: str, order: Order = "desc") -> list[Row]:
@@ -97,63 +161,354 @@ def rank(rows: list[Row], column: str, order: Order = "desc") -> list[Row]:
     return ranked + [r.model_copy(update={"rank": None, "tied_with": []}) for r in other]
 
 
+def rank_among(hub_id: str, values: Mapping[str, float | None]) -> RankAmongHubs:
+    """Competition rank (highest first) of one hub among the hubs that have a value."""
+    comparable = {h: v for h, v in values.items() if v is not None}
+    mine = comparable.get(hub_id)
+    if mine is None:
+        return RankAmongHubs(rank=None, of=len(comparable))
+    return RankAmongHubs(
+        rank=1 + sum(1 for v in comparable.values() if v > mine),
+        of=len(comparable),
+        tied_with=sorted(h for h, v in comparable.items() if v == mine and h != hub_id),
+    )
+
+
+# --------------------------------------------------------------------------- numeric filters (P4, M2)
+
+_OPS: dict[str, Callable[[float, float], bool]] = {
+    "gt": operator.gt,
+    "gte": operator.ge,
+    "lt": operator.lt,
+    "lte": operator.le,
+}
+_OP_SYMBOLS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
+
+
+def format_number(value: float, decimals: int) -> str:
+    """Compact display of a number in an exclusion reason: integers without decimals, others rounded to the
+    metric's decimals (3 significant digits if that would show 0)."""
+    if float(value).is_integer():
+        return str(int(value))
+    if decimals == 0:
+        return str(round(value))
+    text = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
+    return f"{value:.3g}" if float(text) == 0 else text
+
+
+def _filter_label(request: MetricRequest) -> str:
+    label = request.metric_id.replace("_", " ")
+    if request.hazard:
+        return f"{label} ({request.hazard.value})"
+    if request.category:
+        return f"{label} ({request.category.value})"
+    return label
+
+
+def exclusion_reason(flt: MetricFilter, cell: Cell) -> str:
+    """'<value> <metric>, not <op> <threshold>', e.g. '29 freezing days, not > 30'; a missing value names its
+    status instead of a number (D10: never treated as 0)."""
+    decimals = metrics.REGISTRY[flt.metric.metric_id].decimals
+    shown = cell.status.value.replace("_", " ") if cell.value is None else format_number(cell.value, decimals)
+    threshold = format_number(flt.value, 10)
+    return f"{shown} {_filter_label(flt.metric)}, not {_OP_SYMBOLS[flt.op]} {threshold}"
+
+
+def filter_text(flt: MetricFilter) -> str:
+    """Filter description for the evidence index, e.g. 'freezing_days 2025-01-01..2025-12-31 gt 30'."""
+    spec = flt.metric.period
+    period = ""
+    if spec is not None:
+        period = f" {spec.start}..{spec.end}" if spec.start else f" {spec.relative.value}{spec.n or ''}"
+    return f"{metrics.column_key(flt.metric)}{period} {flt.op} {format_number(flt.value, 10)}"
+
+
+def comparability(request: MetricRequest, cells: Mapping[str, Cell]) -> dict[str, str]:
+    """D34: which valued cells are NOT eligible for ranking, filtering or "highest", with the reason.
+
+    The rule comes from the Metric Registry (`MetricDefinition.comparability`), never from the prompt:
+    - "always": release-based values (FEMA) are always comparable;
+    - "equal_coverage" (counts, totals, extremes): only hubs observed on as many days as the best-covered
+      hub are comparable (equal partial coverage, e.g. year to date for every hub, is comparable);
+    - "min_coverage" (normalised values): each hub needs at least `min_coverage` of the period's days.
+    Missing days are never imputed. Returns hub_id -> reason for valued but non-comparable cells."""
+    definition = metrics.REGISTRY[request.metric_id]
+    valued = {h: c for h, c in cells.items() if c.value is not None and c.coverage is not None}
+    if definition.comparability == "always" or not valued:
+        return {}
+    label = definition.label.lower()
+    reasons: dict[str, str] = {}
+    if definition.comparability == "equal_coverage":
+        best = max(c.coverage.valid_days for c in valued.values())  # type: ignore[union-attr]
+        for hub_id, c in valued.items():
+            cov = c.coverage
+            assert cov is not None
+            if cov.valid_days < best:
+                shown = format_number(c.value or 0.0, definition.decimals)
+                reasons[hub_id] = (
+                    f"not comparable: {shown} {label} from {cov.valid_days} of {cov.expected_days} days with "
+                    f"data; comparable hubs have {best} of {cov.expected_days} days (a count or total needs "
+                    "equal coverage; no extrapolation)"
+                )
+        return reasons
+    minimum = definition.min_coverage or 1.0
+    for hub_id, c in valued.items():
+        cov = c.coverage
+        assert cov is not None
+        share = cov.valid_days / cov.expected_days if cov.expected_days else 0.0
+        if share < minimum:
+            shown = format_number(c.value or 0.0, definition.decimals)
+            reasons[hub_id] = (
+                f"not comparable: {shown} {definition.unit} {label} from {cov.valid_days} of "
+                f"{cov.expected_days} days with data ({share * 100:.0f}% coverage; this metric needs at "
+                f"least {minimum * 100:.0f}%)"
+            )
+    return reasons
+
+
+@dataclass(frozen=True)
+class FilterOutcome:
+    kept: list[HubSnapshot]
+    columns: list[Column]  # one column per distinct filter metric (shown for the kept hubs)
+    cells: dict[str, dict[str, Cell]]  # kept hub_id -> filter column key -> cell
+    results: list[tuple[MetricRequest, list[CellResult]]]
+    excluded: list[Exclusion]
+
+
+def apply_filters(
+    hubs: Sequence[HubSnapshot], filters: Sequence[MetricFilter], data: SourceData
+) -> FilterOutcome:
+    """Every filter must hold. A hub whose filter value is missing is excluded with its status as the reason;
+    filtering never drops a hub silently."""
+    columns: dict[str, Column] = {}
+    for flt in filters:
+        column = column_for(flt.metric, data)
+        columns.setdefault(column.key, column)
+    kept: list[HubSnapshot] = []
+    cells: dict[str, dict[str, Cell]] = {}
+    per_filter: dict[int, list[CellResult]] = {i: [] for i in range(len(filters))}
+    excluded: list[Exclusion] = []
+    # Every filter value of every candidate hub first: comparability (D34) is decided among all candidates.
+    computed = {hub.hub_id: [cell_for(flt.metric, hub, data) for flt in filters] for hub in hubs}
+    not_comparable = [
+        comparability(flt.metric, {h: computed[h][i].cell for h in computed}) for i, flt in enumerate(filters)
+    ]
+    for hub in hubs:
+        hub_cells: dict[str, Cell] = {}
+        reason = None
+        for i, flt in enumerate(filters):
+            result = computed[hub.hub_id][i]
+            per_filter[i].append(result)
+            hub_cells[column_for(flt.metric, data).key] = result.cell
+            value = result.cell.value
+            if hub.hub_id in not_comparable[i]:
+                reason = not_comparable[i][hub.hub_id]
+                break
+            if value is None or not _OPS[flt.op](value, flt.value):
+                reason = exclusion_reason(flt, result.cell)
+                break
+        if reason is None:
+            kept.append(hub)
+            cells[hub.hub_id] = hub_cells
+        else:
+            excluded.append(Exclusion(hub_id=hub.hub_id, reason=reason, cells=hub_cells))
+    return FilterOutcome(
+        kept=kept,
+        columns=list(columns.values()),
+        cells=cells,
+        results=[(flt.metric, per_filter[i]) for i, flt in enumerate(filters)],
+        excluded=excluded,
+    )
+
+
+# --------------------------------------------------------------------------- limitations
+
+
+def _limitations(
+    entries: Iterable[tuple[MetricRequest, list[CellResult]]],
+    *,
+    incomplete: bool,
+    columns: Iterable[Column] = (),
+) -> list[LimitationCode]:
+    codes: list[LimitationCode] = []
+
+    def add(code: LimitationCode) -> None:
+        if code not in codes:
+            codes.append(code)
+
+    for request, results in entries:
+        for code in metrics.REGISTRY[request.metric_id].limitation_codes:
+            if code != LimitationCode.POTENTIAL_HAZARD_OVERLAP:  # added below only for real aggregates
+                add(code)
+        if any(r.aggregated for r in results):
+            add(LimitationCode.POTENTIAL_HAZARD_OVERLAP)
+            if any(r.not_applicable for r in results):
+                add(LimitationCode.NOT_APPLICABLE_COUNTED_AS_ZERO)
+        if any(not r.aggregated and r.cell.status == CellStatus.NOT_APPLICABLE for r in results):
+            add(LimitationCode.NOT_APPLICABLE_HAZARD)
+        if any(_partial(r.cell) for r in results):
+            add(LimitationCode.PARTIAL_COVERAGE)
+        if comparability(request, {str(i): r.cell for i, r in enumerate(results)}):
+            add(LimitationCode.NOT_COMPARABLE_COVERAGE)
+        dominant = [r.dominant for r in results if r.dominant is not None]
+        if request.metric_id == "aggregate_building_loss_rate" and request.category is None and dominant:
+            if sum(1 for d in dominant if d.hazard == HazardCode.IFLD) * 2 > len(dominant):
+                add(LimitationCode.IFLD_DOMINANT)
+    if incomplete:
+        add(LimitationCode.INCOMPLETE_DATA)
+    if any(c.requested_period is not None for c in columns):
+        add(LimitationCode.PERIOD_CLIPPED)
+    return codes
+
+
+_MISSING = (CellStatus.INSUFFICIENT_DATA, CellStatus.UNAVAILABLE)
+
+
+def _partial(cell: Cell) -> bool:
+    return cell.coverage is not None and 0 < cell.coverage.valid_days < cell.coverage.expected_days
+
+
+def _no_value_reason(cell: Cell) -> str:
+    if cell.coverage is not None:  # weather: no valid day in the period
+        return _unavailable_reason(cell)
+    if cell.status == CellStatus.NOT_APPLICABLE:
+        return "not applicable: FEMA does not model this hazard for the county (not 0, not missing data)"
+    return f"no comparable value ({cell.status.value})"
+
+
+# --------------------------------------------------------------------------- ranking and comparison
+
+
 def build_ranking(
     *,
     metric: MetricRequest,
     hubs: list[HubSnapshot],
-    records: Mapping[str, FemaCountyRecord],
+    data: SourceData,
     order: Order,
     limit: int | None,
     generated_at: datetime,
     sources: list[SourceRef],
+    filters: Sequence[MetricFilter] = (),
 ) -> Matrix:
-    """Rank hubs by one metric. `records` is keyed by county FIPS."""
-    dataset_version = next(iter(records.values())).nri_version if records else None
-    column = make_column(metric, dataset_version)
+    """Rank hubs by one metric after the numeric filters. The matrix also shows the filter columns."""
+    outcome = apply_filters(hubs, filters, data)
+    column = column_for(metric, data)
     rows: list[Row] = []
+    results: list[CellResult] = []
     dominant: dict[str, DominantHazard] = {}
-    any_na = False
-    for hub in hubs:
-        cell, dom, na = metric_cell(metric, records.get(hub.county_fips))
-        any_na = any_na or bool(na)
-        if dom is not None:
-            dominant[hub.hub_id] = dom
-        rows.append(Row(hub_id=hub.hub_id, hub_name=hub.name, cells={column.key: cell}))
-    ranked = rank(rows, column.key, order)
-    excluded = [
-        Exclusion(hub_id=r.hub_id, reason=f"no comparable value ({r.cells[column.key].status.value})")
+    for hub in outcome.kept:
+        result = cell_for(metric, hub, data)
+        results.append(result)
+        if result.dominant is not None:
+            dominant[hub.hub_id] = result.dominant
+        cells = {column.key: result.cell}
+        cells.update({k: c for k, c in outcome.cells[hub.hub_id].items() if k != column.key})
+        rows.append(Row(hub_id=hub.hub_id, hub_name=hub.name, cells=cells))
+    not_comparable = comparability(metric, {r.hub_id: r.cells[column.key] for r in rows})
+    set_aside = [r for r in rows if r.hub_id in not_comparable]
+    ranked = rank([r for r in rows if r.hub_id not in not_comparable], column.key, order)
+    no_value = [
+        Exclusion(hub_id=r.hub_id, reason=_no_value_reason(r.cells[column.key]), cells=r.cells)
         for r in ranked
         if r.rank is None
     ]
+    non_comparable = [
+        Exclusion(hub_id=r.hub_id, reason=not_comparable[r.hub_id], cells=r.cells) for r in set_aside
+    ]
+    excluded = [*outcome.excluded, *non_comparable, *no_value]
     shown = [r for r in ranked if r.rank is not None]
+    ranked_count = len(shown)
     if limit is not None:
         shown = shown[:limit]
     shown_ids = {r.hub_id for r in shown}
-
-    codes = list(metrics.REGISTRY[metric.metric_id].limitation_codes)
-    if any_na and metric.metric_id == "aggregate_building_loss_rate":
-        codes.append(LimitationCode.NOT_APPLICABLE_COUNTED_AS_ZERO)
-    if excluded:
-        codes.append(LimitationCode.INCOMPLETE_DATA)
-    if metric.metric_id == "aggregate_building_loss_rate" and metric.category is None and dominant:
-        if sum(1 for d in dominant.values() if d.hazard == HazardCode.IFLD) * 2 > len(dominant):
-            codes.append(LimitationCode.IFLD_DOMINANT)
-
+    excluded_ids = {e.hub_id for e in excluded}
+    missing_values = any(r.cells[column.key].status in _MISSING for r in ranked if r.rank is None) or any(
+        r.cell.status in _MISSING for _, rs in outcome.results for r in rs
+    )
     return Matrix(
         kind=MatrixKind.RANKING,
-        columns=[column],
+        columns=[column, *(c for c in outcome.columns if c.key != column.key)],
         rows=shown,
         context=RankingContext(
             sort_column=column.key,
             order=order,
             limit=limit,
             dominant={k: v for k, v in dominant.items() if k in shown_ids},
+            filters=list(filters),
+            ranked_count=ranked_count,
         ),
         excluded=excluded,
-        limitation_codes=codes,
-        hub_snapshots=[
-            h for h in hubs if h.hub_id in shown_ids or any(e.hub_id == h.hub_id for e in excluded)
-        ],
+        limitation_codes=_limitations(
+            [(metric, results), *outcome.results],
+            incomplete=missing_values,
+            columns=[column, *outcome.columns],
+        ),
+        hub_snapshots=[h for h in hubs if h.hub_id in shown_ids or h.hub_id in excluded_ids],
+        sources=sources,
+        generated_at=generated_at,
+    )
+
+
+def build_comparison(
+    *,
+    metric_requests: list[MetricRequest],
+    hubs: list[HubSnapshot],
+    data: SourceData,
+    generated_at: datetime,
+    sources: list[SourceRef],
+    filters: Sequence[MetricFilter] = (),
+) -> Matrix:
+    """Hubs x metrics side by side (no ranks). Rows keep the selection order; a hub without data keeps its
+    row with `unavailable` cells. `highest` names the leader of each column (computed, never by the LLM)."""
+    outcome = apply_filters(hubs, filters, data)
+    requests = list({column_for(m, data).key: m for m in metric_requests}.values())
+    columns = [column_for(m, data) for m in requests]
+    keys = {c.key for c in columns}
+    results: dict[str, list[CellResult]] = {c.key: [] for c in columns}
+    dominant: dict[str, dict[str, DominantHazard]] = {}
+    rows: list[Row] = []
+    for hub in outcome.kept:
+        cells: dict[str, Cell] = {}
+        for request, column in zip(requests, columns, strict=True):
+            result = cell_for(request, hub, data)
+            results[column.key].append(result)
+            cells[column.key] = result.cell
+            if result.dominant is not None:
+                dominant.setdefault(column.key, {})[hub.hub_id] = result.dominant
+        cells.update({k: c for k, c in outcome.cells[hub.hub_id].items() if k not in keys})
+        rows.append(Row(hub_id=hub.hub_id, hub_name=hub.name, cells=cells))
+    all_columns = [*columns, *(c for c in outcome.columns if c.key not in keys)]
+    by_key = {column_for(m, data).key: m for m in [*requests, *(f.metric for f in filters)]}
+    highest: dict[str, list[str]] = {}
+    not_comparable: dict[str, list[str]] = {}
+    for column in all_columns:
+        cells_by_hub = {r.hub_id: r.cells[column.key] for r in rows}
+        excluded_here = comparability(by_key[column.key], cells_by_hub)
+        if excluded_here:
+            not_comparable[column.key] = sorted(excluded_here)
+        values = {
+            h: c.value for h, c in cells_by_hub.items() if c.value is not None and h not in excluded_here
+        }
+        if values:
+            top = max(values.values())
+            highest[column.key] = sorted(h for h, v in values.items() if v == top)
+    incomplete = any(c.status in _MISSING for r in rows for c in r.cells.values()) or any(
+        r.cell.status in _MISSING for _, rs in outcome.results for r in rs
+    )
+    return Matrix(
+        kind=MatrixKind.COMPARISON,
+        columns=all_columns,
+        rows=rows,
+        context=ComparisonContext(
+            filters=list(filters), highest=highest, dominant=dominant, not_comparable=not_comparable
+        ),
+        excluded=outcome.excluded,
+        limitation_codes=_limitations(
+            [*((r, results[c.key]) for r, c in zip(requests, columns, strict=True)), *outcome.results],
+            incomplete=incomplete,
+            columns=all_columns,
+        ),
+        hub_snapshots=list(hubs),
         sources=sources,
         generated_at=generated_at,
     )
@@ -174,20 +529,169 @@ def summarize(matrix: Matrix) -> str:
     """One-line description used in the conversation's evidence index (run_events.summary)."""
     metric_part = ", ".join(c.key for c in matrix.columns) or "hubs"
     versions = sorted(
-        {c.dataset_version for c in matrix.columns if c.dataset_version and c.source == "FEMA NRI"}
+        {c.dataset_version for c in matrix.columns if c.dataset_version and c.source == metrics.FEMA_SOURCE}
     )
-    parts = [matrix.kind.value, metric_part, f"{len({r.hub_id for r in matrix.rows})} hubs"]
-    if isinstance(matrix.context, TimeSeriesContext):
-        parts.append(f"by {matrix.context.group_by.value}: {', '.join(matrix.context.period_labels)}")
+    ctx = matrix.context
+    if isinstance(ctx, HubBreakdownContext):
+        parts = [matrix.kind.value, metric_part, f"hub {ctx.hub_id}", f"{len(matrix.rows)} hazards"]
+    else:
+        parts = [matrix.kind.value, metric_part, f"{len({r.hub_id for r in matrix.rows})} hubs"]
+    if isinstance(ctx, TimeSeriesContext):
+        parts.append(f"by {ctx.group_by.value}: {', '.join(ctx.period_labels)}")
     if any(c.source == metrics.WEATHER_SOURCE for c in matrix.columns):
         parts.append("Open-Meteo ERA5 (modelled)")
-    if isinstance(matrix.context, RankingContext) and matrix.context.limit:
-        parts.append(f"top {matrix.context.limit}")
-    if isinstance(matrix.context, HubListContext) and matrix.context.region:
-        parts.append(f"region {matrix.context.region}")
+    if isinstance(ctx, RankingContext) and ctx.limit:
+        parts.append(f"top {ctx.limit}")
+    if isinstance(ctx, HubListContext) and ctx.region:
+        parts.append(f"region {ctx.region}")
+    filters = ctx.filters if isinstance(ctx, RankingContext | ComparisonContext | TimeSeriesContext) else []
+    if filters:
+        parts.append("filters " + " and ".join(filter_text(f) for f in filters))
+    if matrix.excluded:
+        parts.append(f"{len(matrix.excluded)} excluded")
     if versions:
         parts.append("FEMA NRI " + "/".join(versions))
     return " | ".join(parts)
+
+
+# =========================================================================== FEMA (M2)
+
+_FEMA_PER_HAZARD: dict[str, Callable[[FemaCountyRecord, HazardCode], Cell]] = {
+    "building_loss_rate": metrics.building_loss_rate,
+    "building_expected_annual_loss": metrics.building_expected_annual_loss,
+    "building_exposure": metrics.building_exposure,
+    "hazard_frequency": metrics.hazard_frequency,
+}
+_FEMA_AGGREGATE: dict[str, Callable[[FemaCountyRecord, Category | None], metrics.AggregateResult]] = {
+    "aggregate_building_loss_rate": metrics.aggregate_building_loss_rate,
+    "building_expected_annual_loss": metrics.aggregate_building_expected_annual_loss,
+}
+
+
+def _dominant(result: metrics.AggregateResult) -> DominantHazard | None:
+    total = result.cell.value or 0.0
+    if result.cell.status != CellStatus.VALUE or total <= 0:
+        return None
+    hazard, value = max(result.contributions.items(), key=lambda kv: (kv[1], kv[0].value))
+    return DominantHazard(hazard=hazard, share=value / total)
+
+
+def fema_cell(request: MetricRequest, record: FemaCountyRecord | None) -> CellResult:
+    """FEMA metric cell for one county record (None = the source returned no record: unavailable)."""
+    if record is None:
+        return CellResult(Cell(status=CellStatus.UNAVAILABLE))
+    if request.hazard is not None and request.metric_id in _FEMA_PER_HAZARD:
+        return CellResult(_FEMA_PER_HAZARD[request.metric_id](record, request.hazard))
+    if request.hazard is None and request.metric_id in _FEMA_AGGREGATE:
+        result = _FEMA_AGGREGATE[request.metric_id](record, request.category)
+        return CellResult(result.cell, _dominant(result), result.not_applicable, aggregated=True)
+    raise metrics.MetricValidationError(f"No calculation for metric {request.metric_id!r}")
+
+
+_BREAKDOWN_METRICS = ("building_loss_rate", "building_expected_annual_loss")
+
+
+def _breakdown_column(metric_id: str, version: str | None) -> Column:
+    d = metrics.REGISTRY[metric_id]
+    return Column(
+        key=metric_id,
+        metric_id=metric_id,
+        label=d.label,
+        unit=d.unit,
+        dimension=d.dimension,
+        source=d.source,
+        dataset_version=version,
+        decimals=d.decimals,
+    )
+
+
+def build_hub_breakdown(
+    *,
+    hub: HubSnapshot,
+    peers: list[HubSnapshot],
+    data: SourceData,
+    generated_at: datetime,
+    sources: list[SourceRef],
+) -> Matrix:
+    """One hub's FEMA profile: rows = the 10 hazards (largest loss rate first) with loss rate and expected
+    annual loss; context = building-loss index, its rank among `peers`, dominant hazard and shares, category
+    totals, and each hazard's loss-rate rank among `peers` (all active hubs, including `hub`)."""
+    peers = peers if any(p.hub_id == hub.hub_id for p in peers) else [*peers, hub]
+    version = data.fema_version
+    columns = [_breakdown_column(m, version) for m in _BREAKDOWN_METRICS]
+    record = data.fema.get(hub.county_fips)
+    order = {h: i for i, h in enumerate(HazardCode)}
+    rows = []
+    for hazard in HazardCode:
+        cells = {
+            "building_loss_rate": metrics.building_loss_rate(record, hazard)
+            if record
+            else Cell(status=CellStatus.UNAVAILABLE),
+            "building_expected_annual_loss": metrics.building_expected_annual_loss(record, hazard)
+            if record
+            else Cell(status=CellStatus.UNAVAILABLE),
+        }
+        rows.append(Row(hub_id=hub.hub_id, hub_name=hub.name, hazard=hazard, cells=cells))
+    rows.sort(
+        key=lambda r: (
+            r.cells["building_loss_rate"].value is None,
+            -(r.cells["building_loss_rate"].value or 0.0),
+            order[r.hazard],  # type: ignore[index]
+        )
+    )
+
+    index = CellResult(Cell(status=CellStatus.UNAVAILABLE))
+    shares: dict[HazardCode, float] = {}
+    category_totals: dict[Category, Cell] = {}
+    if record is not None:
+        aggregate = metrics.aggregate_building_loss_rate(record)
+        index = CellResult(aggregate.cell, _dominant(aggregate), aggregate.not_applicable, aggregated=True)
+        if aggregate.cell.status == CellStatus.VALUE and aggregate.cell.value:
+            shares = {h: v / aggregate.cell.value for h, v in aggregate.contributions.items()}
+        category_totals = {c: metrics.aggregate_building_loss_rate(record, c).cell for c in Category}
+
+    def peer_values(compute: Callable[[FemaCountyRecord], Cell]) -> dict[str, float | None]:
+        out: dict[str, float | None] = {}
+        for p in peers:
+            rec = data.fema.get(p.county_fips)
+            out[p.hub_id] = compute(rec).value if rec is not None else None
+        return out
+
+    index_rank = rank_among(hub.hub_id, peer_values(lambda r: metrics.aggregate_building_loss_rate(r).cell))
+    hazard_ranks = {
+        h: rank_among(hub.hub_id, peer_values(lambda r, h=h: metrics.building_loss_rate(r, h)))
+        for h in HazardCode
+    }
+    incomplete = index.cell.status in _MISSING or any(p.county_fips not in data.fema for p in peers)
+    codes = _limitations(
+        [
+            (MetricRequest(metric_id="aggregate_building_loss_rate"), [index]),
+            (
+                MetricRequest(metric_id="building_expected_annual_loss", hazard=HazardCode.IFLD),
+                [CellResult(r.cells["building_loss_rate"]) for r in rows],  # per-hazard rows: N/A flagged
+            ),
+        ],
+        incomplete=incomplete,
+    )
+    return Matrix(
+        kind=MatrixKind.HUB_BREAKDOWN,
+        columns=columns,
+        rows=rows,
+        context=HubBreakdownContext(
+            hub_id=hub.hub_id,
+            index=index.cell,
+            index_rank=index_rank,
+            dominant=index.dominant,
+            shares=shares,
+            category_totals=category_totals,
+            hazard_ranks=hazard_ranks,
+            peer_hub_ids=[p.hub_id for p in peers],
+        ),
+        limitation_codes=[c for c in codes if c != LimitationCode.IFLD_DOMINANT],
+        hub_snapshots=[hub, *(p for p in peers if p.hub_id != hub.hub_id)],
+        sources=sources,
+        generated_at=generated_at,
+    )
 
 
 # =========================================================================== weather (M3)
@@ -204,7 +708,7 @@ def weather_column(request: MetricRequest, period: PeriodRange, group_by: GroupB
     return Column(
         key=f"{definition.metric_id}:{label}",
         metric_id=definition.metric_id,
-        label=f"{definition.label} ({label})",
+        label=f"{definition.label} — {label}",  # D35: readable label; the key stays machine-readable
         unit=definition.unit,
         dimension=definition.dimension,
         period=period,
@@ -234,6 +738,11 @@ def _unavailable_reason(cell: Cell) -> str:
     )
 
 
+def _with_explicit_period(request: MetricRequest, period: PeriodRange) -> MetricRequest:
+    """The request with its period pinned to the resolved dates (one key per distinct range)."""
+    return request.model_copy(update={"period": PeriodSpec(start=period.start, end=period.end)})
+
+
 def build_weather_ranking(
     *,
     metric: MetricRequest,
@@ -245,41 +754,19 @@ def build_weather_ranking(
     generated_at: datetime,
     sources: list[SourceRef],
 ) -> Matrix:
-    """Rank hubs by one weather metric over one period. `weather` is keyed by hub_id; a hub without data
-    is excluded with its reason (never ranked as 0)."""
-    column = weather_column(metric, period)
-    rows = [
-        Row(
-            hub_id=h.hub_id,
-            hub_name=h.name,
-            cells={
-                column.key: metrics.weather_cell(
-                    metric.metric_id, weather.get(h.hub_id), period.start, period.end
-                )
-            },
-        )
-        for h in hubs
-    ]
-    ranked = rank(rows, column.key, order)
-    excluded = [
-        Exclusion(hub_id=r.hub_id, reason=_unavailable_reason(r.cells[column.key]))
-        for r in ranked
-        if r.rank is None
-    ]
-    shown = [r for r in ranked if r.rank is not None]
-    if limit is not None:
-        shown = shown[:limit]
-    kept = {r.hub_id for r in shown} | {e.hub_id for e in excluded}
-    return Matrix(
-        kind=MatrixKind.RANKING,
-        columns=[column],
-        rows=shown,
-        context=RankingContext(sort_column=column.key, order=order, limit=limit),
-        excluded=excluded,
-        limitation_codes=_weather_codes([r.cells[column.key] for r in ranked]),
-        hub_snapshots=[h for h in hubs if h.hub_id in kept],
-        sources=sources,
+    """Rank hubs by one weather metric over one resolved period (`weather` keyed by hub_id). Delegates to
+    `build_ranking`: a hub without any valid day is excluded with its reason (never ranked as 0); partial
+    coverage is ranked and flagged PARTIAL_COVERAGE."""
+    metric = _with_explicit_period(metric, period)
+    data = SourceData(weather=weather, periods={period_key(metric): period})
+    return build_ranking(
+        metric=metric,
+        hubs=hubs,
+        data=data,
+        order=order,
+        limit=limit,
         generated_at=generated_at,
+        sources=sources,
     )
 
 
@@ -291,35 +778,16 @@ def build_weather_comparison(
     generated_at: datetime,
     sources: list[SourceRef],
 ) -> Matrix:
-    """Hubs x (metric, period) columns: several metrics and several periods side by side (one row per
-    hub). Identical (metric, period) pairs are merged."""
-    columns: list[Column] = []
-    pairs: list[tuple[MetricRequest, PeriodRange, Column]] = []
-    for request, period in requests:
-        column = weather_column(request, period)
-        if column.key not in {c.key for c in columns}:
-            columns.append(column)
-            pairs.append((request, period, column))
-    rows = [
-        Row(
-            hub_id=h.hub_id,
-            hub_name=h.name,
-            cells={
-                col.key: metrics.weather_cell(req.metric_id, weather.get(h.hub_id), per.start, per.end)
-                for req, per, col in pairs
-            },
-        )
-        for h in hubs
-    ]
-    return Matrix(
-        kind=MatrixKind.COMPARISON,
-        columns=columns,
-        rows=rows,
-        context=ComparisonContext(),
-        limitation_codes=_weather_codes([c for r in rows for c in r.cells.values()]),
-        hub_snapshots=list(hubs),
-        sources=sources,
+    """Hubs x (metric, period) columns (one row per hub); identical pairs are merged. Delegates to
+    `build_comparison`."""
+    resolved = [_with_explicit_period(m, p) for m, p in requests]
+    periods_by_key = {period_key(m): p for m, (_, p) in zip(resolved, requests, strict=True)}
+    return build_comparison(
+        metric_requests=resolved,
+        hubs=hubs,
+        data=SourceData(weather=weather, periods=periods_by_key),
         generated_at=generated_at,
+        sources=sources,
     )
 
 
@@ -397,4 +865,47 @@ def build_time_series(
         hub_snapshots=list(hubs),
         sources=sources,
         generated_at=generated_at,
+    )
+
+
+def build_grouped_comparison(
+    *,
+    requests: list[MetricRequest],
+    period: PeriodRange,
+    group_by: GroupBy,
+    hubs: list[HubSnapshot],
+    data: SourceData,
+    generated_at: datetime,
+    sources: list[SourceRef],
+    filters: Sequence[MetricFilter] = (),
+    max_months: int = 60,
+) -> Matrix:
+    """compare_hubs with group_by: numeric filters first (excluded hubs keep their reasons), then the yearly
+    or monthly time series of the kept hubs (`build_time_series`)."""
+    outcome = apply_filters(hubs, filters, data)
+    matrix = build_time_series(
+        requests=requests,
+        period=period,
+        group_by=group_by,
+        hubs=outcome.kept,
+        weather=data.weather,
+        generated_at=generated_at,
+        sources=sources,
+        max_months=max_months,
+    )
+    requested = data.requested.get(period_key(requests[0])) if requests else None
+    columns = [c.model_copy(update={"requested_period": requested}) for c in matrix.columns]
+    codes = list(matrix.limitation_codes)
+    missing = any(r.cell.status in _MISSING for _, rs in outcome.results for r in rs)
+    codes += [c for c in _limitations(outcome.results, incomplete=missing, columns=columns) if c not in codes]
+    context = matrix.context.model_copy(update={"filters": list(filters)})
+    return Matrix.model_validate(
+        {
+            **matrix.model_dump(),
+            "context": context.model_dump(),
+            "columns": [c.model_dump() for c in columns],
+            "excluded": [e.model_dump() for e in outcome.excluded],
+            "limitation_codes": codes,
+            "hub_snapshots": [h.model_dump() for h in hubs],
+        }
     )

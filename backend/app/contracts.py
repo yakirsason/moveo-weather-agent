@@ -74,6 +74,12 @@ class LimitationCode(StrEnum):
     DESCRIPTIVE_NOT_TREND = "DESCRIPTIVE_NOT_TREND"
     MODELLED_WEATHER = "MODELLED_WEATHER"
     PARTIAL_COVERAGE = "PARTIAL_COVERAGE"  # [M3] some days of a weather period have no value yet
+    # M2 (additive)
+    COUNTY_DOLLAR_SCALE = "COUNTY_DOLLAR_SCALE"
+    FREQUENCY_BASIS_DIFFERS = "FREQUENCY_BASIS_DIFFERS"
+    NOT_APPLICABLE_HAZARD = "NOT_APPLICABLE_HAZARD"
+    NOT_COMPARABLE_COVERAGE = "NOT_COMPARABLE_COVERAGE"  # D34
+    PERIOD_CLIPPED = "PERIOD_CLIPPED"  # D33
 
 
 Region = Literal["Northeast", "Midwest", "South", "West"]
@@ -223,7 +229,8 @@ class Column(BaseModel):
     dimension: Dimension
     hazard: HazardCode | None = None
     category: Category | None = None
-    period: PeriodRange | None = None
+    period: PeriodRange | None = None  # effective period (after clipping)
+    requested_period: PeriodRange | None = None  # D33: set when the requested period was clipped
     group_by: GroupBy | None = None
     source: str
     dataset_version: str | None = None
@@ -261,11 +268,21 @@ class Row(BaseModel):
 class Exclusion(BaseModel):
     hub_id: HubId
     reason: str = Field(min_length=1)
+    # D34: the hub's values (with coverage) stay visible even when it is not ranked or filtered in
+    cells: dict[str, Cell] = Field(default_factory=dict)
 
 
 class DominantHazard(BaseModel):
     hazard: HazardCode
     share: float = Field(ge=0, le=1)
+
+
+class RankAmongHubs(BaseModel):
+    """Competition rank (1, 2, 2, 4) of one hub among the hubs that have a comparable value."""
+
+    rank: int | None = Field(None, ge=1)  # None: this hub has no comparable value
+    of: int = Field(ge=0)  # number of hubs with a comparable value
+    tied_with: list[str] = Field(default_factory=list)
 
 
 class RankingContext(BaseModel):
@@ -274,6 +291,8 @@ class RankingContext(BaseModel):
     order: Literal["desc", "asc"] = "desc"
     limit: int | None = Field(None, ge=1)
     dominant: dict[str, DominantHazard] = Field(default_factory=dict)  # hub_id -> dominant hazard
+    filters: list[MetricFilter] = Field(default_factory=list)  # M2: numeric filters applied before ranking
+    ranked_count: int | None = Field(None, ge=0)  # hubs that received a rank (before `limit`)
 
 
 class HubListContext(BaseModel):
@@ -281,8 +300,15 @@ class HubListContext(BaseModel):
     region: Region | None = None
 
 
-class ComparisonContext(BaseModel):  # completed in M2
+class ComparisonContext(BaseModel):
     kind: Literal[MatrixKind.COMPARISON] = MatrixKind.COMPARISON
+    filters: list[MetricFilter] = Field(default_factory=list)
+    # column key -> hub ids with the highest value in that column (several on an exact tie)
+    highest: dict[str, list[str]] = Field(default_factory=dict)
+    # aggregate column key -> hub_id -> dominant hazard of that hub's aggregate
+    dominant: dict[str, dict[str, DominantHazard]] = Field(default_factory=dict)
+    # D34: column key -> hubs whose value is shown but not comparable (coverage); never in `highest`
+    not_comparable: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class SeriesStats(BaseModel):
@@ -308,11 +334,21 @@ class TimeSeriesContext(BaseModel):  # completed in M3
     group_by: GroupBy
     period_labels: list[str] = Field(default_factory=list)  # [M3] bucket labels in order
     period_stats: list[SeriesStats] = Field(default_factory=list)  # [M3] one per hub x column
+    filters: list[MetricFilter] = Field(default_factory=list)  # [M2] numeric filters applied first
 
 
-class HubBreakdownContext(BaseModel):  # completed in M2
+class HubBreakdownContext(BaseModel):
+    """Rows are the 10 hazards of one hub. Ranks are computed among `peer_hub_ids` (all active hubs)."""
+
     kind: Literal[MatrixKind.HUB_BREAKDOWN] = MatrixKind.HUB_BREAKDOWN
     hub_id: HubId
+    index: Cell | None = None  # aggregate building-loss index of the hub, %/yr
+    index_rank: RankAmongHubs | None = None
+    dominant: DominantHazard | None = None
+    shares: dict[HazardCode, float] = Field(default_factory=dict)  # share of the index (0..1); N/A -> 0
+    category_totals: dict[Category, Cell] = Field(default_factory=dict)  # category building-loss index
+    hazard_ranks: dict[HazardCode, RankAmongHubs] = Field(default_factory=dict)  # building_loss_rate rank
+    peer_hub_ids: list[str] = Field(default_factory=list)
 
 
 MatrixContext = Annotated[
@@ -363,6 +399,9 @@ class RelativePeriod(StrEnum):
     YEAR_TO_DATE = "year_to_date"
     LAST_N_YEARS = "last_n_years"  # the last n COMPLETE calendar years
     LAST_N_DAYS = "last_n_days"  # the n days ending yesterday
+    LAST_N_YEARS_TO_DATE = (
+        "last_n_years_to_date"  # D31: n calendar years ending with the current year to date
+    )
 
 
 class PeriodSpec(BaseModel):
@@ -373,7 +412,9 @@ class PeriodSpec(BaseModel):
     relative: RelativePeriod | None = Field(
         None, description="Relative period resolved by the server instead of explicit dates"
     )
-    n: int | None = Field(None, ge=1, description="Required for last_n_years / last_n_days")
+    n: int | None = Field(
+        None, ge=1, description="Required for last_n_years / last_n_days / last_n_years_to_date"
+    )
 
     @model_validator(mode="after")
     def _one_form(self) -> PeriodSpec:
@@ -390,7 +431,11 @@ class PeriodSpec(BaseModel):
             return self
         if self.relative is None:
             raise ValueError("a period needs start/end dates or a relative token")
-        needs_n = self.relative in (RelativePeriod.LAST_N_YEARS, RelativePeriod.LAST_N_DAYS)
+        needs_n = self.relative in (
+            RelativePeriod.LAST_N_YEARS,
+            RelativePeriod.LAST_N_DAYS,
+            RelativePeriod.LAST_N_YEARS_TO_DATE,
+        )
         if needs_n and self.n is None:
             raise ValueError(f"'{self.relative.value}' needs 'n'")
         if not needs_n and self.n is not None:
@@ -407,9 +452,20 @@ class MetricRequest(BaseModel):
     )
 
 
+class MetricFilter(BaseModel):
+    """Keep only hubs whose value of `metric` satisfies `op value`; the others are listed as excluded."""
+
+    metric: MetricRequest
+    op: Literal["gt", "gte", "lt", "lte"] = Field(description="gt >, gte >=, lt <, lte <=")
+    value: float = Field(allow_inf_nan=False, description="Threshold, in the metric's unit")
+
+
 class HubSelector(BaseModel):
     hub_ids: list[HubId] | None = Field(None, description="Specific hubs; omit for all active hubs")
     region: Region | None = Field(None, description="US Census region filter")
+    filters: list[MetricFilter] | None = Field(
+        None, max_length=4, description="Optional numeric thresholds; every filter must hold"
+    )
 
 
 # --------------------------------------------------------------------------- final response (LLM -> app)
@@ -420,10 +476,23 @@ class SortSpec(BaseModel):
     order: Literal["desc", "asc"] = "desc"
 
 
-class TableComponent(BaseModel):
-    """Render an evidence result as a table. References only - never numbers."""
+ComponentType = Literal["table", "bar_chart", "line_chart", "metric_cards", "breakdown"]
 
-    type: Literal["table"] = "table"
+
+class TableComponent(BaseModel):
+    """Show an evidence result as a component. References and view options only - never numbers.
+
+    One shape for every component type (docs/architecture.md §5.4); the class name is kept from M1 so the
+    schema stays additive. Compatibility (line_chart needs a time_series result, breakdown a hub_breakdown
+    result) is checked by the output validator via `presentation.component_problem`."""
+
+    type: ComponentType = Field(
+        "table",
+        description=(
+            "table: any result; bar_chart: compare hubs or periods; line_chart: time_series results only; "
+            "metric_cards: a few headline values; breakdown: hub_breakdown results only (hazard shares)"
+        ),
+    )
     evidence_id: str = Field(description="Evidence id returned by a tool, e.g. 'E1'")
     columns: list[str] | None = Field(None, description="Subset of column keys to show")
     top_n: int | None = Field(None, ge=1, description="Show only the first N rows")
@@ -432,8 +501,7 @@ class TableComponent(BaseModel):
     title: str | None = None
 
 
-# Extension point: M4/M6 add bar_chart, line_chart, metric_cards and breakdown as a discriminated
-# union on `type`. In M1 the only component is the table.
+# M6: one component shape whose `type` selects table, bar_chart, line_chart, metric_cards or breakdown.
 Component = TableComponent
 
 
@@ -445,6 +513,9 @@ class AgentAnswer(BaseModel):
     components: list[Component] = Field(default_factory=list, max_length=4)
     caveats: list[str] = Field(default_factory=list, max_length=5)
     premise_check: str | None = Field(None, description="Set when the user's assumption is not supported")
+    suggestions: list[str] = Field(
+        default_factory=list, max_length=3, description="0-3 short follow-up questions the user may ask next"
+    )
 
 
 # --------------------------------------------------------------------------- run view (app -> UI)
@@ -486,6 +557,11 @@ class ResolvedColumn(BaseModel):
     label: str
     unit: str
     decimals: int
+    dimension: Dimension | None = None  # M6
+    period: PeriodRange | None = None  # M6
+    # M6 (QA-07): display rule for the shared UI formatter. When set, values are shown with this many
+    # significant digits (small hazard-loss rates keep their differences); otherwise with `decimals`.
+    significant_digits: int | None = None
 
 
 class ResolvedRow(BaseModel):
@@ -495,21 +571,80 @@ class ResolvedRow(BaseModel):
     tied_with: list[str] = Field(default_factory=list)
     dominant_hazard: HazardCode | None = None
     dominant_share: float | None = None
+    hazard: HazardCode | None = None  # M6: hub_breakdown rows
+    period_label: str | None = None  # M6: time_series rows
     cells: dict[str, Cell]
 
 
+class ChartPoint(BaseModel):
+    """One plotted value: an evidence cell placed at a category (hub, period or hazard). Copied, never
+    recomputed."""
+
+    label: str
+    cell: Cell
+
+
+class ChartSeries(BaseModel):
+    key: str
+    label: str
+    column_key: str
+    hub_id: str | None = None  # set when one series per hub (time_series)
+    points: list[ChartPoint]
+
+
+class MetricCard(BaseModel):
+    hub_id: str
+    hub_name: str
+    column_key: str
+    label: str
+    unit: str
+    decimals: int
+    hazard: HazardCode | None = None
+    period_label: str | None = None
+    cell: Cell
+
+
 class ResolvedTable(BaseModel):
-    type: Literal["table"] = "table"
+    """One resolved component of any type (docs/architecture.md §5.5). `columns`/`rows` always hold the
+    resolved view (they are what the table and the CSV export show); charts add `series`, metric cards add
+    `cards`. The class name is kept from M1 so the schema stays additive."""
+
+    type: ComponentType = "table"
     title: str
     evidence_id: str
     columns: list[ResolvedColumn]
     rows: list[ResolvedRow]
     excluded: list[Exclusion] = Field(default_factory=list)
+    hub_names: dict[str, str] = Field(default_factory=dict)  # M6: hub_id -> name (incl. excluded hubs)
+    matrix_kind: MatrixKind | None = None  # M6
+    subtitle: str | None = None  # M6: units, period and dataset version
+    axis_label: str | None = None  # M6: what the chart categories are (Hub, Period, Hazard)
+    series: list[ChartSeries] = Field(default_factory=list)  # M6: bar_chart, line_chart, breakdown
+    cards: list[MetricCard] = Field(default_factory=list)  # M6: metric_cards
+    notes: list[str] = Field(default_factory=list)  # M6: e.g. columns left out of a chart
+    csv_url: str | None = None  # M6: same view as CSV (§5.7)
 
 
 class LimitationView(BaseModel):
     code: LimitationCode
     text: str
+
+
+class MetricInfo(BaseModel):
+    """One Metric Registry entry as described to the model (get_metrics) and the API."""
+
+    metric_id: str
+    label: str
+    description: str
+    dimension: Dimension
+    unit: str
+    source: str
+    hazard: Literal["required", "optional", "none"]
+    category_allowed: bool
+    release_based: bool  # True: no period and no grouping (FEMA NRI release)
+    # Units and record periods that differ by hazard (hazard_frequency): hazard -> "unit, record period"
+    hazard_units: dict[HazardCode, str] = Field(default_factory=dict)
+    limitations: list[LimitationView] = Field(default_factory=list)
 
 
 class TraceEvent(BaseModel):
@@ -552,6 +687,7 @@ class RunView(BaseModel):
     answer_markdown: str | None = None
     premise_check: str | None = None
     caveats: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)  # M6
     components: list[ResolvedTable] = Field(default_factory=list)
     sources: list[SourceRef] = Field(default_factory=list)
     limitations: list[LimitationView] = Field(default_factory=list)
@@ -576,6 +712,29 @@ class Conversation(BaseModel):
     updated_at: datetime
 
 
+# [M4] Conversation management: sidebar list, resume (detail), rename. Additive.
+
+
+class ConversationSummary(Conversation):
+    """One sidebar entry. `last_activity_at` is the start of the latest run (or `created_at` if none);
+    the list is ordered by it, newest first. Renaming updates `updated_at` but not the order."""
+
+    last_activity_at: datetime
+    run_count: int = Field(ge=0)
+    last_question: str | None = Field(None, description="Preview of the latest question (truncated)")
+
+
+class ConversationDetail(Conversation):
+    """A conversation with every run as a `RunView`, ordered by `seq` (resume after reload)."""
+
+    runs: list[RunView] = Field(default_factory=list)
+
+
+class RenameConversationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=200)
+
+
 class CreateConversationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(None, max_length=200)
@@ -584,3 +743,191 @@ class CreateConversationRequest(BaseModel):
 class MessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=2000)
+
+
+# --------------------------------------------------------------------------- hub management (M7, D26)
+
+
+class CandidateKind(StrEnum):
+    PLACE = "place"  # Open-Meteo Geocoding (GeoNames)
+    ADDRESS = "address"  # US Census Geocoder onelineaddress
+    COORDINATES = "coordinates"  # typed by the user as "lat, lon"
+
+
+class HubCandidate(BaseModel):
+    """A location the user can select when adding or relocating a hub. Never auto-selected when several
+    match; the server re-validates every field it relies on (county, region, timezone) after selection."""
+
+    kind: CandidateKind
+    label: str = Field(min_length=1, max_length=300, description="Full description shown in the list")
+    name: str = Field(min_length=1, max_length=80, description="Suggested hub display name")
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    country_code: str | None = Field(None, max_length=2)
+    admin1: str | None = Field(None, max_length=100, description="State or province")
+    admin2: str | None = Field(None, max_length=100, description="County (as named by the source)")
+    timezone: str | None = Field(None, max_length=64)
+    population: int | None = Field(None, ge=0)
+    source: str = Field(max_length=100)
+    source_id: str | None = Field(None, max_length=64)
+    eligible: bool = True
+    ineligible_reason: str | None = None
+
+
+class ResolveHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=2, max_length=200, description="Place name, street address or 'lat, lon'")
+
+
+class ResolveHubResponse(BaseModel):
+    query: str
+    kind: CandidateKind
+    candidates: list[HubCandidate]
+    selection_required: bool = Field(description="More than one eligible candidate: the user must choose")
+    attribution: list[SourceRef] = Field(default_factory=list)
+
+
+class HubLocation(BaseModel):
+    """The validated location fields of a hub (what a create or relocate would store)."""
+
+    name: str
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    county_fips: FipsCode
+    county_name: str
+    state: str = Field(pattern=r"^[A-Z]{2}$")
+    census_region: Region
+    census_division: str
+    timezone: str
+
+
+class ValidationCheckName(StrEnum):
+    COUNTRY = "country"
+    COUNTY = "county"
+    REGION = "region"
+    TIMEZONE = "timezone"
+    FEMA_RECORD = "fema_record"
+    WEATHER_AVAILABILITY = "weather_availability"
+    DUPLICATE = "duplicate"
+
+
+class ValidationStatus(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    WARNING = "warning"  # does not block activation
+    SKIPPED = "skipped"  # not run because an earlier check failed
+
+
+class ValidationCheck(BaseModel):
+    check: ValidationCheckName
+    status: ValidationStatus
+    detail: str
+
+
+class HubValidation(BaseModel):
+    ok: bool
+    checks: list[ValidationCheck]
+    proposed: HubLocation | None = None
+    attribution: list[SourceRef] = Field(default_factory=list)
+
+
+class ValidateHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: HubCandidate
+    hub_id: HubId | None = Field(None, description="Set when validating a relocation of this hub")
+
+
+class CreateHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: HubCandidate
+    name: str | None = Field(None, min_length=1, max_length=80, description="Display name override")
+
+
+class UpdateHubRequest(BaseModel):
+    """Rename (name only) or relocate (candidate, re-validated). Each change creates a new revision."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(None, min_length=1, max_length=80)
+    candidate: HubCandidate | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> UpdateHubRequest:
+        if self.name is None and self.candidate is None:
+            raise ValueError("provide a new name, a new location candidate, or both")
+        return self
+
+
+# --------------------------------------------------------------------------- [M5] source reliability
+# Typed outcome and telemetry of outbound source requests (sources/http.py). Not part of the HTTP API
+# yet; M5b turns them into Analysis Trace events (QA-09).
+
+
+class SourceErrorCode(StrEnum):
+    """Why a source request failed (docs/architecture.md §5.6). Run-level mapping: SOURCE_DEADLINE ->
+    `ErrorCode.DEADLINE`; any other source failure is row-level (`unavailable`), never a run error."""
+
+    TIMEOUT = "SOURCE_TIMEOUT"  # every attempt timed out
+    RATE_LIMITED = "SOURCE_RATE_LIMITED"  # HTTP 429 (or a Retry-After longer than the retry wait limit)
+    UNAVAILABLE = "SOURCE_UNAVAILABLE"  # 5xx, connection failure, upstream server error in a 200 body
+    REJECTED = "SOURCE_REJECTED"  # non-retryable 4xx (or an upstream client error in a 200 body)
+    INVALID_RESPONSE = "SOURCE_INVALID_RESPONSE"  # non-JSON, wrong shape, failed validation
+    DEADLINE = "SOURCE_DEADLINE"  # the run's remaining time cannot fit another attempt or wait
+
+
+class CacheOutcome(StrEnum):
+    HIT = "hit"  # fresh cached entry used, no request
+    MISS = "miss"  # nothing cached, fetched
+    EXPIRED = "expired"  # cached entry past `fresh_until`, re-fetched
+    STALE_SERVED = "stale_served"  # re-fetch failed, the expired entry was served (flagged stale)
+
+
+class SourceRetry(BaseModel):
+    attempt: int  # 1-based attempt that failed and was retried
+    reason: SourceErrorCode
+    detail: str
+    wait_ms: int  # backoff or Retry-After wait before the next attempt
+
+
+class SourceRequestTelemetry(BaseModel):
+    """One logical source request (all of its attempts)."""
+
+    source: str | None = None  # e.g. "fema_nri", "openmeteo_archive"
+    method: str
+    url: str  # without the query string
+    started_at: datetime
+    duration_ms: int
+    attempts: int  # HTTP attempts actually sent (0 when the deadline left no time)
+    retries: list[SourceRetry] = Field(default_factory=list)
+    status_code: int | None = None  # of the last response, if any
+    ok: bool
+    error_code: SourceErrorCode | None = None
+    error: str | None = None
+
+
+class SourceCacheEvent(BaseModel):
+    source: str
+    key: str
+    outcome: CacheOutcome
+
+
+class SourceTelemetry(BaseModel):
+    """Everything source-related recorded within one `record_source_telemetry()` scope (one run)."""
+
+    requests: list[SourceRequestTelemetry] = Field(default_factory=list)
+    cache: list[SourceCacheEvent] = Field(default_factory=list)
+    deduplicated: int = 0  # requests that joined another caller's identical in-flight request
+
+    @property
+    def attempts(self) -> int:
+        return sum(r.attempts for r in self.requests)
+
+    @property
+    def retries(self) -> int:
+        return sum(len(r.retries) for r in self.requests)
+
+    @property
+    def failures(self) -> int:
+        return sum(1 for r in self.requests if not r.ok)
+
+    def cache_count(self, outcome: CacheOutcome) -> int:
+        return sum(1 for c in self.cache if c.outcome == outcome)

@@ -53,7 +53,7 @@ def test_snow_day_ranking_2025_with_ties_and_real_zero() -> None:
     )
     col = m.columns[0]
     assert col.key == "snowfall_days:2025" and col.period == Y2025 and col.dataset_version == "ERA5"
-    assert col.label == "Snow days (2025)" and col.unit == "days"
+    assert col.label == "Snow days — 2025" and col.unit == "days"  # D35 readable label
     order = [(r.hub_id, r.rank, r.cells[col.key].value) for r in m.rows]
     assert order == [
         ("minneapolis", 1, 52),

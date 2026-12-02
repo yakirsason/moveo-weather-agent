@@ -27,8 +27,9 @@ from fastapi.testclient import TestClient
 
 from app import metrics, store
 from app.config import Settings
-from app.contracts import AgentAnswer, LimitationCode, Matrix, RunView
+from app.contracts import AgentAnswer, LimitationCode, Matrix, RunView, UsageView
 from app.main import create_app
+from app.usage import estimate_cost_usd
 from evals.goldens import load_cases
 from evals.scoring import (
     FAIL,
@@ -45,7 +46,7 @@ from evals.scoring import (
 )
 
 SKIPPED, ERROR = "skipped", "error"
-DEFAULT_COST_PER_CALL = 0.01  # USD; budget estimate before any real cost has been observed (M1: ~$0.01/call)
+DEFAULT_COST_PER_CALL = 0.02  # USD; budget estimate before a priced cost is known (M8a live: ~$0.02/call)
 Out = Callable[[str], None]
 
 
@@ -88,6 +89,8 @@ def _component_types(schema: Mapping[str, Any]) -> set[str]:
         for key in ("anyOf", "oneOf"):
             stack.extend(node.get(key, []))
         kind = node.get("properties", {}).get("type", {})
+        if isinstance(kind.get("enum"), list):  # M6: one component shape, `type` is an enum
+            kinds.update(v for v in kind["enum"] if isinstance(v, str))
         value = kind.get("const", kind.get("default"))
         if isinstance(value, str):
             kinds.add(value)
@@ -329,7 +332,8 @@ def _turn_entry(
             "requests": usage.requests if usage else 0,
             "input_tokens": usage.input_tokens if usage else 0,
             "output_tokens": usage.output_tokens if usage else 0,
-            "cost_usd": usage.cost_usd if usage else None,
+            "cost_usd": _estimated_cost(usage),
+            "reported_cost_usd": usage.cost_usd if usage else None,  # what the app recorded for the run
         },
         "source_requests": obs.source_requests,
         "tool_calls": [
@@ -356,6 +360,18 @@ def _turn_entry(
         "rules": [asdict(r) for r in results],
         "failures": [f"{r.rule}: {r.detail}" for r in results if r.status == FAIL],
     }
+
+
+def _estimated_cost(usage: UsageView | None) -> float | None:
+    """Cost from the single price table (`config.MODEL_PRICES` via `usage.estimate_cost_usd`). The run's
+    usage carries no cache-read split, so cached input is priced as input (an upper bound). None for models
+    without a price entry (scripted/test models)."""
+    if usage is None or not usage.model_id:
+        return None
+    cost = estimate_cost_usd(
+        usage.model_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
+    )
+    return float(cost) if cost is not None else None
 
 
 def _turn_cost(entry: Mapping[str, Any], cost_per_call: float) -> float:

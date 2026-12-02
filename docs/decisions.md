@@ -241,6 +241,12 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D35 | **Structured metric–period identifiers** (`<metric_id>:<period label>`) for multi-period comparisons. Metric IDs and period metadata stay machine-readable internally; the UI shows readable labels (e.g. "Snowfall days — 2025") | Column keys + labels; M6 display |
 | D36 | **Numerical grounding is enforced, not only instructed.** Every number, ranking, aggregation and comparison comes from deterministic code. The agent interprets and explains, but never calculates new rankings or numbers. Enforced through the existing structured-output and evidence validation (no extra LLM judge or infrastructure); the live case where Gemini derived a rank itself is rechecked and covered by a regression test | Output validator + regression test (M2 integration) |
 
+### Proposed (awaiting owner)
+
+| ID | Proposal | Source |
+|---|---|---|
+| D37 | **A hub rename also creates revision n+1** (architecture §4.3 said a rename changes only the display name). The evidence reuse key carries `(hub_id, revision)`; without the bump, a renamed hub could reuse evidence that shows its old name. Earlier evidence keeps its own snapshot either way. Implemented; reverting is one line in `HubService.update` | M7 agent |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:

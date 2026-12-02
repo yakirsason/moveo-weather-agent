@@ -42,6 +42,22 @@ MIGRATIONS: list[str] = [
       key TEXT PRIMARY KEY, source TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL,
       dataset_version TEXT, fetched_at TEXT NOT NULL, fresh_until TEXT);
     """,
+    # ----- hubs (M7, D26): current hub records + append-only revision history. Independent of other
+    # migrations (IF NOT EXISTS), so its position in this list can change when branches are merged.
+    """
+    CREATE TABLE IF NOT EXISTS hubs (
+      id TEXT PRIMARY KEY, revision INTEGER NOT NULL, name TEXT NOT NULL,
+      lat REAL NOT NULL, lon REAL NOT NULL, county_fips TEXT NOT NULL, county_name TEXT NOT NULL,
+      state TEXT NOT NULL, census_region TEXT NOT NULL, census_division TEXT NOT NULL, timezone TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('active', 'archived')),
+      resolution_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS hub_revisions (
+      hub_id TEXT NOT NULL REFERENCES hubs(id), revision INTEGER NOT NULL, name TEXT NOT NULL,
+      lat REAL NOT NULL, lon REAL NOT NULL, county_fips TEXT NOT NULL, county_name TEXT NOT NULL,
+      state TEXT NOT NULL, census_region TEXT NOT NULL, census_division TEXT NOT NULL, timezone TEXT NOT NULL,
+      resolution_json TEXT, created_at TEXT NOT NULL,
+      PRIMARY KEY (hub_id, revision));
+    """,
 ]
 
 
@@ -162,6 +178,142 @@ def load_history(db_path: Path, conversation_id: str, max_runs: int = 20) -> lis
             (conversation_id, max_runs),
         ).fetchall()
     return [r[0] for r in rows]
+
+
+# --------------------------------------------------------------------------- conversations (M4)
+# Sidebar list, resume (batched detail), rename, delete. Fixed statement counts per action, no N+1:
+#   list = 1 · detail = 2 (runs joined to the conversation; all of its events incl. evidence) · rename = 1 ·
+#   delete = 1 (the FK cascade conversations -> runs -> run_events needs `PRAGMA foreign_keys = ON`, set in
+#   `connect`; source_cache and other conversations are never touched).
+
+QUESTION_PREVIEW_CHARS = 120
+
+
+@dataclass(frozen=True)
+class ConversationSummaryRow:
+    id: str
+    title: str
+    created_at: str
+    updated_at: str
+    last_activity_at: str
+    run_count: int
+    last_question: str | None
+
+
+def _preview(text: str | None) -> str | None:
+    if text is None or len(text) <= QUESTION_PREVIEW_CHARS:
+        return text
+    return text[: QUESTION_PREVIEW_CHARS - 1].rstrip() + "…"
+
+
+def list_conversations(db_path: Path, limit: int = 50, offset: int = 0) -> list[ConversationSummaryRow]:
+    """Newest activity first (latest run start, else creation); ties broken by insertion order."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.title, c.created_at, c.updated_at, COUNT(r.id) AS run_count,"
+            " COALESCE(MAX(r.started_at), c.created_at) AS last_activity_at,"
+            " (SELECT l.user_text FROM runs l WHERE l.conversation_id = c.id ORDER BY l.seq DESC LIMIT 1)"
+            " AS last_question"
+            " FROM conversations c LEFT JOIN runs r ON r.conversation_id = c.id"
+            " GROUP BY c.id ORDER BY last_activity_at DESC, c.rowid DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+    return [
+        ConversationSummaryRow(
+            id=r["id"],
+            title=r["title"],
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+            last_activity_at=r["last_activity_at"],
+            run_count=r["run_count"],
+            last_question=_preview(r["last_question"]),
+        )
+        for r in rows
+    ]
+
+
+@dataclass(frozen=True)
+class ConversationRuns:
+    """One conversation's runs (ordered by seq), trace events and evidence, loaded in two statements.
+
+    Its read methods mirror the module functions `get_run`, `get_evidence`, `run_evidence_ids` and
+    `list_events` (same signatures, `db_path` ignored), so `presentation.build_run_view` can build every
+    RunView of the conversation from memory. Reads stay scoped to this conversation (isolation)."""
+
+    conversation: ConversationRow
+    runs: list[sqlite3.Row]
+    events_by_run: dict[str, list[sqlite3.Row]]
+    evidence: dict[str, str]  # evidence_id -> result_json
+
+    def get_run(self, db_path: Path, run_id: str) -> sqlite3.Row | None:
+        return next((r for r in self.runs if r["id"] == run_id), None)
+
+    def get_evidence(self, db_path: Path, conversation_id: str, evidence_ids: list[str]) -> dict[str, str]:
+        if conversation_id != self.conversation.id:
+            return {}
+        return {e: self.evidence[e] for e in evidence_ids if e in self.evidence}
+
+    def run_evidence_ids(self, db_path: Path, run_id: str) -> list[str]:
+        return [e["evidence_id"] for e in self.events_by_run.get(run_id, []) if e["evidence_id"] is not None]
+
+    def list_events(self, db_path: Path, run_id: str) -> list[sqlite3.Row]:
+        return self.events_by_run.get(run_id, [])
+
+
+def load_conversation_runs(db_path: Path, conversation_id: str) -> ConversationRuns | None:
+    """Everything needed to rebuild a conversation's RunViews: 2 statements, 1 for an unknown id."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT c.id AS c_id, c.title AS c_title, c.created_at AS c_created_at,"
+            " c.updated_at AS c_updated_at, r.*"
+            " FROM conversations c LEFT JOIN runs r ON r.conversation_id = c.id"
+            " WHERE c.id = ? ORDER BY r.seq",
+            (conversation_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        events = conn.execute(
+            "SELECT run_id, seq, kind, name, status, started_at, duration_ms, payload_json, error,"
+            " evidence_id, result_json FROM run_events WHERE conversation_id = ? ORDER BY run_id, seq",
+            (conversation_id,),
+        ).fetchall()
+    first = rows[0]
+    conversation = ConversationRow(
+        id=first["c_id"],
+        title=first["c_title"],
+        created_at=first["c_created_at"],
+        updated_at=first["c_updated_at"],
+    )
+    runs = [r for r in rows if r["id"] is not None]
+    known = {r["id"] for r in runs}
+    events_by_run: dict[str, list[sqlite3.Row]] = {}
+    evidence: dict[str, str] = {}
+    for e in events:
+        if e["run_id"] not in known:  # a run that started after the first statement
+            continue
+        events_by_run.setdefault(e["run_id"], []).append(e)
+        if e["evidence_id"] is not None:
+            evidence[e["evidence_id"]] = e["result_json"]
+    return ConversationRuns(
+        conversation=conversation, runs=runs, events_by_run=events_by_run, evidence=evidence
+    )
+
+
+def rename_conversation(db_path: Path, conversation_id: str, title: str) -> ConversationRow | None:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?"
+            " RETURNING id, title, created_at, updated_at",
+            (title, now_iso(), conversation_id),
+        ).fetchall()
+    return ConversationRow(**dict(rows[0])) if rows else None
+
+
+def delete_conversation(db_path: Path, conversation_id: str) -> bool:
+    """Delete one conversation; its runs and run_events (trace + evidence) go by FK cascade."""
+    with connect(db_path) as conn:
+        deleted = conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,)).rowcount
+    return deleted > 0
 
 
 # --------------------------------------------------------------------------- run events (trace + evidence)
@@ -344,6 +496,205 @@ def cache_put(
             " fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until",
             (key, source, request_json, payload_json, dataset_version, now_iso(), fresh_until),
         )
+
+
+# --------------------------------------------------------------------------- hubs (M7, D26)
+# Owned by the hub-management track. Every action is a fixed number of statements: the registry is held
+# in memory by `hubs.py` and reloaded with one `list_hubs` query after each change.
+
+_HUB_FIELDS = (
+    "id",
+    "revision",
+    "name",
+    "lat",
+    "lon",
+    "county_fips",
+    "county_name",
+    "state",
+    "census_region",
+    "census_division",
+    "timezone",
+    "status",
+    "resolution_json",
+    "created_at",
+    "updated_at",
+)
+_REVISION_FIELDS = (
+    "hub_id",
+    "revision",
+    "name",
+    "lat",
+    "lon",
+    "county_fips",
+    "county_name",
+    "state",
+    "census_region",
+    "census_division",
+    "timezone",
+    "resolution_json",
+    "created_at",
+)
+
+
+@dataclass(frozen=True)
+class HubRow:
+    id: str
+    revision: int
+    name: str
+    lat: float
+    lon: float
+    county_fips: str
+    county_name: str
+    state: str
+    census_region: str
+    census_division: str
+    timezone: str
+    status: str
+    resolution_json: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class HubRevisionRow:
+    hub_id: str
+    revision: int
+    name: str
+    lat: float
+    lon: float
+    county_fips: str
+    county_name: str
+    state: str
+    census_region: str
+    census_division: str
+    timezone: str
+    resolution_json: str | None
+    created_at: str
+
+
+class HubConflictError(RuntimeError):
+    """The hub changed (or does not exist) since the caller read it: optimistic revision check failed."""
+
+
+def _hub_values(row: HubRow) -> tuple:
+    return tuple(getattr(row, f) for f in _HUB_FIELDS)
+
+
+def _revision_values(row: HubRow) -> tuple:
+    return (
+        row.id,
+        row.revision,
+        row.name,
+        row.lat,
+        row.lon,
+        row.county_fips,
+        row.county_name,
+        row.state,
+        row.census_region,
+        row.census_division,
+        row.timezone,
+        row.resolution_json,
+        row.updated_at,
+    )
+
+
+_INSERT_HUB = f"INSERT INTO hubs ({', '.join(_HUB_FIELDS)}) VALUES ({', '.join('?' for _ in _HUB_FIELDS)})"
+_INSERT_REVISION = (
+    f"INSERT INTO hub_revisions ({', '.join(_REVISION_FIELDS)})"
+    f" VALUES ({', '.join('?' for _ in _REVISION_FIELDS)})"
+)
+
+
+def seed_hubs(db_path: Path, rows: list[HubRow]) -> int:
+    """Insert the seed hubs only when the table is empty (first start). Returns the number inserted.
+    Statements: 1 count + 2 batched inserts, in one transaction."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if conn.execute("SELECT COUNT(*) FROM hubs").fetchone()[0]:
+                conn.execute("COMMIT")
+                return 0
+            conn.executemany(_INSERT_HUB, [_hub_values(r) for r in rows])
+            conn.executemany(_INSERT_REVISION, [_revision_values(r) for r in rows])
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    return len(rows)
+
+
+def list_hubs(db_path: Path) -> list[HubRow]:
+    """Every hub (active and archived), one query."""
+    with connect(db_path) as conn:
+        rows = conn.execute(f"SELECT {', '.join(_HUB_FIELDS)} FROM hubs ORDER BY id").fetchall()
+    return [HubRow(**dict(r)) for r in rows]
+
+
+def insert_hub(db_path: Path, row: HubRow) -> None:
+    """Create a hub at its first revision (hub + revision history, one transaction)."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(_INSERT_HUB, _hub_values(row))
+            conn.execute(_INSERT_REVISION, _revision_values(row))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def update_hub(db_path: Path, row: HubRow, *, expected_revision: int) -> None:
+    """Store `row` as the hub's new revision if it is still at `expected_revision` and active."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = conn.execute(
+                "UPDATE hubs SET revision = ?, name = ?, lat = ?, lon = ?, county_fips = ?, county_name = ?,"
+                " state = ?, census_region = ?, census_division = ?, timezone = ?, resolution_json = ?,"
+                " updated_at = ? WHERE id = ? AND revision = ? AND status = 'active'",
+                (
+                    row.revision,
+                    row.name,
+                    row.lat,
+                    row.lon,
+                    row.county_fips,
+                    row.county_name,
+                    row.state,
+                    row.census_region,
+                    row.census_division,
+                    row.timezone,
+                    row.resolution_json,
+                    row.updated_at,
+                    row.id,
+                    expected_revision,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise HubConflictError(f"hub {row.id!r} is not active at revision {expected_revision}")
+            conn.execute(_INSERT_REVISION, _revision_values(row))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def archive_hub(db_path: Path, hub_id: str) -> bool:
+    """Mark a hub archived (its revisions and all evidence are untouched). False if it is not active."""
+    with connect(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE hubs SET status = 'archived', updated_at = ? WHERE id = ? AND status = 'active'",
+            (now_iso(), hub_id),
+        )
+        return cursor.rowcount == 1
+
+
+def list_hub_revisions(db_path: Path, hub_id: str) -> list[HubRevisionRow]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"SELECT {', '.join(_REVISION_FIELDS)} FROM hub_revisions WHERE hub_id = ? ORDER BY revision",
+            (hub_id,),
+        ).fetchall()
+    return [HubRevisionRow(**dict(r)) for r in rows]
 
 
 def copy_source_cache(src_db: Path, dst_db: Path) -> int:
