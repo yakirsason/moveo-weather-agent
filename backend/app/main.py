@@ -11,7 +11,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import anyio
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from pydantic import ValidationError
 
 from app import __version__, presentation, store
 from app.agent import run_question
@@ -23,6 +24,7 @@ from app.contracts import (
     Hub,
     MessageRequest,
     RunView,
+    TableComponent,
 )
 from app.hubs import HubRegistry, load_registry
 from app.sources import SourceHttp, Transport
@@ -94,6 +96,34 @@ def create_app(
             model=model,
         )
         return await anyio.to_thread.run_sync(presentation.build_run_view, db_path, run_id)
+
+    @app.get(
+        "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv",
+        response_class=Response,
+        responses={200: {"content": {"text/csv": {}}, "description": "The component's view as CSV"}},
+    )
+    async def evidence_csv(
+        conversation_id: str, evidence_id: str, request: Request, view: str | None = None
+    ) -> Response:
+        """CSV of one evidence item with the same view options as the component (§5.7). `view` is the
+        component JSON from `csv_url`; without it the whole matrix is exported."""
+        try:
+            component = (
+                TableComponent.model_validate_json(view) if view else TableComponent(evidence_id=evidence_id)
+            )
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="Invalid view") from None
+        if component.evidence_id != evidence_id:
+            raise HTTPException(status_code=422, detail="The view refers to another evidence id")
+        db_path = request.app.state.settings.db_path
+        text = await anyio.to_thread.run_sync(presentation.evidence_csv, db_path, conversation_id, component)
+        if text is None:
+            raise HTTPException(status_code=404, detail="Evidence not found in this conversation")
+        return Response(
+            content="\ufeff" + text,  # BOM so spreadsheet apps read UTF-8
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{evidence_id}.csv"'},
+        )
 
     return app
 

@@ -3,7 +3,15 @@ import type { components } from './schema'
 
 export type Schemas = components['schemas']
 export type RunView = Schemas['RunView']
+/** A resolved component of any type (table, bar_chart, line_chart, metric_cards, breakdown). */
 export type ResolvedTable = Schemas['ResolvedTable']
+export type ComponentType = ResolvedTable['type']
+export type ChartSeries = Schemas['ChartSeries']
+export type MetricCard = Schemas['MetricCard']
+export type SourceRef = Schemas['SourceRef']
+export type LimitationView = Schemas['LimitationView']
+export type TraceEvent = Schemas['TraceEvent']
+export type Hub = Schemas['Hub']
 export type ResolvedColumn = Schemas['ResolvedColumn']
 export type ResolvedRow = Schemas['ResolvedRow']
 export type Cell = Schemas['Cell']
@@ -38,8 +46,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
+/** The backend could not be reached at all (as opposed to an HTTP error response). */
+export function isNetworkError(err: unknown): boolean {
+  return err instanceof TypeError
+}
+
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
+  hubs: () => request<Hub[]>('/api/hubs'),
   createConversation: (title?: string) =>
     request<Conversation>('/api/conversations', {
       method: 'POST',

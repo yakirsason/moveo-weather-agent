@@ -1,30 +1,69 @@
 """Turn a stored run into a RunView: resolve components against immutable evidence (never model numbers),
-collect sources and limitations, build the trace. Pure over the store; no model or network access."""
+collect sources and limitations, build the trace, and export the same views as CSV (§5.5, §5.7).
+Pure over the store; no model or network access.
+
+Every value shown in a table, chart, card or CSV is a `Cell` copied from the stored `Matrix`. Views only
+select, order and cut rows and columns; nothing here computes a new number.
+"""
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
+from urllib.parse import quote
 
 from app import metrics, store
 from app.contracts import (
     AgentAnswer,
+    ChartPoint,
+    ChartSeries,
+    Column,
+    Exclusion,
     LimitationCode,
     LimitationView,
     Matrix,
+    MatrixKind,
+    MetricCard,
     RankingContext,
     ResolvedColumn,
     ResolvedRow,
     ResolvedTable,
+    Row,
     RunError,
     RunStatus,
     RunView,
     SourceRef,
     TableComponent,
+    TimeSeriesContext,
     TraceEvent,
     TraceView,
     UsageView,
+)
+
+MAX_METRIC_CARDS = 12  # beyond this a table or chart reads better than cards
+# QA-07: metric-aware display precision, one rule per unit. FEMA loss rates span several orders of magnitude
+# (aggregate ~0.1 %/yr, single winter hazards ~0.0005 %/yr), so a fixed number of decimals either hides
+# small-rate differences or pads large ones; significant digits keep both readable. Other units use the
+# registry's decimals. Stored evidence and CSV values keep full precision.
+SIGNIFICANT_DIGITS_BY_UNIT: dict[str, int] = {"%/yr": 3}
+CHART_TYPES = ("bar_chart", "line_chart", "breakdown")
+CSV_FIELDS = (
+    "rank",
+    "hub_id",
+    "hub_name",
+    "hazard",
+    "period",
+    "column_key",
+    "column_label",
+    "unit",
+    "value",
+    "status",
+    "valid_days",
+    "expected_days",
 )
 
 
@@ -32,11 +71,12 @@ class RunNotFoundError(LookupError):
     pass
 
 
-def resolve_table(matrix: Matrix, component: TableComponent) -> ResolvedTable:
-    """Apply a view (column subset, hub filter, sort, top-N) to evidence.
-    Values are copied, never recomputed."""
+# --------------------------------------------------------------------------- views
+
+
+def _apply_view(matrix: Matrix, component: TableComponent) -> tuple[list[Column], list[Row], list[Exclusion]]:
+    """Column subset, hub filter, sort and top-N. Values are copied, never recomputed."""
     columns = [c for c in matrix.columns if component.columns is None or c.key in component.columns]
-    keys = [c.key for c in columns]
     rows = list(matrix.rows)
     excluded = list(matrix.excluded)
     if component.hub_ids:
@@ -51,8 +91,37 @@ def resolve_table(matrix: Matrix, component: TableComponent) -> ResolvedTable:
         rows = with_value + without
     if component.top_n:
         rows = rows[: component.top_n]
+    return columns, rows, excluded
+
+
+def component_problem(matrix: Matrix, component: TableComponent) -> str | None:
+    """Compatibility of a component type with its evidence (used by the agent's output validator).
+    Returns a corrective message for the model, or None when the component can be rendered."""
+    eid = component.evidence_id
+    kind = matrix.kind.value
+    if component.type == "line_chart" and matrix.kind != MatrixKind.TIME_SERIES:
+        return (
+            f"line_chart needs a time_series result (grouped by period); {eid} is a {kind} result. "
+            "Use bar_chart or table, or request grouped data first."
+        )
+    if component.type == "breakdown" and matrix.kind != MatrixKind.HUB_BREAKDOWN:
+        return f"breakdown needs a hub_breakdown result; {eid} is a {kind} result. Use bar_chart or table."
+    if component.type != "table" and not matrix.columns:
+        return f"{component.type} needs metric values; {eid} has none. Use a table."
+    if component.type == "metric_cards":
+        columns, rows, _ = _apply_view(matrix, component)
+        count = len(columns) * len(rows)
+        if count > MAX_METRIC_CARDS:
+            return (
+                f"metric_cards would show {count} values (max {MAX_METRIC_CARDS}); "
+                "use a table or bar_chart, or narrow it with columns, hub_ids or top_n."
+            )
+    return None
+
+
+def _resolved_rows(matrix: Matrix, rows: list[Row], keys: list[str]) -> list[ResolvedRow]:
     dominant = matrix.context.dominant if isinstance(matrix.context, RankingContext) else {}
-    resolved_rows = [
+    return [
         ResolvedRow(
             hub_id=r.hub_id,
             hub_name=r.hub_name,
@@ -60,18 +129,280 @@ def resolve_table(matrix: Matrix, component: TableComponent) -> ResolvedTable:
             tied_with=r.tied_with,
             dominant_hazard=dominant[r.hub_id].hazard if r.hub_id in dominant else None,
             dominant_share=dominant[r.hub_id].share if r.hub_id in dominant else None,
+            hazard=r.hazard,
+            period_label=r.period_label,
             cells={k: r.cells[k] for k in keys if k in r.cells},
         )
         for r in rows
     ]
+
+
+def _subtitle(matrix: Matrix, columns: list[Column]) -> str | None:
+    parts: list[str] = []
+    units = list(dict.fromkeys(c.unit for c in columns))
+    if units:
+        parts.append(", ".join(units))
+    periods = list(dict.fromkeys((c.period.start, c.period.end) for c in columns if c.period))
+    if periods:
+        parts.append("; ".join(f"{s.isoformat()} to {e.isoformat()}" for s, e in periods))
+    if isinstance(matrix.context, TimeSeriesContext):
+        parts.append(f"by {matrix.context.group_by.value}")
+    sources = list(
+        dict.fromkeys(f"{c.source} {c.dataset_version}" if c.dataset_version else c.source for c in columns)
+    )
+    if sources:
+        parts.append(", ".join(sources))
+    return " | ".join(parts) or None
+
+
+def _axis_label(matrix: Matrix) -> str:
+    if matrix.kind == MatrixKind.TIME_SERIES:
+        return "Period"
+    if matrix.kind == MatrixKind.HUB_BREAKDOWN:
+        return "Hazard"
+    return "Hub"
+
+
+def _point_label(matrix: Matrix, row: Row) -> str:
+    if matrix.kind == MatrixKind.TIME_SERIES and row.period_label:
+        return row.period_label
+    if row.hazard is not None:
+        return metrics.HAZARD_LABELS[row.hazard]
+    return row.hub_name
+
+
+def _series(matrix: Matrix, columns: list[Column], rows: list[Row]) -> tuple[list[ChartSeries], list[str]]:
+    """Chart series from the resolved view. One axis only: columns whose unit or dimension differs from the
+    first column are left out of the chart (never merged) and listed in the notes."""
+    notes: list[str] = []
+    if not columns:
+        return [], notes
+    first = columns[0]
+    plotted = [c for c in columns if c.unit == first.unit and c.dimension == first.dimension]
+    left_out = [c.label for c in columns if c not in plotted]
+    if left_out:
+        notes.append(f"Not plotted (different unit or dimension; see the CSV): {', '.join(left_out)}")
+    series: list[ChartSeries] = []
+    if matrix.kind == MatrixKind.TIME_SERIES:
+        by_hub: dict[str, list[Row]] = {}
+        for r in rows:
+            by_hub.setdefault(r.hub_id, []).append(r)
+        for col in plotted:
+            for hub_id, hub_rows in by_hub.items():
+                name = hub_rows[0].hub_name
+                series.append(
+                    ChartSeries(
+                        key=f"{hub_id}|{col.key}",
+                        label=name if len(plotted) == 1 else f"{name} - {col.label}",
+                        column_key=col.key,
+                        hub_id=hub_id,
+                        points=[
+                            ChartPoint(label=_point_label(matrix, r), cell=r.cells[col.key])
+                            for r in hub_rows
+                            if col.key in r.cells
+                        ],
+                    )
+                )
+    else:
+        for col in plotted:
+            series.append(
+                ChartSeries(
+                    key=col.key,
+                    label=col.label,
+                    column_key=col.key,
+                    points=[
+                        ChartPoint(label=_point_label(matrix, r), cell=r.cells[col.key])
+                        for r in rows
+                        if col.key in r.cells
+                    ],
+                )
+            )
+    missing = [
+        f"{p.label} ({p.cell.status.value.replace('_', ' ')})"
+        for s in series
+        for p in s.points
+        if p.cell.value is None
+    ]
+    if missing:
+        notes.append(f"No value to plot: {'; '.join(dict.fromkeys(missing))}")
+    return series, notes
+
+
+def _cards(columns: list[Column], rows: list[Row]) -> list[MetricCard]:
+    return [
+        MetricCard(
+            hub_id=r.hub_id,
+            hub_name=r.hub_name,
+            column_key=c.key,
+            label=c.label,
+            unit=c.unit,
+            decimals=c.decimals,
+            hazard=r.hazard,
+            period_label=r.period_label,
+            cell=r.cells[c.key],
+        )
+        for r in rows
+        for c in columns
+        if c.key in r.cells
+    ]
+
+
+def csv_url(conversation_id: str, component: TableComponent) -> str:
+    view = component.model_dump_json(exclude_none=True)
+    return (
+        f"/api/conversations/{quote(conversation_id, safe='')}/evidence/"
+        f"{quote(component.evidence_id, safe='')}.csv?view={quote(view, safe='')}"
+    )
+
+
+def resolve_component(
+    matrix: Matrix, component: TableComponent, conversation_id: str | None = None
+) -> ResolvedTable:
+    """Resolve one component of any type against its evidence."""
+    columns, rows, excluded = _apply_view(matrix, component)
+    keys = [c.key for c in columns]
+    series: list[ChartSeries] = []
+    notes: list[str] = []
+    if component.type in CHART_TYPES:
+        series, notes = _series(matrix, columns, rows)
+    cards = _cards(columns, rows) if component.type == "metric_cards" else []
     title = component.title or (", ".join(c.label for c in columns) if columns else "Distribution hubs")
     return ResolvedTable(
+        type=component.type,
         title=title,
         evidence_id=matrix.evidence_id or component.evidence_id,
-        columns=[ResolvedColumn(key=c.key, label=c.label, unit=c.unit, decimals=c.decimals) for c in columns],
-        rows=resolved_rows,
+        columns=[
+            ResolvedColumn(
+                key=c.key,
+                label=c.label,
+                unit=c.unit,
+                decimals=c.decimals,
+                dimension=c.dimension,
+                period=c.period,
+                significant_digits=SIGNIFICANT_DIGITS_BY_UNIT.get(c.unit),
+            )
+            for c in columns
+        ],
+        rows=_resolved_rows(matrix, rows, keys),
         excluded=excluded,
+        matrix_kind=matrix.kind,
+        subtitle=_subtitle(matrix, columns),
+        axis_label=_axis_label(matrix),
+        series=series,
+        cards=cards,
+        notes=notes,
+        csv_url=csv_url(conversation_id, component) if conversation_id else None,
     )
+
+
+# --------------------------------------------------------------------------- CSV (§5.7)
+
+
+def _csv_value(value: float | None) -> str:
+    # repr() is the shortest text that parses back to the identical float (JS Number() included), so
+    # formatting the exported value with the shared UI formatter gives exactly the displayed value.
+    return "" if value is None else repr(float(value))
+
+
+def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
+    """The same resolved rows and columns the component shows, one line per (row, column), at full
+    precision with unit and status columns. Comment lines carry the evidence id, versions, periods and
+    attribution."""
+    columns, rows, excluded = _apply_view(matrix, component)
+    eid = matrix.evidence_id or component.evidence_id
+    out = io.StringIO()
+    out.write(f"# Evidence {eid} ({matrix.kind.value}) generated {matrix.generated_at.isoformat()}\n")
+    for c in columns:
+        period = f"{c.period.start.isoformat()} to {c.period.end.isoformat()}" if c.period else "n/a"
+        version = c.dataset_version or "n/a"
+        digits = SIGNIFICANT_DIGITS_BY_UNIT.get(c.unit)
+        display = f"{digits} significant digits" if digits else f"{c.decimals} decimals"
+        out.write(
+            f"# Column {c.key}: {c.label} [{c.unit}] | source {c.source} {version} | period {period}"
+            f" | displayed with {display}\n"
+        )
+    for s in matrix.sources:
+        accessed = s.accessed_at.isoformat() if s.accessed_at else "n/a"
+        out.write(
+            f"# Source {s.name} | version {s.dataset_version or 'n/a'} | accessed {accessed} | {s.url}\n"
+        )
+        out.write(f"# Attribution: {s.attribution_text}\n")
+    for e in excluded:
+        out.write(f"# Excluded {e.hub_id}: {e.reason}\n")
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(CSV_FIELDS)
+    for r in rows:
+        for c in columns:
+            cell = r.cells.get(c.key)
+            if cell is None:
+                continue
+            writer.writerow(
+                (
+                    "" if r.rank is None else r.rank,
+                    r.hub_id,
+                    r.hub_name,
+                    r.hazard.value if r.hazard else "",
+                    r.period_label or "",
+                    c.key,
+                    c.label,
+                    c.unit,
+                    _csv_value(cell.value),
+                    cell.status.value,
+                    "" if cell.coverage is None else cell.coverage.valid_days,
+                    "" if cell.coverage is None else cell.coverage.expected_days,
+                )
+            )
+    return out.getvalue()
+
+
+def evidence_csv(db_path: Path, conversation_id: str, component: TableComponent) -> str | None:
+    """CSV of one evidence item of this conversation, or None if it does not exist here."""
+    raw = store.get_evidence(db_path, conversation_id, [component.evidence_id]).get(component.evidence_id)
+    if raw is None:
+        return None
+    return matrix_csv(Matrix.model_validate_json(raw), component)
+
+
+# --------------------------------------------------------------------------- run view
+
+
+# QA-05: the expandable Limitations section is the canonical place for methodological limitations. A model
+# caveat that restates one of this run's limitations is dropped so the same disclosure is not repeated.
+_LIMITATION_PHRASES: dict[LimitationCode, tuple[str, ...]] = {
+    LimitationCode.BUILDING_INDEX_NOT_DISRUPTION: (
+        "not a probability",
+        "not a disruption",
+        "disruption probability",
+        "shutdown probability",
+        "probability of disruption",
+        "probability of logistics disruption",
+        "not a forecast",
+    ),
+    LimitationCode.RELEASE_BASED_ESTIMATE: ("release-based", "release based", "particular year", "long-term"),
+    LimitationCode.COUNTY_LEVEL_PROXY: ("county level", "county-level", "whole county", "specific facility"),
+    LimitationCode.POTENTIAL_HAZARD_OVERLAP: ("overlap", "more than one hazard", "double count"),
+    LimitationCode.NOT_APPLICABLE_COUNTED_AS_ZERO: ("not applicable",),
+    LimitationCode.IFLD_DOMINANT: ("inland flood", "inland-flood"),
+    LimitationCode.INCOMPLETE_DATA: ("insufficient data", "unavailable"),
+    LimitationCode.DESCRIPTIVE_NOT_TREND: ("descriptive", "not a trend", "established trend"),
+    LimitationCode.MODELLED_WEATHER: ("era5", "reanalysis", "station"),
+}
+
+
+def dedupe_caveats(caveats: list[str], limitations: list[LimitationView]) -> list[str]:
+    """Drop caveats that repeat a shown limitation (by its code's key phrases or near-identical text) or
+    another caveat. Caveats about anything else are kept as written."""
+    shown = {lim.code for lim in limitations}
+    texts = [lim.text.lower() for lim in limitations]
+    kept: list[str] = []
+    for caveat in caveats:
+        low = caveat.lower()
+        repeats_limitation = any(
+            phrase in low for code in shown for phrase in _LIMITATION_PHRASES.get(code, ())
+        ) or any(SequenceMatcher(None, low, t).ratio() > 0.75 for t in texts)
+        if not repeats_limitation and low not in (k.lower() for k in kept):
+            kept.append(caveat)
+    return kept
 
 
 def _sources(matrices: list[Matrix]) -> list[SourceRef]:
@@ -138,9 +469,11 @@ def build_run_view(db_path: Path, run_id: str) -> RunView:
         }
         matrices = [evidence[i] for i in ids if i in evidence]
         components = [
-            resolve_table(evidence[c.evidence_id], c) for c in answer.components if c.evidence_id in evidence
+            resolve_component(evidence[c.evidence_id], c, conversation_id)
+            for c in answer.components
+            if c.evidence_id in evidence
         ]
-    else:  # partial or failed run: show whatever evidence this run produced, as plain tables
+    else:  # partial or failed run: show whatever evidence this run produced, as plain tables, no LLM text
         own = store.run_evidence_ids(db_path, run_id)
         evidence = {
             k: Matrix.model_validate_json(v)
@@ -148,10 +481,13 @@ def build_run_view(db_path: Path, run_id: str) -> RunView:
         }
         matrices = [evidence[i] for i in own if i in evidence]
         components = [
-            resolve_table(m, TableComponent(evidence_id=m.evidence_id or "", title="Partial result"))
+            resolve_component(
+                m, TableComponent(evidence_id=m.evidence_id or "", title="Partial result"), conversation_id
+            )
             for m in matrices
             if m.columns
         ]
+    limitations = _limitations(matrices)
     return RunView(
         run_id=run["id"],
         conversation_id=conversation_id,
@@ -160,10 +496,11 @@ def build_run_view(db_path: Path, run_id: str) -> RunView:
         status=RunStatus(run["status"]),
         answer_markdown=answer.answer if answer else None,
         premise_check=answer.premise_check if answer else None,
-        caveats=answer.caveats if answer else [],
+        caveats=dedupe_caveats(answer.caveats, limitations) if answer else [],
+        suggestions=answer.suggestions if answer else [],
         components=components,
         sources=_sources(matrices),
-        limitations=_limitations(matrices),
+        limitations=limitations,
         trace=_trace(db_path, run_id, run["usage_json"], run["started_at"], run["finished_at"]),
         error=RunError.model_validate_json(run["error_json"]) if run["error_json"] else None,
     )

@@ -1,61 +1,61 @@
 import type { ReactNode } from 'react'
+import { parseMarkdown, type Block, type Inline } from '../markdown'
 
-// Minimal, safe Markdown subset for model text (paragraphs, bullet/numbered lists, headings, **bold**,
-// `code`). Rendered as React nodes, never as HTML, so model output cannot inject markup. No dependency.
-
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>
+function renderInline(content: Inline[]): ReactNode[] {
+  return content.map((node, i) => {
+    switch (node.kind) {
+      case 'strong':
+        return <strong key={i}>{renderInline(node.children)}</strong>
+      case 'em':
+        return <em key={i}>{renderInline(node.children)}</em>
+      case 'code':
+        return (
+          <code key={i} className="rounded bg-slate-100 px-1 text-[0.9em]">
+            {node.text}
+          </code>
+        )
+      default:
+        return node.text
     }
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return (
-        <code key={i} className="rounded bg-slate-100 px-1 text-[0.9em]">
-          {part.slice(1, -1)}
-        </code>
-      )
-    }
-    return part
   })
 }
 
-const BULLET = /^\s*[-*]\s+/
-const NUMBERED = /^\s*\d+[.)]\s+/
+const HEADING_CLASS = [
+  'text-base font-semibold',
+  'text-base font-semibold',
+  'text-sm font-semibold',
+]
 
-export function Markdown({ text }: { text: string }) {
-  const blocks = text.trim().split(/\n\s*\n/)
+export function MarkdownBlocks({ blocks }: { blocks: Block[] }) {
   return (
     <div className="space-y-3 leading-relaxed">
       {blocks.map((block, i) => {
-        const lines = block.split('\n').filter((l) => l.trim() !== '')
-        if (lines.length > 0 && lines.every((l) => BULLET.test(l))) {
+        if (block.kind === 'heading') {
+          const cls = HEADING_CLASS[Math.min(block.level, 3) - 1]
           return (
-            <ul key={i} className="list-disc space-y-1 pl-5">
-              {lines.map((l, j) => (
-                <li key={j}>{inline(l.replace(BULLET, ''))}</li>
-              ))}
-            </ul>
-          )
-        }
-        if (lines.length > 0 && lines.every((l) => NUMBERED.test(l))) {
-          return (
-            <ol key={i} className="list-decimal space-y-1 pl-5">
-              {lines.map((l, j) => (
-                <li key={j}>{inline(l.replace(NUMBERED, ''))}</li>
-              ))}
-            </ol>
-          )
-        }
-        const heading = /^#{1,4}\s+(.*)$/.exec(lines[0] ?? '')
-        if (heading && lines.length === 1) {
-          return (
-            <p key={i} className="font-semibold">
-              {inline(heading[1])}
+            <p key={i} role="heading" aria-level={block.level} className={`${cls} text-slate-900`}>
+              {renderInline(block.content)}
             </p>
           )
         }
-        return <p key={i}>{inline(lines.join(' '))}</p>
+        if (block.kind === 'list') {
+          const items = block.items.map((item, j) => <li key={j}>{renderInline(item)}</li>)
+          return block.ordered ? (
+            <ol key={i} className="list-decimal space-y-1 pl-5">
+              {items}
+            </ol>
+          ) : (
+            <ul key={i} className="list-disc space-y-1 pl-5">
+              {items}
+            </ul>
+          )
+        }
+        return <p key={i}>{renderInline(block.content)}</p>
       })}
     </div>
   )
+}
+
+export function Markdown({ text }: { text: string }) {
+  return <MarkdownBlocks blocks={parseMarkdown(text)} />
 }

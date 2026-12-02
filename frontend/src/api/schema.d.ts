@@ -21,6 +21,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evidence Csv
+         * @description CSV of one evidence item with the same view options as the component (§5.7). `view` is the
+         *     component JSON from `csv_url`; without it the whole matrix is exported.
+         */
+        get: operations["evidence_csv_api_conversations__conversation_id__evidence__evidence_id__csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -91,6 +112,29 @@ export interface components {
          * @enum {string}
          */
         CellStatus: "value" | "zero" | "not_applicable" | "insufficient_data" | "unavailable";
+        /**
+         * ChartPoint
+         * @description One plotted value: an evidence cell placed at a category (hub, period or hazard). Copied, never
+         *     recomputed.
+         */
+        ChartPoint: {
+            cell: components["schemas"]["Cell"];
+            /** Label */
+            label: string;
+        };
+        /** ChartSeries */
+        ChartSeries: {
+            /** Column Key */
+            column_key: string;
+            /** Hub Id */
+            hub_id?: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Points */
+            points: components["schemas"]["ChartPoint"][];
+        };
         /** Conversation */
         Conversation: {
             /**
@@ -120,6 +164,11 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /**
+         * Dimension
+         * @enum {string}
+         */
+        Dimension: "physical_asset_risk" | "disruption_exposure";
         /**
          * ErrorCode
          * @enum {string}
@@ -218,19 +267,60 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * MatrixKind
+         * @enum {string}
+         */
+        MatrixKind: "ranking" | "comparison" | "time_series" | "hub_breakdown" | "hub_list";
         /** MessageRequest */
         MessageRequest: {
             /** Text */
             text: string;
         };
+        /** MetricCard */
+        MetricCard: {
+            cell: components["schemas"]["Cell"];
+            /** Column Key */
+            column_key: string;
+            /** Decimals */
+            decimals: number;
+            hazard?: components["schemas"]["HazardCode"] | null;
+            /** Hub Id */
+            hub_id: string;
+            /** Hub Name */
+            hub_name: string;
+            /** Label */
+            label: string;
+            /** Period Label */
+            period_label?: string | null;
+            /** Unit */
+            unit: string;
+        };
+        /** PeriodRange */
+        PeriodRange: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
         /** ResolvedColumn */
         ResolvedColumn: {
             /** Decimals */
             decimals: number;
+            dimension?: components["schemas"]["Dimension"] | null;
             /** Key */
             key: string;
             /** Label */
             label: string;
+            period?: components["schemas"]["PeriodRange"] | null;
+            /** Significant Digits */
+            significant_digits?: number | null;
             /** Unit */
             unit: string;
         };
@@ -243,33 +333,54 @@ export interface components {
             dominant_hazard?: components["schemas"]["HazardCode"] | null;
             /** Dominant Share */
             dominant_share?: number | null;
+            hazard?: components["schemas"]["HazardCode"] | null;
             /** Hub Id */
             hub_id: string;
             /** Hub Name */
             hub_name: string;
+            /** Period Label */
+            period_label?: string | null;
             /** Rank */
             rank?: number | null;
             /** Tied With */
             tied_with?: string[];
         };
-        /** ResolvedTable */
+        /**
+         * ResolvedTable
+         * @description One resolved component of any type (docs/architecture.md §5.5). `columns`/`rows` always hold the
+         *     resolved view (they are what the table and the CSV export show); charts add `series`, metric cards add
+         *     `cards`. The class name is kept from M1 so the schema stays additive.
+         */
         ResolvedTable: {
+            /** Axis Label */
+            axis_label?: string | null;
+            /** Cards */
+            cards?: components["schemas"]["MetricCard"][];
             /** Columns */
             columns: components["schemas"]["ResolvedColumn"][];
+            /** Csv Url */
+            csv_url?: string | null;
             /** Evidence Id */
             evidence_id: string;
             /** Excluded */
             excluded?: components["schemas"]["Exclusion"][];
+            matrix_kind?: components["schemas"]["MatrixKind"] | null;
+            /** Notes */
+            notes?: string[];
             /** Rows */
             rows: components["schemas"]["ResolvedRow"][];
+            /** Series */
+            series?: components["schemas"]["ChartSeries"][];
+            /** Subtitle */
+            subtitle?: string | null;
             /** Title */
             title: string;
             /**
              * Type
              * @default table
-             * @constant
+             * @enum {string}
              */
-            type: "table";
+            type: "table" | "bar_chart" | "line_chart" | "metric_cards" | "breakdown";
         };
         /** RunError */
         RunError: {
@@ -306,6 +417,8 @@ export interface components {
             /** Sources */
             sources?: components["schemas"]["SourceRef"][];
             status: components["schemas"]["RunStatus"];
+            /** Suggestions */
+            suggestions?: string[];
             trace?: components["schemas"]["TraceView"];
             /** User Text */
             user_text: string;
@@ -417,6 +530,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evidence_csv_api_conversations__conversation_id__evidence__evidence_id__csv_get: {
+        parameters: {
+            query?: {
+                view?: string | null;
+            };
+            header?: never;
+            path: {
+                conversation_id: string;
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The component's view as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */

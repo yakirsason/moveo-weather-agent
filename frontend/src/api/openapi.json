@@ -45,6 +45,66 @@
         "title": "CellStatus",
         "type": "string"
       },
+      "ChartPoint": {
+        "description": "One plotted value: an evidence cell placed at a category (hub, period or hazard). Copied, never\nrecomputed.",
+        "properties": {
+          "cell": {
+            "$ref": "#/components/schemas/Cell"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "cell"
+        ],
+        "title": "ChartPoint",
+        "type": "object"
+      },
+      "ChartSeries": {
+        "properties": {
+          "column_key": {
+            "title": "Column Key",
+            "type": "string"
+          },
+          "hub_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ChartPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "column_key",
+          "points"
+        ],
+        "title": "ChartSeries",
+        "type": "object"
+      },
       "Conversation": {
         "properties": {
           "created_at": {
@@ -113,6 +173,14 @@
         },
         "title": "CreateConversationRequest",
         "type": "object"
+      },
+      "Dimension": {
+        "enum": [
+          "physical_asset_risk",
+          "disruption_exposure"
+        ],
+        "title": "Dimension",
+        "type": "string"
       },
       "ErrorCode": {
         "enum": [
@@ -347,6 +415,17 @@
         "title": "LimitationView",
         "type": "object"
       },
+      "MatrixKind": {
+        "enum": [
+          "ranking",
+          "comparison",
+          "time_series",
+          "hub_breakdown",
+          "hub_list"
+        ],
+        "title": "MatrixKind",
+        "type": "string"
+      },
       "MessageRequest": {
         "additionalProperties": false,
         "properties": {
@@ -363,11 +442,104 @@
         "title": "MessageRequest",
         "type": "object"
       },
+      "MetricCard": {
+        "properties": {
+          "cell": {
+            "$ref": "#/components/schemas/Cell"
+          },
+          "column_key": {
+            "title": "Column Key",
+            "type": "string"
+          },
+          "decimals": {
+            "title": "Decimals",
+            "type": "integer"
+          },
+          "hazard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub_id": {
+            "title": "Hub Id",
+            "type": "string"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "period_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Label"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hub_id",
+          "hub_name",
+          "column_key",
+          "label",
+          "unit",
+          "decimals",
+          "cell"
+        ],
+        "title": "MetricCard",
+        "type": "object"
+      },
+      "PeriodRange": {
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "PeriodRange",
+        "type": "object"
+      },
       "ResolvedColumn": {
         "properties": {
           "decimals": {
             "title": "Decimals",
             "type": "integer"
+          },
+          "dimension": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Dimension"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "key": {
             "title": "Key",
@@ -376,6 +548,27 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "significant_digits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Significant Digits"
           },
           "unit": {
             "title": "Unit",
@@ -421,6 +614,16 @@
             ],
             "title": "Dominant Share"
           },
+          "hazard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hub_id": {
             "title": "Hub Id",
             "type": "string"
@@ -428,6 +631,17 @@
           "hub_name": {
             "title": "Hub Name",
             "type": "string"
+          },
+          "period_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Label"
           },
           "rank": {
             "anyOf": [
@@ -457,13 +671,43 @@
         "type": "object"
       },
       "ResolvedTable": {
+        "description": "One resolved component of any type (docs/architecture.md \u00a75.5). `columns`/`rows` always hold the\nresolved view (they are what the table and the CSV export show); charts add `series`, metric cards add\n`cards`. The class name is kept from M1 so the schema stays additive.",
         "properties": {
+          "axis_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis Label"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/MetricCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
           "columns": {
             "items": {
               "$ref": "#/components/schemas/ResolvedColumn"
             },
             "title": "Columns",
             "type": "array"
+          },
+          "csv_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csv Url"
           },
           "evidence_id": {
             "title": "Evidence Id",
@@ -476,6 +720,23 @@
             "title": "Excluded",
             "type": "array"
           },
+          "matrix_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatrixKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/ResolvedRow"
@@ -483,13 +744,37 @@
             "title": "Rows",
             "type": "array"
           },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/ChartSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
           "title": {
             "title": "Title",
             "type": "string"
           },
           "type": {
-            "const": "table",
             "default": "table",
+            "enum": [
+              "table",
+              "bar_chart",
+              "line_chart",
+              "metric_cards",
+              "breakdown"
+            ],
             "title": "Type",
             "type": "string"
           }
@@ -611,6 +896,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestions",
+            "type": "array"
           },
           "trace": {
             "$ref": "#/components/schemas/TraceView"
@@ -926,6 +1218,67 @@
           }
         },
         "summary": "Create Conversation"
+      }
+    },
+    "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv": {
+      "get": {
+        "description": "CSV of one evidence item with the same view options as the component (\u00a75.7). `view` is the\ncomponent JSON from `csv_url`; without it the whole matrix is exported.",
+        "operationId": "evidence_csv_api_conversations__conversation_id__evidence__evidence_id__csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The component's view as CSV"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evidence Csv"
       }
     },
     "/api/conversations/{conversation_id}/messages": {

@@ -1,0 +1,371 @@
+"""Presentation (M6): every component type is resolved generically from the Matrix shape, values are copied
+from evidence (never recomputed), incompatible components are rejected, and the CSV export carries the same
+view at full precision. Also writes/compares the CSV-parity fixture used by the frontend formatter test."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pytest
+
+from app import presentation
+from app.contracts import (
+    Cell,
+    CellStatus,
+    Column,
+    ComparisonContext,
+    Coverage,
+    Dimension,
+    DominantHazard,
+    Exclusion,
+    HazardCode,
+    HubBreakdownContext,
+    LimitationCode,
+    Matrix,
+    MatrixKind,
+    PeriodRange,
+    RankingContext,
+    Row,
+    SourceRef,
+    TableComponent,
+    TimeSeriesContext,
+)
+
+GENERATED = datetime(2026, 12, 2, tzinfo=UTC)
+PARITY_DIR = Path(__file__).resolve().parents[2] / "frontend" / "src" / "test" / "fixtures"
+FEMA_SOURCE = SourceRef(
+    name="FEMA National Risk Index (Counties)",
+    dataset_version="December 2025",
+    url="https://example.invalid/fema",
+    accessed_at=GENERATED,
+    attribution_text="This product uses the FEMA National Risk Index ...",
+)
+
+
+def _col(key: str, label: str, unit: str = "%/yr", decimals: int = 4, **kw: object) -> Column:
+    return Column.model_validate(
+        {
+            "key": key,
+            "metric_id": key.split(":")[0],
+            "label": label,
+            "unit": unit,
+            "dimension": Dimension.PHYSICAL_ASSET_RISK,
+            "source": "FEMA NRI",
+            "dataset_version": "December 2025",
+            "decimals": decimals,
+            **kw,
+        }
+    )
+
+
+def _v(value: float | None, status: CellStatus = CellStatus.VALUE, coverage: Coverage | None = None) -> Cell:
+    return Cell(value=value, status=status, coverage=coverage)
+
+
+def ranking() -> Matrix:
+    key = "aggregate_building_loss_rate"
+    values = [
+        ("houston", "Houston, TX", 0.1894784115786227, 1),
+        ("miami", "Miami, FL", 0.16371354366511184, 2),
+        ("st_louis", "St. Louis, MO", 0.14186180460779274, 3),
+        ("denver", "Denver, CO", 0.1 + 0.2, 4),  # 0.30000000000000004: full precision must survive CSV
+        ("chicago", "Chicago, IL", 1e-07, 5),
+        ("detroit", "Detroit, MI", 0.0, 6),
+    ]
+    rows = [
+        Row(
+            hub_id=h,
+            hub_name=n,
+            rank=r,
+            cells={key: _v(v, CellStatus.ZERO if v == 0 else CellStatus.VALUE)},
+        )
+        for h, n, v, r in values
+    ]
+    return Matrix(
+        evidence_id="E1",
+        kind=MatrixKind.RANKING,
+        columns=[_col(key, "Building-loss index")],
+        rows=rows,
+        context=RankingContext(
+            sort_column=key, dominant={"houston": DominantHazard(hazard=HazardCode.IFLD, share=0.62)}
+        ),
+        excluded=[Exclusion(hub_id="dallas", reason="no comparable value (insufficient_data)")],
+        limitation_codes=[LimitationCode.BUILDING_INDEX_NOT_DISRUPTION],
+        sources=[FEMA_SOURCE],
+        generated_at=GENERATED,
+    )
+
+
+def comparison() -> Matrix:
+    cols = [
+        _col("building_loss_rate:HRCN", "Building loss rate - Hurricane", decimals=6),
+        _col("building_loss_rate:IFLD", "Building loss rate - Inland Flooding", decimals=6),
+        _col("hazard_frequency:HRCN", "Hurricane frequency", unit="events/yr", decimals=3),
+    ]
+    rows = [
+        Row(
+            hub_id="miami",
+            hub_name="Miami, FL",
+            cells={
+                cols[0].key: _v(0.08069312333480552),
+                cols[1].key: _v(0.012345678901234),
+                cols[2].key: _v(0.6),
+            },
+        ),
+        Row(
+            hub_id="houston",
+            hub_name="Houston, TX",
+            cells={
+                cols[0].key: _v(0.05102848699428368),
+                cols[1].key: _v(0.11),
+                cols[2].key: _v(None, CellStatus.NOT_APPLICABLE),
+            },
+        ),
+    ]
+    return Matrix(
+        evidence_id="E2",
+        kind=MatrixKind.COMPARISON,
+        columns=cols,
+        rows=rows,
+        context=ComparisonContext(),
+        generated_at=GENERATED,
+    )
+
+
+def time_series() -> Matrix:
+    period = PeriodRange(start=date(2021, 1, 1), end=date(2025, 12, 31))
+    col = _col("total_snowfall", "Total snowfall", unit="cm", decimals=1, period=period, group_by="year")
+    col = col.model_copy(update={"dimension": Dimension.DISRUPTION_EXPOSURE, "source": "Open-Meteo ERA5"})
+    rows = []
+    for hub_id, name, base in (("denver", "Denver, CO", 100.0), ("miami", "Miami, FL", 0.0)):
+        for i, year in enumerate(range(2021, 2026)):
+            value = base + i * 3.25 if base else 0.0
+            status = CellStatus.ZERO if value == 0 else CellStatus.VALUE
+            cov = Coverage(valid_days=360 if year == 2025 else 365, expected_days=365)
+            rows.append(
+                Row(
+                    hub_id=hub_id,
+                    hub_name=name,
+                    period_label=str(year),
+                    cells={col.key: _v(value, status, cov)},
+                )
+            )
+    return Matrix(
+        evidence_id="E3",
+        kind=MatrixKind.TIME_SERIES,
+        columns=[col],
+        rows=rows,
+        context=TimeSeriesContext(group_by="year"),
+        limitation_codes=[LimitationCode.DESCRIPTIVE_NOT_TREND],
+        generated_at=GENERATED,
+    )
+
+
+def breakdown() -> Matrix:
+    col = _col("building_loss_rate", "Building loss rate", decimals=6)
+    rows = [
+        Row(hub_id="houston", hub_name="Houston, TX", hazard=h, cells={col.key: _v(v)})
+        for h, v in ((HazardCode.IFLD, 0.117), (HazardCode.HRCN, 0.051), (HazardCode.TRND, 0.004))
+    ]
+    rows.append(
+        Row(
+            hub_id="houston",
+            hub_name="Houston, TX",
+            hazard=HazardCode.CWAV,
+            cells={col.key: _v(None, CellStatus.INSUFFICIENT_DATA)},
+        )
+    )
+    return Matrix(
+        evidence_id="E4",
+        kind=MatrixKind.HUB_BREAKDOWN,
+        columns=[col],
+        rows=rows,
+        context=HubBreakdownContext(hub_id="houston"),
+        generated_at=GENERATED,
+    )
+
+
+def comp(type_: str, eid: str, **kw: object) -> TableComponent:
+    return TableComponent.model_validate({"type": type_, "evidence_id": eid, **kw})
+
+
+# --------------------------------------------------------------------------- resolution
+
+
+def test_table_view_copies_evidence_and_keeps_exclusions():
+    m = ranking()
+    t = presentation.resolve_component(m, comp("table", "E1", top_n=3), "c1")
+    assert [r.hub_id for r in t.rows] == ["houston", "miami", "st_louis"]
+    assert [r.cells["aggregate_building_loss_rate"] for r in t.rows] == [
+        r.cells["aggregate_building_loss_rate"] for r in m.rows[:3]
+    ]
+    assert t.rows[0].dominant_hazard == HazardCode.IFLD and t.rows[0].dominant_share == 0.62
+    assert t.excluded == m.excluded
+    assert t.matrix_kind == MatrixKind.RANKING
+    assert t.subtitle == "%/yr | FEMA NRI December 2025"
+    assert t.csv_url is not None and t.csv_url.startswith("/api/conversations/c1/evidence/E1.csv?view=")
+
+
+def test_bar_chart_series_are_the_evidence_cells():
+    m = ranking()
+    chart = presentation.resolve_component(m, comp("bar_chart", "E1"))
+    assert chart.axis_label == "Hub"
+    assert len(chart.series) == 1
+    points = chart.series[0].points
+    assert [p.label for p in points] == [r.hub_name for r in m.rows]
+    assert [p.cell for p in points] == [r.cells["aggregate_building_loss_rate"] for r in m.rows]
+
+
+def test_chart_never_mixes_units_and_reports_missing_values():
+    chart = presentation.resolve_component(comparison(), comp("bar_chart", "E2"))
+    assert [s.column_key for s in chart.series] == ["building_loss_rate:HRCN", "building_loss_rate:IFLD"]
+    assert any("Hurricane frequency" in n for n in chart.notes)  # different unit: left out, not merged
+    # the table (and CSV) of the same view still has every column
+    assert [c.key for c in chart.columns] == [c.key for c in comparison().columns]
+
+
+def test_line_chart_one_series_per_hub_over_periods():
+    m = time_series()
+    chart = presentation.resolve_component(m, comp("line_chart", "E3"))
+    assert chart.axis_label == "Period"
+    assert [s.hub_id for s in chart.series] == ["denver", "miami"]
+    assert [p.label for p in chart.series[0].points] == ["2021", "2022", "2023", "2024", "2025"]
+    assert chart.series[0].points[-1].cell.coverage == Coverage(valid_days=360, expected_days=365)
+    assert chart.series[1].points[0].cell.status == CellStatus.ZERO
+    assert "2021-01-01 to 2025-12-31" in (chart.subtitle or "") and "by year" in (chart.subtitle or "")
+    assert chart.rows[0].period_label == "2021"
+
+
+def test_breakdown_points_are_hazards_and_missing_values_are_noted():
+    chart = presentation.resolve_component(breakdown(), comp("breakdown", "E4"))
+    assert chart.axis_label == "Hazard"
+    assert [p.label for p in chart.series[0].points][:2] == ["Inland Flooding", "Hurricane"]
+    assert chart.series[0].points[-1].cell.value is None  # insufficient data is never 0
+    assert any("Cold Wave (insufficient data)" in n for n in chart.notes)
+    assert chart.rows[0].hazard == HazardCode.IFLD
+
+
+def test_metric_cards_one_card_per_value():
+    cards = presentation.resolve_component(comparison(), comp("metric_cards", "E2", hub_ids=["miami"]))
+    assert len(cards.cards) == 3
+    assert cards.cards[0].hub_name == "Miami, FL"
+    assert cards.cards[0].cell == comparison().rows[0].cells["building_loss_rate:HRCN"]
+
+
+@pytest.mark.parametrize(
+    ("matrix", "component", "fragment"),
+    [
+        (ranking, comp("line_chart", "E1"), "line_chart needs a time_series"),
+        (ranking, comp("breakdown", "E1"), "breakdown needs a hub_breakdown"),
+        (time_series, comp("metric_cards", "E3"), "metric_cards would show 10 values (max 6)"),
+    ],
+)
+def test_incompatible_components_are_rejected(matrix, component, fragment, monkeypatch):
+    monkeypatch.setattr(presentation, "MAX_METRIC_CARDS", 6)
+    assert fragment in (presentation.component_problem(matrix(), component) or "")
+
+
+@pytest.mark.parametrize(
+    ("matrix", "component"),
+    [
+        (ranking, comp("bar_chart", "E1")),
+        (ranking, comp("table", "E1")),
+        (time_series, comp("line_chart", "E3")),
+        (time_series, comp("bar_chart", "E3")),
+        (breakdown, comp("breakdown", "E4")),
+        (comparison, comp("metric_cards", "E2")),
+    ],
+)
+def test_compatible_components_pass(matrix, component):
+    assert presentation.component_problem(matrix(), component) is None
+
+
+# --------------------------------------------------------------------------- CSV
+
+
+def _csv_rows(text: str) -> list[dict[str, str]]:
+    lines = [line for line in text.splitlines() if not line.startswith("#")]
+    return list(csv.DictReader(io.StringIO("\n".join(lines))))
+
+
+def test_csv_has_header_comments_and_full_precision_values():
+    m = ranking()
+    text = presentation.matrix_csv(m, comp("table", "E1"))
+    comments = [line for line in text.splitlines() if line.startswith("#")]
+    assert comments[0].startswith("# Evidence E1 (ranking)")
+    assert any("FEMA NRI December 2025" in c for c in comments)
+    assert any(c.startswith("# Attribution: This product uses the FEMA") for c in comments)
+    assert any("Excluded dallas" in c for c in comments)
+    rows = _csv_rows(text)
+    assert [float(r["value"]) for r in rows] == [
+        r.cells["aggregate_building_loss_rate"].value for r in m.rows
+    ]
+    assert rows[3]["value"] == "0.30000000000000004"
+    assert rows[5]["status"] == "zero"
+
+
+def test_csv_follows_the_component_view_and_keeps_status_and_coverage():
+    text = presentation.matrix_csv(comparison(), comp("table", "E2", hub_ids=["houston"]))
+    rows = _csv_rows(text)
+    assert {r["hub_id"] for r in rows} == {"houston"}
+    na = next(r for r in rows if r["column_key"] == "hazard_frequency:HRCN")
+    assert na["value"] == "" and na["status"] == "not_applicable"
+    ts = _csv_rows(presentation.matrix_csv(time_series(), comp("line_chart", "E3")))
+    assert ts[4]["period"] == "2025" and (ts[4]["valid_days"], ts[4]["expected_days"]) == ("360", "365")
+
+
+def _parity_payload() -> tuple[str, str]:
+    """(RunView component JSON, CSV) for the same views: the frontend test formats both with the shared
+    formatter and requires identical text (CSV parity, docs/architecture.md §5.7)."""
+    views = [
+        (ranking(), comp("table", "E1")),
+        (comparison(), comp("table", "E2")),
+        (time_series(), comp("line_chart", "E3")),
+        (breakdown(), comp("breakdown", "E4")),
+    ]
+    components = [presentation.resolve_component(m, c, "parity").model_dump(mode="json") for m, c in views]
+    csvs = {c.evidence_id: presentation.matrix_csv(m, c) for m, c in views}
+    return json.dumps(components, indent=2, sort_keys=True) + "\n", json.dumps(csvs, indent=2) + "\n"
+
+
+def test_csv_parity_fixture_is_current():
+    components, csvs = _parity_payload()
+    if os.environ.get("UPDATE_PARITY_FIXTURES"):
+        PARITY_DIR.mkdir(parents=True, exist_ok=True)
+        (PARITY_DIR / "parity-components.json").write_text(components, encoding="utf-8")
+        (PARITY_DIR / "parity-csv.json").write_text(csvs, encoding="utf-8")
+    assert (PARITY_DIR / "parity-components.json").read_text(encoding="utf-8") == components, (
+        "Run UPDATE_PARITY_FIXTURES=1 pytest tests/test_presentation.py"
+    )
+    assert (PARITY_DIR / "parity-csv.json").read_text(encoding="utf-8") == csvs
+
+
+# --------------------------------------------------------------------------- QA-05, QA-07
+
+
+def test_loss_rates_use_significant_digits_other_units_use_decimals():
+    rate = presentation.resolve_component(ranking(), comp("table", "E1")).columns[0]
+    assert rate.significant_digits == 3 and rate.decimals == 4  # registry decimals stay in the contract
+    snow = presentation.resolve_component(time_series(), comp("table", "E3")).columns[0]
+    assert snow.significant_digits is None and snow.decimals == 1
+    assert "displayed with 3 significant digits" in presentation.matrix_csv(ranking(), comp("table", "E1"))
+
+
+def test_caveats_that_repeat_a_shown_limitation_are_dropped():
+    lims = presentation._limitations([ranking()])  # BUILDING_INDEX_NOT_DISRUPTION
+    caveats = [
+        "This index is not a probability of disruption.",
+        "Facility elevation was not considered.",
+        "Facility elevation was not considered.",
+        lims[0].text,
+    ]
+    assert presentation.dedupe_caveats(caveats, lims) == ["Facility elevation was not considered."]
+    # a caveat about a limitation that is NOT shown in this run is kept
+    assert presentation.dedupe_caveats(["Trends are descriptive only."], lims) == [
+        "Trends are descriptive only."
+    ]

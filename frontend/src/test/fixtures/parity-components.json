@@ -1,0 +1,726 @@
+[
+  {
+    "axis_label": "Hub",
+    "cards": [],
+    "columns": [
+      {
+        "decimals": 4,
+        "dimension": "physical_asset_risk",
+        "key": "aggregate_building_loss_rate",
+        "label": "Building-loss index",
+        "period": null,
+        "significant_digits": 3,
+        "unit": "%/yr"
+      }
+    ],
+    "csv_url": "/api/conversations/parity/evidence/E1.csv?view=%7B%22type%22%3A%22table%22%2C%22evidence_id%22%3A%22E1%22%7D",
+    "evidence_id": "E1",
+    "excluded": [
+      {
+        "hub_id": "dallas",
+        "reason": "no comparable value (insufficient_data)"
+      }
+    ],
+    "matrix_kind": "ranking",
+    "notes": [],
+    "rows": [
+      {
+        "cells": {
+          "aggregate_building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.1894784115786227
+          }
+        },
+        "dominant_hazard": "IFLD",
+        "dominant_share": 0.62,
+        "hazard": null,
+        "hub_id": "houston",
+        "hub_name": "Houston, TX",
+        "period_label": null,
+        "rank": 1,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "aggregate_building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.16371354366511184
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": null,
+        "rank": 2,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "aggregate_building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.14186180460779274
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "st_louis",
+        "hub_name": "St. Louis, MO",
+        "period_label": null,
+        "rank": 3,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "aggregate_building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.30000000000000004
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "denver",
+        "hub_name": "Denver, CO",
+        "period_label": null,
+        "rank": 4,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "aggregate_building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 1e-07
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "chicago",
+        "hub_name": "Chicago, IL",
+        "period_label": null,
+        "rank": 5,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "aggregate_building_loss_rate": {
+            "coverage": null,
+            "status": "zero",
+            "value": 0.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "detroit",
+        "hub_name": "Detroit, MI",
+        "period_label": null,
+        "rank": 6,
+        "tied_with": []
+      }
+    ],
+    "series": [],
+    "subtitle": "%/yr | FEMA NRI December 2025",
+    "title": "Building-loss index",
+    "type": "table"
+  },
+  {
+    "axis_label": "Hub",
+    "cards": [],
+    "columns": [
+      {
+        "decimals": 6,
+        "dimension": "physical_asset_risk",
+        "key": "building_loss_rate:HRCN",
+        "label": "Building loss rate - Hurricane",
+        "period": null,
+        "significant_digits": 3,
+        "unit": "%/yr"
+      },
+      {
+        "decimals": 6,
+        "dimension": "physical_asset_risk",
+        "key": "building_loss_rate:IFLD",
+        "label": "Building loss rate - Inland Flooding",
+        "period": null,
+        "significant_digits": 3,
+        "unit": "%/yr"
+      },
+      {
+        "decimals": 3,
+        "dimension": "physical_asset_risk",
+        "key": "hazard_frequency:HRCN",
+        "label": "Hurricane frequency",
+        "period": null,
+        "significant_digits": null,
+        "unit": "events/yr"
+      }
+    ],
+    "csv_url": "/api/conversations/parity/evidence/E2.csv?view=%7B%22type%22%3A%22table%22%2C%22evidence_id%22%3A%22E2%22%7D",
+    "evidence_id": "E2",
+    "excluded": [],
+    "matrix_kind": "comparison",
+    "notes": [],
+    "rows": [
+      {
+        "cells": {
+          "building_loss_rate:HRCN": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.08069312333480552
+          },
+          "building_loss_rate:IFLD": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.012345678901234
+          },
+          "hazard_frequency:HRCN": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.6
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": null,
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "building_loss_rate:HRCN": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.05102848699428368
+          },
+          "building_loss_rate:IFLD": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.11
+          },
+          "hazard_frequency:HRCN": {
+            "coverage": null,
+            "status": "not_applicable",
+            "value": null
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "houston",
+        "hub_name": "Houston, TX",
+        "period_label": null,
+        "rank": null,
+        "tied_with": []
+      }
+    ],
+    "series": [],
+    "subtitle": "%/yr, events/yr | FEMA NRI December 2025",
+    "title": "Building loss rate - Hurricane, Building loss rate - Inland Flooding, Hurricane frequency",
+    "type": "table"
+  },
+  {
+    "axis_label": "Period",
+    "cards": [],
+    "columns": [
+      {
+        "decimals": 1,
+        "dimension": "disruption_exposure",
+        "key": "total_snowfall",
+        "label": "Total snowfall",
+        "period": {
+          "end": "2025-12-31",
+          "start": "2021-01-01"
+        },
+        "significant_digits": null,
+        "unit": "cm"
+      }
+    ],
+    "csv_url": "/api/conversations/parity/evidence/E3.csv?view=%7B%22type%22%3A%22line_chart%22%2C%22evidence_id%22%3A%22E3%22%7D",
+    "evidence_id": "E3",
+    "excluded": [],
+    "matrix_kind": "time_series",
+    "notes": [],
+    "rows": [
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "value",
+            "value": 100.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "denver",
+        "hub_name": "Denver, CO",
+        "period_label": "2021",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "value",
+            "value": 103.25
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "denver",
+        "hub_name": "Denver, CO",
+        "period_label": "2022",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "value",
+            "value": 106.5
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "denver",
+        "hub_name": "Denver, CO",
+        "period_label": "2023",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "value",
+            "value": 109.75
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "denver",
+        "hub_name": "Denver, CO",
+        "period_label": "2024",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 360
+            },
+            "status": "value",
+            "value": 113.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "denver",
+        "hub_name": "Denver, CO",
+        "period_label": "2025",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "zero",
+            "value": 0.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": "2021",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "zero",
+            "value": 0.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": "2022",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "zero",
+            "value": 0.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": "2023",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 365
+            },
+            "status": "zero",
+            "value": 0.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": "2024",
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "total_snowfall": {
+            "coverage": {
+              "expected_days": 365,
+              "valid_days": 360
+            },
+            "status": "zero",
+            "value": 0.0
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": null,
+        "hub_id": "miami",
+        "hub_name": "Miami, FL",
+        "period_label": "2025",
+        "rank": null,
+        "tied_with": []
+      }
+    ],
+    "series": [
+      {
+        "column_key": "total_snowfall",
+        "hub_id": "denver",
+        "key": "denver|total_snowfall",
+        "label": "Denver, CO",
+        "points": [
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "value",
+              "value": 100.0
+            },
+            "label": "2021"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "value",
+              "value": 103.25
+            },
+            "label": "2022"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "value",
+              "value": 106.5
+            },
+            "label": "2023"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "value",
+              "value": 109.75
+            },
+            "label": "2024"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 360
+              },
+              "status": "value",
+              "value": 113.0
+            },
+            "label": "2025"
+          }
+        ]
+      },
+      {
+        "column_key": "total_snowfall",
+        "hub_id": "miami",
+        "key": "miami|total_snowfall",
+        "label": "Miami, FL",
+        "points": [
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "zero",
+              "value": 0.0
+            },
+            "label": "2021"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "zero",
+              "value": 0.0
+            },
+            "label": "2022"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "zero",
+              "value": 0.0
+            },
+            "label": "2023"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 365
+              },
+              "status": "zero",
+              "value": 0.0
+            },
+            "label": "2024"
+          },
+          {
+            "cell": {
+              "coverage": {
+                "expected_days": 365,
+                "valid_days": 360
+              },
+              "status": "zero",
+              "value": 0.0
+            },
+            "label": "2025"
+          }
+        ]
+      }
+    ],
+    "subtitle": "cm | 2021-01-01 to 2025-12-31 | by year | Open-Meteo ERA5 December 2025",
+    "title": "Total snowfall",
+    "type": "line_chart"
+  },
+  {
+    "axis_label": "Hazard",
+    "cards": [],
+    "columns": [
+      {
+        "decimals": 6,
+        "dimension": "physical_asset_risk",
+        "key": "building_loss_rate",
+        "label": "Building loss rate",
+        "period": null,
+        "significant_digits": 3,
+        "unit": "%/yr"
+      }
+    ],
+    "csv_url": "/api/conversations/parity/evidence/E4.csv?view=%7B%22type%22%3A%22breakdown%22%2C%22evidence_id%22%3A%22E4%22%7D",
+    "evidence_id": "E4",
+    "excluded": [],
+    "matrix_kind": "hub_breakdown",
+    "notes": [
+      "No value to plot: Cold Wave (insufficient data)"
+    ],
+    "rows": [
+      {
+        "cells": {
+          "building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.117
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": "IFLD",
+        "hub_id": "houston",
+        "hub_name": "Houston, TX",
+        "period_label": null,
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.051
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": "HRCN",
+        "hub_id": "houston",
+        "hub_name": "Houston, TX",
+        "period_label": null,
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "building_loss_rate": {
+            "coverage": null,
+            "status": "value",
+            "value": 0.004
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": "TRND",
+        "hub_id": "houston",
+        "hub_name": "Houston, TX",
+        "period_label": null,
+        "rank": null,
+        "tied_with": []
+      },
+      {
+        "cells": {
+          "building_loss_rate": {
+            "coverage": null,
+            "status": "insufficient_data",
+            "value": null
+          }
+        },
+        "dominant_hazard": null,
+        "dominant_share": null,
+        "hazard": "CWAV",
+        "hub_id": "houston",
+        "hub_name": "Houston, TX",
+        "period_label": null,
+        "rank": null,
+        "tied_with": []
+      }
+    ],
+    "series": [
+      {
+        "column_key": "building_loss_rate",
+        "hub_id": null,
+        "key": "building_loss_rate",
+        "label": "Building loss rate",
+        "points": [
+          {
+            "cell": {
+              "coverage": null,
+              "status": "value",
+              "value": 0.117
+            },
+            "label": "Inland Flooding"
+          },
+          {
+            "cell": {
+              "coverage": null,
+              "status": "value",
+              "value": 0.051
+            },
+            "label": "Hurricane"
+          },
+          {
+            "cell": {
+              "coverage": null,
+              "status": "value",
+              "value": 0.004
+            },
+            "label": "Tornado"
+          },
+          {
+            "cell": {
+              "coverage": null,
+              "status": "insufficient_data",
+              "value": null
+            },
+            "label": "Cold Wave"
+          }
+        ]
+      }
+    ],
+    "subtitle": "%/yr | FEMA NRI December 2025",
+    "title": "Building loss rate",
+    "type": "breakdown"
+  }
+]
