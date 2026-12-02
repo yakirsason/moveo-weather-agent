@@ -127,6 +127,17 @@ Invalid arguments produce a corrective retry (`FunctionModel` test). The weather
 
 **Known risks:** Open-Meteo rate limits or outage → cache, warm-up command, stale-cache disclosure.
 
+### M2/M3 integration acceptance (owner review, 2026-12-02)
+
+Before M2 merges on top of M3, verify:
+- FEMA and weather metrics can be used together.
+- Weather comparisons across hubs and periods work (multi-period, `group_by` year/month → time series).
+- Weather-based numeric filters work (E15), and exclusions keep their reasons.
+- Different filters can't wrongly reuse earlier evidence (request key).
+- Partial-data comparisons follow the revised D34 comparability policy, with focused tests.
+- Numerical grounding (D36): the live case where Gemini derived a rank itself is rechecked live and covered by a regression test.
+- D31–D33 and D35 behave as decided (rolling/explicit/current-year periods; context-first period resolution; requested vs effective period and coverage kept; readable labels).
+
 ### M4: Conversations and evidence reuse
 
 **Objective:** natural multi-turn investigation (D18, A4, D27, P6, P7).

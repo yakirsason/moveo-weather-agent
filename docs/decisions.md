@@ -7,6 +7,7 @@
 | A1–A8: Phase 2 architecture amendments | **Approved** 2026-12-02 (Phase 3). A4, A5 and A6 carry owner conditions, recorded below |
 | P1–P9: product decisions | **Approved** 2026-12-02. See [product-decisions.md](product-decisions.md) |
 | D22–D30: Phase 3 review owner decisions | **Approved** 2026-12-02 (Gemini, progress policy, unified results, engine capabilities, hub UI, evidence reuse, E2E, roadmap, optional scope) |
+| D31–D36: wave 2 (M2/M3) owner decisions | **Approved** 2026-12-02; D34 approved as revised (comparability policy) |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -226,6 +227,19 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D28 | **All four test categories are kept, including a small, focused browser E2E suite** that verifies the real user experience. Meaningful tests over volume; deterministic fixtures for routine runs; live external API and model checks kept separate | Playwright suite in the final evaluation milestone |
 | D29 | **Roadmap corrections.** M0 = environment setup, Gemini configuration, minimal model compatibility validation, development prerequisites. M1 stays the earliest working vertical slice. Historical weather is mandatory and on the critical path. After M1, parallelise by real dependencies, shared files and integration risk, with no arbitrary track limit. One coherent roadmap | [implementation-plan.md](implementation-plan.md) rewritten |
 | D30 | **Optional features stay outside the immediate scope:** cloud deployment, voice, scheduled alerts, PDF reports, national building-loss percentiles. Streaming and live execution progress may be considered once the core is stable | Deployment planning postponed until the product works |
+
+## Wave 2 owner decisions (D31–D36)
+
+**Status:** proposed by the M3 agent, decided by the owner on 2026-12-02 (owner review of M2/M3).
+
+| ID | Decision | Effect on the design |
+|---|---|---|
+| D31 | **"Last N years" defaults to the last N complete calendar years** (2021–2025 on 2026-12-02). Users can also ask for rolling periods, explicit date ranges, or periods that include the current year; the agent maps the user's intent to the right `PeriodSpec` instead of enforcing wording | `periods.py` + instructions |
+| D32 | **Every weather analysis has a defined period.** Resolve it from the conversation context first; if it is still genuinely ambiguous, ask the user. Never assume one silently, and don't ask when the period is already established | Missing `period` is a corrective `ModelRetry`; instructions cover context and clarification |
+| D33 | **Historical availability.** Reject periods that start before the supported range (1940-01-01). Clip end dates past availability and disclose it. Respect ERA5 availability, including the publication delay. Keep the requested period, the effective period and coverage metadata. Unavailable recent days are never zero, and incomplete periods are never presented as complete. If nothing supported remains after clipping, explain that the data is unavailable | `periods.py`, weather engine, Matrix metadata |
+| D34 | **Partial-data ranking (revised by the owner).** Partial results stay visible with coverage, but ranking requires comparability. A deterministic, metric-aware policy in the engine and metric registry (not only the prompt) separates *valid* values from values *eligible for ranking*. Cumulative metrics (counts, totals) need complete, equal observation periods; normalized metrics consider coverage and comparability, since normalization alone does not fix missing data. Non-comparable hubs are excluded from the ranking, with their values and reasons shown separately. No extrapolation or imputation without an approved method; no single arbitrary coverage threshold across all metrics. Focused tests show that insufficient or unequal coverage cannot produce a misleading ranking | Replaces "rank every hub with some data" from the M3 proposal |
+| D35 | **Structured metric–period identifiers** (`<metric_id>:<period label>`) for multi-period comparisons. Metric IDs and period metadata stay machine-readable internally; the UI shows readable labels (e.g. "Snowfall days — 2025") | Column keys + labels; M6 display |
+| D36 | **Numerical grounding is enforced, not only instructed.** Every number, ranking, aggregation and comparison comes from deterministic code. The agent interprets and explains, but never calculates new rankings or numbers. Enforced through the existing structured-output and evidence validation (no extra LLM judge or infrastructure); the live case where Gemini derived a rank itself is rechecked and covered by a regression test | Output validator + regression test (M2 integration) |
 
 ## Open owner decisions
 

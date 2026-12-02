@@ -212,3 +212,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - M3: add weather inputs to `engine.SourceData`, a source branch in `engine.cell_for` / `dataset_version`, a weather branch in `agent._load_source_data`, and replace the `_check_group_by` placeholder; E15 then works through `HubSelector.filters`.
   - M6: `presentation.resolve_table` does not show `Row.hazard`, so a `hub_breakdown` rendered as a table has no hazard labels; the breakdown component should use `HubBreakdownContext`.
 - **Commits:** the `M2:` commit on `m2-fema-analytics`.
+
+
+## 2026-12-02 Wave 2 - M3 merged; owner decisions D31–D36
+- **M3 merged** (`a2b0543`, merge `fb81f52`): weather client + calendar-year cache (completeness rule), periods, weather metrics, grouping/time series at engine level; strict full check 6/6 PASS (335 tests) on the merged code. Gemini $0.012.
+- **Owner decisions:** D31, D32, D33 and D35 approved with clarifications; D34 revised (deterministic metric-aware comparability policy; partial results visible but not ranked when non-comparable); new D36 (numerical grounding enforced in output validation, regression test for the live self-derived rank). Recorded in `decisions.md`; integration acceptance in `implementation-plan.md`.
+- **Routing:** the M2 agent integrates M3 (merge main, weather in `compare_hubs`, E15 filters) and implements D31–D36 before M2 merges. M6/M7 continue uninterrupted; they were given M3's contracts and the availability check.
