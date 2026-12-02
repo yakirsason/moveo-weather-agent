@@ -1,16 +1,19 @@
 """Recorded hub-onboarding responses (recorded live once on 2026-12-02; see docs/progress-log.md, M7) and a
-MockTransport that serves them together with the FEMA fixtures. Unknown requests fail loudly."""
+MockTransport that serves them together with the FEMA fixtures and M3's synthetic Open-Meteo archive body
+(for the availability probe). Unknown requests fail loudly."""
 
 from __future__ import annotations
 
 import copy
 import json
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 import httpx
 
 from tests.fema_fixture import attributes_by_fips, requested_fips
+from tests.openmeteo_fixture import synthetic_body
 
 GEO_DIR = Path(__file__).parent / "fixtures" / "geocoding"
 MEMPHIS = (35.14953, -90.04898)  # Open-Meteo / GeoNames 4641239
@@ -43,7 +46,9 @@ def handler(
     *,
     fema_drop: set[str] | None = None,
     fail_hosts: set[str] | None = None,
+    weather_nulls: bool = False,
 ) -> Callable[[httpx.Request], httpx.Response]:
+    """`weather_nulls`: the Open-Meteo archive probe returns null values (ERA5 data unavailable)."""
     attrs = fema_attributes()
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -65,6 +70,10 @@ def handler(
             empty = copy.deepcopy(load("census_address_memphis_city_hall"))
             empty["result"]["addressMatches"] = []
             return httpx.Response(200, json=empty)
+        if host == "archive-api.open-meteo.com" and path == "/v1/archive":
+            start = request.url.params["start_date"]
+            null_from = date.fromisoformat(start) if weather_nulls else None
+            return httpx.Response(200, json=synthetic_body(request, null_from))
         if host == "services.arcgis.com":
             wanted = [f for f in requested_fips(request) if f in attrs and f not in (fema_drop or set())]
             return httpx.Response(
@@ -80,5 +89,8 @@ def transport(
     *,
     fema_drop: set[str] | None = None,
     fail_hosts: set[str] | None = None,
+    weather_nulls: bool = False,
 ) -> httpx.MockTransport:
-    return httpx.MockTransport(handler(log, fema_drop=fema_drop, fail_hosts=fail_hosts))
+    return httpx.MockTransport(
+        handler(log, fema_drop=fema_drop, fail_hosts=fail_hosts, weather_nulls=weather_nulls)
+    )

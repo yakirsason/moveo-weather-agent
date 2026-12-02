@@ -7,6 +7,8 @@ Also: archiving or editing a hub leaves earlier evidence unchanged."""
 
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +18,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from app import presentation, store
 from app.config import Settings
 from app.contracts import Matrix
-from app.hubs import WeatherAvailability
 from app.main import create_app
 from tests import geocoding_fixture as fx
 from tests.test_api import call, final
@@ -55,17 +56,12 @@ def analyst(messages: list, info: AgentInfo) -> ModelResponse:
     raise AssertionError(prompt)
 
 
-async def weather_ok(lat: float, lon: float) -> WeatherAvailability:
-    return WeatherAvailability(available=True, detail="ERA5 daily data available", timezone="America/Chicago")
-
-
 @pytest.fixture
 def env(tmp_path):
     log: list[httpx.Request] = []
-    settings = Settings(db_path=tmp_path / "app.db")
-    app = create_app(
-        settings, model=FunctionModel(analyst), transport=fx.transport(log), weather_availability=weather_ok
-    )
+    # the real wiring: M3's Open-Meteo availability probe over the mock transport (synthetic ERA5 body)
+    settings = Settings(db_path=tmp_path / "app.db", today_override=date(2026, 12, 2))
+    app = create_app(settings, model=FunctionModel(analyst), transport=fx.transport(log))
     seen_instructions.clear()
     with TestClient(app) as client:
         yield client, settings, log
@@ -137,7 +133,9 @@ def test_j7_add_memphis_then_compare_with_dallas(env):
     stored = Matrix.model_validate_json(store.get_evidence(settings.db_path, cid, ["E1"])["E1"])
     assert {(s.hub_id, s.revision, s.county_fips) for s in stored.hub_snapshots} >= {("memphis", 1, "47157")}
     hosts = [r.url.host for r in log]
-    assert "geocoding-api.open-meteo.com" in hosts and "geocoding.geo.census.gov" in hosts
+    assert {"geocoding-api.open-meteo.com", "geocoding.geo.census.gov", "archive-api.open-meteo.com"} <= set(
+        hosts
+    )
 
 
 def test_editing_or_archiving_a_hub_leaves_earlier_evidence_unchanged(env):

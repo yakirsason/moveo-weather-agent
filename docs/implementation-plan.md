@@ -322,6 +322,22 @@ The authoritative, machine-checkable specification is the JSON file: metric-depe
 
 Each step must work without a reload.
 
+### 6.2 Owner Product QA findings (M1 manual QA, 2026-12-02)
+
+M1 passed manual Product QA (5/5 scenarios, numbers verified against Phase 1; architecture and model choice re-approved). The findings below are acceptance checks for their existing milestones and are re-verified in M8. They are principles, not fixed answer templates or question-specific rules.
+
+| ID | Finding | Milestone | Verified when |
+|---|---|---|---|
+| QA-01 | Distinguish relative building-loss rates, absolute expected annual losses, exposure values and company-specific exposure; never infer network-wide financial exposure from normalized rates | M2 | Instructions + a scripted/eval check of the hurricane answer |
+| QA-02 | Limitations relevant to the evidence and metrics actually used (no multi-hazard aggregation caveats on single-hazard results); keep FEMA Not Applicable (0 in aggregate only) distinct from unavailable / Insufficient Data | M2 | Engine tests on limitation codes per metric |
+| QA-03 | Adaptive answer length: concise for simple questions, depth for complex investigations; no fixed templates or word counts | M2 | Eval review (M8) |
+| QA-04 | Proper Markdown rendering (headings, paragraphs, lists, emphasis, inline code) | M6 | Component test + manual check |
+| QA-05 | Reduce repetition of limitations across narrative, table caveats and the Limitations section; keep required disclosures | M6 (with M2 for the narrative) | Manual check on J1–J3 |
+| QA-06 | Visual hierarchy: direct answer first, then validated components, explanation, caveats/sources/details; components remain the agent's choice | M6 | Manual check on J1–J3 |
+| QA-07 | Consistent metric-aware number formatting; full precision in stored evidence; display and CSV consistent | M6 | Formatter unit tests + CSV parity (J8) |
+| QA-08 | Recognise sufficient existing evidence and prefer it; keep proactive analysis (no rigid tool-call limits) | M4 | Scripted reuse test + eval review |
+| QA-09 | Complete the Analysis Trace: actual tool arguments, cache hits/misses, evidence reuse, tokens and estimated cost, retries/failures, durations. Baseline: about 87% of latency is Gemini; no performance project, model change, routing or reasoning reduction now | M5 | Trace tests; performance re-measured after integration (M8) |
+
 ## 7. Testing strategy (risk → test)
 
 **Categories (D28):** unit, integration, AI evaluation (M0 check + M8 product evaluation), and a small browser E2E suite.

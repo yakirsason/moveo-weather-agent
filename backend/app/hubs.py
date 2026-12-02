@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -25,6 +27,7 @@ import anyio
 from pydantic import TypeAdapter
 
 from app import store
+from app.config import Settings
 from app.contracts import (
     CandidateKind,
     CreateHubRequest,
@@ -40,16 +43,19 @@ from app.contracts import (
     ValidationCheck,
     ValidationCheckName,
     ValidationStatus,
+    WeatherAvailability,
 )
 from app.sources.fema import FemaClient
 from app.sources.geocoding import (
     CENSUS_SOURCE,
     GEOCODING_SOURCE,
     AddressMatch,
+    CountyResult,
     GeocodingClient,
     PlaceResult,
 )
 from app.sources.http import SourceError
+from app.sources.openmeteo import OPENMETEO_ATTRIBUTION, OPENMETEO_DOCS_URL, OpenMeteoClient
 
 HUBS_FILE = Path(__file__).with_name("hubs.json")  # seed for the `hubs` table on first start
 
@@ -216,27 +222,34 @@ _USPS_BY_NAME = {s.name.lower(): s.usps for s in STATES.values()}
 # =========================================================================== weather availability seam
 
 
-@dataclass(frozen=True)
-class WeatherAvailability:
-    """Result of the Open-Meteo availability probe. `available=None` means "not checked"."""
-
-    available: bool | None
-    detail: str
-    timezone: str | None = None  # Open-Meteo `timezone=auto` result, used when the candidate has none
-
-
 class WeatherAvailabilityCheck(Protocol):
-    async def __call__(self, lat: float, lon: float) -> WeatherAvailability: ...
+    """Open-Meteo availability probe for a location in a known timezone (M3's
+    `OpenMeteoClient.check_availability`). Raises SourceError on outage or an invalid timezone."""
+
+    async def __call__(self, lat: float, lon: float, timezone: str) -> WeatherAvailability: ...
 
 
-async def weather_check_not_wired(lat: float, lon: float) -> WeatherAvailability:
-    # TODO(orchestrator, M3 integration): replace this placeholder in `main.create_app` with an adapter
-    # over M3's availability function in `sources/openmeteo.py` (1 small archive request, timezone=auto),
-    # returning WeatherAvailability(available, detail, timezone). Until then the check is reported as a
-    # visible WARNING, never as passed.
-    return WeatherAvailability(
-        available=None, detail="Open-Meteo availability check is not connected yet (pending M3 integration)."
-    )
+def availability_probe(client: OpenMeteoClient, settings: Settings) -> WeatherAvailabilityCheck:
+    """The production probe: one uncached ERA5 request for a settled 7-day window (M3)."""
+
+    async def probe(lat: float, lon: float, timezone: str) -> WeatherAvailability:
+        today = settings.today_override or date.today()
+        return await client.check_availability(lat, lon, timezone, today=today)
+
+    return probe
+
+
+WEATHER_SOURCE = SourceRef(
+    name="Open-Meteo Historical Weather API", url=OPENMETEO_DOCS_URL, attribution_text=OPENMETEO_ATTRIBUTION
+)
+TIMEZONE_PLACE_RADIUS_KM = 75.0  # a GeoNames place this close in the same state supplies the timezone
+
+
+def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(h))
 
 
 # =========================================================================== resolver
@@ -441,29 +454,23 @@ class HubResolver:
             ValidationCheckName.REGION, ValidationStatus.PASSED, f"{state.region} ({state.division} division)"
         )
 
-        # 4-6. timezone, FEMA record and weather availability (FEMA and weather run concurrently)
-        fema_result, weather = await asyncio.gather(
-            self._fema_record(county.county_fips), self._weather_probe(candidate.lat, candidate.lon)
+        # 4-6. timezone, then the weather probe in that timezone; the FEMA record check runs concurrently
+        async def timezone_and_weather() -> tuple[str | None, str, tuple[ValidationStatus, str]]:
+            tz, tz_detail = await self._timezone(candidate, county, state)
+            if tz is None:
+                return None, tz_detail, (ValidationStatus.SKIPPED, "Not checked: no timezone.")
+            return tz, tz_detail, await self._weather_probe(candidate.lat, candidate.lon, tz)
+
+        fema_result, (timezone, tz_detail, weather_result) = await asyncio.gather(
+            self._fema_record(county.county_fips), timezone_and_weather()
         )
-        timezone = candidate.timezone or weather.timezone
-        if timezone and _IANA_ZONE.match(timezone):
-            origin = "location source" if candidate.timezone else "Open-Meteo timezone=auto"
-            add(ValidationCheckName.TIMEZONE, ValidationStatus.PASSED, f"{timezone} ({origin})")
-        else:
-            add(
-                ValidationCheckName.TIMEZONE,
-                ValidationStatus.FAILED,
-                "The timezone could not be determined for this location.",
-            )
+        add(
+            ValidationCheckName.TIMEZONE,
+            ValidationStatus.PASSED if timezone else ValidationStatus.FAILED,
+            tz_detail,
+        )
         add(ValidationCheckName.FEMA_RECORD, *fema_result)
-        if weather.available is None:
-            add(ValidationCheckName.WEATHER_AVAILABILITY, ValidationStatus.WARNING, weather.detail)
-        else:
-            add(
-                ValidationCheckName.WEATHER_AVAILABILITY,
-                ValidationStatus.PASSED if weather.available else ValidationStatus.FAILED,
-                weather.detail,
-            )
+        add(ValidationCheckName.WEATHER_AVAILABILITY, *weather_result)
 
         # 7. duplicate county (allowed: the hubs differ in weather, but FEMA values would be identical)
         same_county = [
@@ -498,7 +505,46 @@ class HubResolver:
             if ok
             else None
         )
-        return HubValidation(ok=ok, checks=checks, proposed=proposed, attribution=[CENSUS_SOURCE])
+        return HubValidation(
+            ok=ok, checks=checks, proposed=proposed, attribution=[CENSUS_SOURCE, WEATHER_SOURCE]
+        )
+
+    async def _timezone(
+        self, candidate: HubCandidate, county: CountyResult, state: StateInfo
+    ) -> tuple[str | None, str]:
+        """The candidate's own timezone (GeoNames, for place search) or, for addresses and coordinates, the
+        timezone of the GeoNames place matching the Census place at the point (same state, nearest, within
+        TIMEZONE_PLACE_RADIUS_KM). Never guessed from the state: several states span two timezones."""
+        if candidate.timezone:
+            if _IANA_ZONE.match(candidate.timezone):
+                return candidate.timezone, f"{candidate.timezone} (location source)"
+            return None, f"The location source returned an invalid timezone {candidate.timezone!r}."
+        hint = county.place_name
+        if not hint and candidate.kind == CandidateKind.ADDRESS:
+            hint = candidate.name.split(",")[0]
+        if not hint:
+            return None, (
+                "The timezone could not be determined: no named place at this point. "
+                "Search by place name instead."
+            )
+        try:
+            places = await self._geocoder.geocode_place(hint)
+        except SourceError as exc:
+            return None, f"Timezone lookup unavailable ({exc}). Try again later."
+        nearby = sorted(
+            (
+                (_distance_km(candidate.lat, candidate.lon, p.lat, p.lon), p.name, p.timezone)
+                for p in places
+                if p.country_code == "US"
+                and p.admin1 == state.name
+                and p.timezone
+                and _IANA_ZONE.match(p.timezone)
+            ),
+        )
+        if not nearby or nearby[0][0] > TIMEZONE_PLACE_RADIUS_KM:
+            return None, f"The timezone could not be determined near {hint}, {state.usps}."
+        km, name, tz = nearby[0]
+        return tz, f"{tz} (GeoNames: {name}, {state.usps}, {km:.0f} km away)"
 
     async def _fema_record(self, fips: str) -> tuple[ValidationStatus, str]:
         try:
@@ -510,13 +556,18 @@ class HubResolver:
         record = records[fips]
         return ValidationStatus.PASSED, f"{record.county}, {record.state} (NRI {record.nri_version})"
 
-    async def _weather_probe(self, lat: float, lon: float) -> WeatherAvailability:
+    async def _weather_probe(self, lat: float, lon: float, timezone: str) -> tuple[ValidationStatus, str]:
         try:
-            return await self._weather(lat, lon)
+            a = await self._weather(lat, lon, timezone)
         except Exception as exc:  # a probe failure is a failed check, never a crash
-            return WeatherAvailability(
-                available=False, detail=f"Open-Meteo availability check failed ({exc})."
-            )
+            return ValidationStatus.FAILED, f"Open-Meteo availability check failed ({exc})."
+        window = f"{a.checked_start.isoformat()} to {a.checked_end.isoformat()}"
+        counts = f"{a.valid_days}/{a.expected_days} days, {window}"
+        if a.available:
+            return ValidationStatus.PASSED, f"ERA5 daily data available ({counts})"
+        return ValidationStatus.FAILED, f"ERA5 daily data incomplete ({counts})" + (
+            f": {a.reason}" if a.reason else ""
+        )
 
 
 # =========================================================================== service (stored changes)

@@ -3,33 +3,36 @@ check. Acceptance: ambiguous Columbus; Memphis -> 47157; Toronto rejected; missi
 
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 import pytest
 
 from app import store
+from app.config import Settings
 from app.contracts import CandidateKind, HubCandidate, ValidationCheckName, ValidationStatus
 from app.hubs import (
     HubResolver,
     InvalidQueryError,
-    WeatherAvailability,
+    availability_probe,
     classify_query,
     load_registry,
-    weather_check_not_wired,
 )
 from app.sources import SourceHttp
 from app.sources.fema import FemaClient
 from app.sources.geocoding import CountyResult, GeocodingClient, parse_county
+from app.sources.openmeteo import OpenMeteoClient
 from tests import geocoding_fixture as fx
 
 pytestmark = pytest.mark.anyio
 SEED = load_registry().list_active()
 
 
-async def weather_ok(lat: float, lon: float) -> WeatherAvailability:
-    return WeatherAvailability(available=True, detail="ERA5 daily data available", timezone="America/Chicago")
+TODAY = date(2026, 12, 2)
 
 
-def make_resolver(tmp_path, log=None, *, weather=weather_ok, **kw) -> HubResolver:
+def make_resolver(tmp_path, log=None, *, weather=None, **kw) -> HubResolver:
+    """The real M3 availability probe over the mock transport, unless a `weather` double is given."""
     db = tmp_path / "app.db"
     store.init_db(db)
 
@@ -37,7 +40,8 @@ def make_resolver(tmp_path, log=None, *, weather=weather_ok, **kw) -> HubResolve
         return None
 
     http = SourceHttp(db, max_retries=1, transport=fx.transport(log, **kw), sleep=no_sleep)
-    return HubResolver(GeocodingClient(http), FemaClient(http), weather)
+    probe = weather or availability_probe(OpenMeteoClient(http), Settings(today_override=TODAY))
+    return HubResolver(GeocodingClient(http), FemaClient(http), probe)
 
 
 def status(validation, check: ValidationCheckName) -> ValidationStatus:
@@ -181,43 +185,69 @@ async def test_census_outage_fails_the_county_check(tmp_path):
     assert status(validation, ValidationCheckName.FEMA_RECORD) == ValidationStatus.SKIPPED
 
 
-async def test_weather_unavailable_or_failing_rejects(tmp_path):
-    async def unavailable(lat, lon):
-        return WeatherAvailability(available=False, detail="no ERA5 data")
+async def test_weather_probe_uses_the_hub_timezone_and_a_settled_window(tmp_path):
+    log: list[httpx.Request] = []
+    resolver = make_resolver(tmp_path, log)
+    validation = await resolver.validate(await first_us(resolver, "Memphis"), active_hubs=SEED)
+    (probe,) = [r for r in log if r.url.host == "archive-api.open-meteo.com"]
+    params = probe.url.params
+    assert (params["timezone"], params["models"]) == ("America/Chicago", "era5")
+    assert (params["start_date"], params["end_date"]) == ("2026-11-18", "2026-11-24")
+    detail = next(c.detail for c in validation.checks if c.check == "weather_availability")
+    assert detail == "ERA5 daily data available (7/7 days, 2026-11-18 to 2026-11-24)"
+    assert {s.name for s in validation.attribution} >= {"Open-Meteo Historical Weather API"}
 
-    async def broken(lat, lon):
+
+async def test_weather_unavailable_or_failing_rejects(tmp_path):
+    async def broken(lat, lon, timezone):
         raise RuntimeError("boom")
 
-    for weather in (unavailable, broken):
-        resolver = make_resolver(tmp_path, weather=weather)
+    for resolver in (
+        make_resolver(tmp_path, weather_nulls=True),
+        make_resolver(tmp_path, fail_hosts={"archive-api.open-meteo.com"}),
+        make_resolver(tmp_path, weather=broken),
+    ):
         validation = await resolver.validate(await first_us(resolver, "Memphis"), active_hubs=SEED)
         assert not validation.ok
         assert status(validation, ValidationCheckName.WEATHER_AVAILABILITY) == ValidationStatus.FAILED
 
 
-async def test_unwired_weather_check_is_a_visible_warning(tmp_path):
-    resolver = make_resolver(tmp_path, weather=weather_check_not_wired)
-    validation = await resolver.validate(await first_us(resolver, "Memphis"), active_hubs=SEED)
-    assert validation.ok  # a warning does not block activation
-    assert status(validation, ValidationCheckName.WEATHER_AVAILABILITY) == ValidationStatus.WARNING
-
-
-async def test_address_timezone_comes_from_the_weather_probe(tmp_path):
+async def test_address_timezone_comes_from_the_census_place_in_geonames(tmp_path):
     resolver = make_resolver(tmp_path)
     (candidate,) = (await resolver.resolve_candidates("125 N Main St, Memphis, TN 38103")).candidates
     validation = await resolver.validate(candidate, active_hubs=SEED)
     assert validation.ok and validation.proposed is not None
     assert validation.proposed.timezone == "America/Chicago"
     assert validation.proposed.county_fips == "47157"
+    detail = next(c.detail for c in validation.checks if c.check == "timezone")
+    assert detail == "America/Chicago (GeoNames: Memphis, TN, 0 km away)"
 
 
-async def test_missing_timezone_rejects(tmp_path):
-    async def no_tz(lat, lon):
-        return WeatherAvailability(available=True, detail="ok", timezone=None)
+async def test_no_named_place_means_no_timezone_and_no_probe(tmp_path):
+    class Rural(GeocodingClient):
+        async def census_county(self, lat, lon):
+            return CountyResult("47157", "Shelby County", "47", "TN", "Tennessee", place_name=None)
 
-    resolver = make_resolver(tmp_path, weather=no_tz)
-    (candidate,) = (await resolver.resolve_candidates("125 N Main St, Memphis, TN 38103")).candidates
+    log: list[httpx.Request] = []
+    resolver = make_resolver(tmp_path, log)
+    resolver._geocoder = Rural(None)  # type: ignore[arg-type]
+    (candidate,) = (await resolver.resolve_candidates("35.3, -89.9")).candidates
     validation = await resolver.validate(candidate, active_hubs=SEED)
+    assert status(validation, ValidationCheckName.TIMEZONE) == ValidationStatus.FAILED
+    assert status(validation, ValidationCheckName.WEATHER_AVAILABILITY) == ValidationStatus.SKIPPED
+    assert not any(r.url.host == "archive-api.open-meteo.com" for r in log)
+
+
+async def test_timezone_place_must_be_in_the_same_state_and_nearby(tmp_path):
+    class InTexasNoMatch(GeocodingClient):
+        async def census_county(self, lat, lon):  # "Memphis" places exist, but none in Texas near here
+            return CountyResult("48113", "Dallas County", "48", "TX", "Texas", place_name="Memphis")
+
+    resolver = make_resolver(tmp_path)
+    resolver._geocoder = InTexasNoMatch(resolver._geocoder._http)  # type: ignore[attr-defined]
+    (candidate,) = (await resolver.resolve_candidates("32.7767, -96.797")).candidates
+    validation = await resolver.validate(candidate, active_hubs=SEED)
+    # Memphis, TX (Hall County) is ~ 400 km away: too far to supply the timezone
     assert status(validation, ValidationCheckName.TIMEZONE) == ValidationStatus.FAILED
 
 
@@ -225,6 +255,7 @@ async def test_coordinates_candidate_is_named_after_its_county(tmp_path):
     resolver = make_resolver(tmp_path)
     (candidate,) = (await resolver.resolve_candidates("35.14953, -90.04898")).candidates
     validation = await resolver.validate(candidate, active_hubs=SEED)
+    assert validation.ok
     assert validation.proposed is not None and validation.proposed.name == "Shelby County, TN"
 
 
@@ -256,5 +287,5 @@ async def test_territory_outside_census_regions_is_rejected(tmp_path):
 
 def test_census_county_parsing_keeps_fips_as_strings():
     county = parse_county(fx.load("census_coordinates_memphis"))
-    assert county == CountyResult("47157", "Shelby County", "47", "TN", "Tennessee")
+    assert county == CountyResult("47157", "Shelby County", "47", "TN", "Tennessee", place_name="Memphis")
     assert parse_county(fx.load("census_coordinates_toronto")) is None

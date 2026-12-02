@@ -84,13 +84,15 @@ backend/
     hubs.py               # Hub Registry; region table; [P2] onboarding resolver + SQLite-backed hubs
     metrics.py            # Metric Registry: definitions, params, units, sources, limitations, calc fns
     engine.py             # Matrix engine (pure, deterministic)
-    periods.py            # [M3] period resolution against the clock (pure; created when needed)
+    periods.py            # [M3] period resolution against the clock, grouping buckets (pure)
+    weather.py            # [M3] non-LLM weather orchestration: hubs + resolved periods -> cached fetch -> engine
     sources/              # the ONLY place that makes outbound HTTP (architecture test)
       __init__.py         # SourceError, SourceHttp, Transport
       http.py             # shared client: 10 s timeout, <=2 retries (timeout/429/5xx, Retry-After),
                           # Semaphore(5), in-flight de-duplication, source-cache access
       fema.py             # FEMA NRI counties: consolidated POST, error-in-200, D10 mapping, cache
-      openmeteo.py        # [M3] historical weather (archive API)
+      openmeteo.py        # [M3] historical weather (archive API, ERA5), calendar-year chunk cache,
+                          # availability probe for onboarding
       geocoding.py        # [M7] hub location resolution (Open-Meteo geocoding + Census)
     agent.py              # Pydantic AI agent, tools, dynamic instructions, output validator, Hooks → run_events
     presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
@@ -119,8 +121,9 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 | `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)` (M1: `build_ranking`, `build_hub_list`); filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
 | `sources/http.py` | Shared outbound HTTP: 10 s timeout; ≤2 retries on timeout/429/5xx (Retry-After honoured, capped); retry on upstream errors reported inside HTTP 200 (callback); `Semaphore(5)`; in-flight de-duplication; cache access | Source-specific parsing | `SourceHttp.post_json/get_json(url, …, retry_on_body)`, `dedupe(key, factory)`, `cache_get/put` | MockTransport |
 | `sources/fema.py` | FEMA NRI county records: one consolidated query; ArcGIS error-in-200; D10 status mapping; cache keyed county × NRI version, written only for COMPLETE validated responses (partial responses are returned, never cached) | Ranking | `FemaClient.counties(fips) -> (records, SourceRef)` | MockTransport + recorded fixture; `-m live` |
-| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive; hub location resolution (not cached) | Ranking | `daily_weather(...)`; `GeocodingClient.geocode_place(q)` / `census_address(a)` / `census_county(lat, lon)` | Recorded JSON; `-m live` |
-| `periods.py` | [M3] `resolve_period(spec, clock)` (pure) | HTTP, persistence | Pure functions | Unit with fixed clock |
+| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive (strict validation, year-chunk cache, stale-on-outage); hub location resolution | Ranking | `OpenMeteoClient.daily(lat, lon, tz, start, end, *, today) -> (DailyWeather, SourceRef)`, `OpenMeteoClient.check_availability(lat, lon, tz, *, today) -> WeatherAvailability`; `GeocodingClient.geocode_place(q)` / `census_address(a)` / `census_county(lat, lon)` (geocoding not cached) | Recorded JSON + MockTransport; `-m live` |
+| `periods.py` | [M3] `resolve_period(spec, today, max_years) -> ResolvedPeriod` (dates, label, clipping, disclosure notes); `group_buckets(start, end, group_by, max_months)` | HTTP, persistence | Pure functions; `PeriodError` = correction text | Unit with fixed clock |
+| `weather.py` | [M3] Fetch every distinct period per hub (concurrently, cached), then `engine.build_weather_ranking` / `build_weather_comparison` / `build_time_series`; per-hub source failures become `unavailable` cells + warnings | LLM, HTTP details, persistence | `ranking(...)`, `comparison(...)`, `time_series(...)` → `(Matrix, warnings)` | MockTransport + fixtures |
 | `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, …) -> run_id` (the RunView is built from the store) | `FunctionModel` / `TestModel` |
 | `presentation.py` | `AgentAnswer` + evidence → `RunView` components; CSV; sources and attribution; limitations; degraded answer | LLM, HTTP | `build_run_view(db_path, run_id)`, [M6] `matrix_csv(evidence, view)` | Unit (rendered = CSV = evidence) |
 | `store.py` | Schema and queries; cascade deletes; evidence lookup scoped to a conversation | Domain rules | Small functions per entity | Integration (temp DB) |
@@ -182,13 +185,13 @@ query (place | street address | lat,lon)
   → candidates: Open-Meteo Geocoding (place, US filter) | Census onelineaddress (address) | direct coordinates
   → user selects one candidate (never auto-selected when >1)
   → Census geographies/coordinates → county FIPS, county name, state (non-US / no county → reject)
-  → region = official Census state→region table; timezone = candidate tz or Open-Meteo timezone=auto
+  → region = official Census state→region table; timezone = candidate tz (GeoNames) or the GeoNames tz of the Census place at the point
   → FEMA NRI record exists for FIPS (else reject: "no FEMA data")
   → Open-Meteo availability probe (1 small archive request) → hub created (active, revision 1)
 ```
 
 - **Implementation (M7):** `HubResolver` (search + validation) and `HubService` (stored changes) in `hubs.py`; the clients are in `sources/geocoding.py` (Open-Meteo Geocoding, Census `locations/onelineaddress` and `geographies/coordinates`) and `sources/fema.py`. Place search is worldwide; non-US results are listed as ineligible with the reason, so "Toronto" shows why it cannot be used. The server re-derives county, state, region and timezone after selection and never trusts client values. Checks: country → county FIPS → region → timezone + FEMA record + weather availability (concurrent) → duplicate county (warning only). A failed prerequisite marks later checks `skipped`.
-- **Weather availability seam:** the probe is an injected `WeatherAvailabilityCheck(lat, lon) -> WeatherAvailability(available, detail, timezone)`. It returns the Open-Meteo `timezone=auto` result, used when the candidate has no timezone (addresses, coordinates). Until M3's probe is wired at integration, a placeholder reports the check as a visible `warning`, never as passed.
+- **Timezone and weather availability:** the candidate's GeoNames timezone (place search); for addresses and coordinates, the timezone of the GeoNames place matching the Census incorporated place / CDP at the point (same state, nearest, within 75 km); never guessed from the state (several states span two zones). The weather check is M3's `OpenMeteoClient.check_availability(lat, lon, tz, today=…)` (one uncached request for a settled 7-day window), injected into the resolver as `WeatherAvailabilityCheck` (`hubs.availability_probe`), so tests can pass a double. Its outage or incomplete data fails the check; no timezone skips it.
 - **Registry:** held in memory and reloaded with one query after each change (dev-workflow §6); the agent reads the same object, so active hubs reach its catalog without any agent change. `get()` excludes archived hubs, so the model cannot select them.
 - **Edit:** renaming changes only the display name (no re-validation). A location change creates **revision n+1** after re-validation. *Proposed D31:* a rename also stores revision n+1, because the evidence reuse key carries `(hub_id, revision)`; without the bump a renamed hub could be reused under its old name. Every revision is kept in `hub_revisions`.
 - **Remove:** archives the hub (the last active hub cannot be archived; archived ids are never reused). Evidence keeps its hub snapshot (id, revision, name, coordinates, FIPS), so past answers stay accurate.
@@ -231,6 +234,9 @@ Errors use HTTP 4xx only for bad API input. Agent and run failures are reported 
 ```text
 PeriodSpec    = {start: date, end: date}
               | {relative: "last_calendar_year" | "year_to_date" | "last_n_years" | "last_n_days", n?: int}
+                # [M3] one flat model (start?, end?, relative?, n?) with a validator enforcing exactly one form;
+                # last_n_years = the last n COMPLETE calendar years (2021–2025 on 2026-12-02);
+                # last_n_days = the n days ending yesterday; explicit dates are inclusive
 HubSelector   = {hub_ids?: [id], region?: "Midwest"|"Northeast"|"South"|"West",
                  filters?: [{metric: MetricRequest, op: "gt"|"gte"|"lt"|"lte", value: float}]}   # [P2] filters
 MetricRequest = {metric_id, hazard?: HazardCode, category?: Category, period?: PeriodSpec}
@@ -251,6 +257,9 @@ analyze_hub(hub_id, weather_period?: PeriodSpec)             → Matrix(kind=hub
 - matrix limits `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8), both configurable and never derived from the seed hub count (§10).
 
 Periods ending within the ERA5 delay are clipped and reported in coverage. They are never silently treated as complete.
+[M3] Concretely: the latest requestable day is yesterday; a later explicit end is clipped to it and a note is returned to the model as a warning. Days within the ~5-day ERA5 delay stay in the period, so their nulls lower `coverage` (never zero); a disclosure note is added whenever the period ends within 7 days of the clock. A FEMA metric with a period, or a weather metric without one, is a corrective error.
+
+**Weather metrics** (registry, `Disruption Exposure`, source `Open-Meteo ERA5`, limitation `MODELLED_WEATHER`): `snowfall_days` (days with snowfall > 0, D6), `snowfall_percentage` (snow days / valid days × 100), `total_snowfall` (cm), `freezing_days` (Tmin < 0 °C), `total_precipitation` (mm), `maximum_wind_gust` (km/h, with `Cell.value_date`). Each is computed over the valid (non-null) days of its own variable; `coverage` = valid / days in the period; no valid day → `unavailable`.
 
 ### 5.3 Evidence result: one `Matrix` shape (C1, approved as D24)
 
@@ -261,7 +270,7 @@ Matrix = {
              group_by?, source, dataset_version, decimals}],
   rows: [{hub_id, hub_name, hazard?, period_label?, rank?, tied_with?,
           cells: {col_key: {value: float|null, status: "value"|"zero"|"not_applicable"|"insufficient_data"|"unavailable",
-                            coverage?: {valid_days, expected_days}}}}],
+                            coverage?: {valid_days, expected_days}, value_date?: date}}}],   # [M3] value_date
   sort: {column, order}, filters_applied: [...], excluded: [{hub_id, reason}],      # filtered-out or missing data
   context: {dominant_hazard?, dominant_share?, category_totals?, period_stats?: {first, last, change, min, max}},
   limitation_codes: [...], hub_snapshots: [...], sources: [...], generated_at
@@ -272,6 +281,8 @@ Matrix = {
 - The UI, CSV and follow-ups use the stored full form.
 - **Filtering never drops data silently.** A hub whose filter value is `unavailable` goes to `excluded` with its reason.
 - `period_stats` are descriptive only. Every time series carries the limitation `DESCRIPTIVE_NOT_TREND` (P4).
+- [M3] **Weather columns** have key `<metric_id>:<period label>` (`snowfall_days:2025`, `total_snowfall:2021-2025`, `…:2025-03-01..2025-05-31`), `period` set and `dataset_version = "ERA5"`, so several periods of one metric fit in one comparison. A **time_series** has one row per hub × bucket (`period_label` `"2025"` or `"2025-03"`, buckets clipped to the period); its columns carry the whole period and `group_by`. `TimeSeriesContext = {group_by, period_labels, period_stats: [SeriesStats{hub_id, column, periods_with_value, first(_label), last(_label), change, min(_label), max(_label)}]}`. Weather results add `PARTIAL_COVERAGE` when a cell has 0 < valid < expected days, and `INCOMPLETE_DATA` when a cell is unavailable.
+- [M3] Normalised source models (not part of the API): `DailyWeather` (grid lat/lon, elevation, timezone, model, dates, values per `WeatherVariable`, nulls kept as null) and `WeatherAvailability` (onboarding probe result).
 
 **Typing rules (D24): typed, validated and extensible, never a generic bag.**
 - **Typed Pydantic models in `contracts.py`:**
@@ -410,6 +421,8 @@ CREATE TABLE hub_revisions (               -- append-only: every revision of eve
 | Open-Meteo archive (ERA5) | One request per hub for the missing contiguous range; all 7 daily variables; `models=era5`; hub timezone | Split into **calendar-year chunks** per `lat/lon/tz/model × year` (C6, built in M3 with grouping), so overlapping periods (2025, then 2021–2025) are reused. A chunk is stored **permanently only when it is complete**: every day in the chunk lies before today − 7 days AND every requested variable is non-null for every day. Chunks with any null or recent day keep `fresh_until` = next day and are re-fetched; they are never promoted to permanent by age alone | Period, coverage, "modelled ERA5, not station-measured" |
 | [P2] Open-Meteo Geocoding, Census Geocoder | Onboarding only | Not cached (rare, interactive) | Attribution shown in the Hubs view: Open-Meteo (CC BY 4.0) with location data based on GeoNames (CC BY 4.0); Census Geocoder non-endorsement notice |
 
+[M3] Open-Meteo implementation details: requests always fetch **whole calendar years** (the current year up to yesterday), so every chunk is one year; units are explicit (`celsius`, `kmh`, `mm`, `iso8601`); a response is rejected (and nothing cached) unless the timezone echoes the request, the units match, the dates are exactly the requested sequence and every variable is aligned. A chunk's freshness is judged against the run clock (`TODAY_OVERRIDE`). When a fetch fails and every missing year has an expired chunk, the expired chunks are served and the source is flagged `stale`. `check_availability` (onboarding, M7) makes one uncached request for a settled 7-day window (today − 14 … today − 8).
+
 **Availability:**
 - ERA5 is available from 1940-01-01; the last ~5 days may be null and are reported through coverage.
 - FEMA is release-based: values are never presented as statistics for a particular year (D-constraint).
@@ -520,6 +533,7 @@ A Hubs view with these functions:
 | Model retries | Provider SDK only: `ModelSettings.max_retries=2`, explicit for every provider |
 | Data retries | `sources/http.py` only: ≤2 retries on timeout, 429 and 5xx, honouring `Retry-After`, within `ctx.remaining_time()`; 10 s timeout |
 | Result size | `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8) per result, never derived from the seed hub count; a larger request is rejected with a `ModelRetry` correction |
+| Weather periods | `MAX_WEATHER_YEARS` (default 30) per period; `MAX_GROUP_MONTHS` (default 60) for `group_by=month`; both rejected with a `ModelRetry` correction |
 | Concurrency | `asyncio.Semaphore(5)` around outbound source requests (Pydantic AI has no per-run tool concurrency cap) |
 | Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |

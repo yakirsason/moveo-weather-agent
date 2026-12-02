@@ -23,6 +23,33 @@
      "STATE": "47"
     }
    ],
+   "Incorporated Places": [
+    {
+     "AREALAND": 750470802,
+     "AREAWATER": 23162573,
+     "BASENAME": "Memphis",
+     "CBSAPCI": "Y",
+     "CENTLAT": "+35.1081407",
+     "CENTLON": "-089.9687628",
+     "DISP_CLR": 5,
+     "FUNCSTAT": "A",
+     "GEOID": "4748000",
+     "INTPTLAT": "+35.1091639",
+     "INTPTLON": "-089.9685113",
+     "LSADC": "25",
+     "MTFCC": "G4110",
+     "NAME": "Memphis city",
+     "NECTAPCI": "N",
+     "OBJECTID": 31947,
+     "OID": "27890180034181",
+     "PLACE": "48000",
+     "PLACECC": "C1",
+     "PLACENS": "02405068",
+     "STATE": "47",
+     "STGEOMETRY_Area": 1158641627.986787,
+     "STGEOMETRY_Length": 266379.52123801404
+    }
+   ],
    "States": [
     {
      "AREALAND": 106771882230,

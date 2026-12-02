@@ -82,6 +82,7 @@ class CountyResult:
     state_fips: str  # 2-character string
     state_abbrev: str | None
     state_name: str | None
+    place_name: str | None = None  # Census incorporated place or CDP at the point (timezone lookup hint)
 
 
 def _str(value: Any) -> str | None:
@@ -164,12 +165,17 @@ def parse_county(body: dict[str, Any]) -> CountyResult | None:
         raise SourceError(f"Census Geocoder returned an invalid county GEOID {geoid!r}")
     states = geographies.get("States") or []
     state = states[0] if states and isinstance(states[0], dict) else {}
+    places = (geographies.get("Incorporated Places") or []) + (
+        geographies.get("Census Designated Places") or []
+    )
+    place = places[0] if places and isinstance(places[0], dict) else {}
     return CountyResult(
         county_fips=geoid,
         county_name=_str(county.get("NAME")) or geoid,
         state_fips=geoid[:2],
         state_abbrev=_str(state.get("STUSAB")),
         state_name=_str(state.get("NAME")),
+        place_name=_str(place.get("BASENAME")),
     )
 
 
@@ -203,7 +209,7 @@ class GeocodingClient:
                 "y": f"{lat:.6f}",
                 "benchmark": CENSUS_BENCHMARK,
                 "vintage": CENSUS_VINTAGE,
-                "layers": "Counties,States",
+                "layers": "Counties,States,Incorporated Places,Census Designated Places",
                 "format": "json",
             },
         )

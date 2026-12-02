@@ -39,11 +39,12 @@ from app.hubs import (
     InvalidQueryError,
     UnknownHubError,
     WeatherAvailabilityCheck,
-    weather_check_not_wired,
+    availability_probe,
 )
 from app.sources import SourceError, SourceHttp, Transport
 from app.sources.fema import FemaClient
 from app.sources.geocoding import GeocodingClient
+from app.sources.openmeteo import OpenMeteoClient
 
 
 def create_app(
@@ -71,10 +72,12 @@ def create_app(
             transport=transport,
         )
         app.state.fema = FemaClient(http)
-        # TODO(orchestrator, M3 integration): pass M3's Open-Meteo availability probe as
-        # `weather_availability` (see hubs.weather_check_not_wired) instead of the placeholder.
+        app.state.weather = OpenMeteoClient(http)
+        # ----- hub management (M7): onboarding uses M3's Open-Meteo availability probe
         resolver = HubResolver(
-            GeocodingClient(http), app.state.fema, weather_availability or weather_check_not_wired
+            GeocodingClient(http),
+            app.state.fema,
+            weather_availability or availability_probe(app.state.weather, s),
         )
         app.state.hub_service = await anyio.to_thread.run_sync(HubService.open, s.db_path, resolver)
         # Active hubs reach the agent catalog automatically: the agent reads this same registry object.
@@ -171,6 +174,7 @@ def create_app(
             registry=state.registry,
             fema=state.fema,
             model=model,
+            weather=state.weather,
         )
         return await anyio.to_thread.run_sync(presentation.build_run_view, db_path, run_id)
 

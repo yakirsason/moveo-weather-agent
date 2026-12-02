@@ -9,14 +9,17 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Literal
 
-from app import metrics
+from app import metrics, periods
 from app.contracts import (
     Cell,
     CellStatus,
     Column,
+    ComparisonContext,
+    DailyWeather,
     DominantHazard,
     Exclusion,
     FemaCountyRecord,
+    GroupBy,
     HazardCode,
     HubListContext,
     HubSnapshot,
@@ -24,13 +27,17 @@ from app.contracts import (
     Matrix,
     MatrixKind,
     MetricRequest,
+    PeriodRange,
     RankingContext,
     Region,
     Row,
+    SeriesStats,
     SourceRef,
+    TimeSeriesContext,
 )
 
 Order = Literal["desc", "asc"]
+WEATHER_DATASET = "ERA5"
 
 
 def make_column(request: MetricRequest, dataset_version: str | None) -> Column:
@@ -166,8 +173,14 @@ def build_hub_list(*, hubs: list[HubSnapshot], region: Region | None, generated_
 def summarize(matrix: Matrix) -> str:
     """One-line description used in the conversation's evidence index (run_events.summary)."""
     metric_part = ", ".join(c.key for c in matrix.columns) or "hubs"
-    versions = sorted({c.dataset_version for c in matrix.columns if c.dataset_version})
-    parts = [matrix.kind.value, metric_part, f"{len(matrix.rows)} hubs"]
+    versions = sorted(
+        {c.dataset_version for c in matrix.columns if c.dataset_version and c.source == "FEMA NRI"}
+    )
+    parts = [matrix.kind.value, metric_part, f"{len({r.hub_id for r in matrix.rows})} hubs"]
+    if isinstance(matrix.context, TimeSeriesContext):
+        parts.append(f"by {matrix.context.group_by.value}: {', '.join(matrix.context.period_labels)}")
+    if any(c.source == metrics.WEATHER_SOURCE for c in matrix.columns):
+        parts.append("Open-Meteo ERA5 (modelled)")
     if isinstance(matrix.context, RankingContext) and matrix.context.limit:
         parts.append(f"top {matrix.context.limit}")
     if isinstance(matrix.context, HubListContext) and matrix.context.region:
@@ -175,3 +188,213 @@ def summarize(matrix: Matrix) -> str:
     if versions:
         parts.append("FEMA NRI " + "/".join(versions))
     return " | ".join(parts)
+
+
+# =========================================================================== weather (M3)
+# Weather matrices are built from Open-Meteo ERA5 daily series (one per hub) and resolved periods. Every
+# weather cell carries its coverage; missing days are never zero (D10). Time series are descriptive only
+# (DESCRIPTIVE_NOT_TREND).
+
+
+def weather_column(request: MetricRequest, period: PeriodRange, group_by: GroupBy | None = None) -> Column:
+    """Column for a weather metric over one resolved period. The key embeds the period label, so several
+    periods of the same metric can sit side by side in one comparison."""
+    definition = metrics.validate(request)
+    label = periods.period_label(period.start, period.end)
+    return Column(
+        key=f"{definition.metric_id}:{label}",
+        metric_id=definition.metric_id,
+        label=f"{definition.label} ({label})",
+        unit=definition.unit,
+        dimension=definition.dimension,
+        period=period,
+        group_by=group_by,
+        source=definition.source,
+        dataset_version=WEATHER_DATASET,
+        decimals=definition.decimals,
+    )
+
+
+def _weather_codes(cells: list[Cell], *, series: bool = False) -> list[LimitationCode]:
+    codes = list(metrics.WEATHER_LIMITATIONS)
+    if series:
+        codes.append(LimitationCode.DESCRIPTIVE_NOT_TREND)
+    if any(c.coverage and 0 < c.coverage.valid_days < c.coverage.expected_days for c in cells):
+        codes.append(LimitationCode.PARTIAL_COVERAGE)
+    if any(c.status == CellStatus.UNAVAILABLE for c in cells):
+        codes.append(LimitationCode.INCOMPLETE_DATA)
+    return codes
+
+
+def _unavailable_reason(cell: Cell) -> str:
+    return (
+        "no weather data for the period (unavailable)"
+        if cell.status == CellStatus.UNAVAILABLE
+        else (f"no comparable value ({cell.status.value})")
+    )
+
+
+def build_weather_ranking(
+    *,
+    metric: MetricRequest,
+    period: PeriodRange,
+    hubs: list[HubSnapshot],
+    weather: Mapping[str, DailyWeather],
+    order: Order,
+    limit: int | None,
+    generated_at: datetime,
+    sources: list[SourceRef],
+) -> Matrix:
+    """Rank hubs by one weather metric over one period. `weather` is keyed by hub_id; a hub without data
+    is excluded with its reason (never ranked as 0)."""
+    column = weather_column(metric, period)
+    rows = [
+        Row(
+            hub_id=h.hub_id,
+            hub_name=h.name,
+            cells={
+                column.key: metrics.weather_cell(
+                    metric.metric_id, weather.get(h.hub_id), period.start, period.end
+                )
+            },
+        )
+        for h in hubs
+    ]
+    ranked = rank(rows, column.key, order)
+    excluded = [
+        Exclusion(hub_id=r.hub_id, reason=_unavailable_reason(r.cells[column.key]))
+        for r in ranked
+        if r.rank is None
+    ]
+    shown = [r for r in ranked if r.rank is not None]
+    if limit is not None:
+        shown = shown[:limit]
+    kept = {r.hub_id for r in shown} | {e.hub_id for e in excluded}
+    return Matrix(
+        kind=MatrixKind.RANKING,
+        columns=[column],
+        rows=shown,
+        context=RankingContext(sort_column=column.key, order=order, limit=limit),
+        excluded=excluded,
+        limitation_codes=_weather_codes([r.cells[column.key] for r in ranked]),
+        hub_snapshots=[h for h in hubs if h.hub_id in kept],
+        sources=sources,
+        generated_at=generated_at,
+    )
+
+
+def build_weather_comparison(
+    *,
+    requests: list[tuple[MetricRequest, PeriodRange]],
+    hubs: list[HubSnapshot],
+    weather: Mapping[str, DailyWeather],
+    generated_at: datetime,
+    sources: list[SourceRef],
+) -> Matrix:
+    """Hubs x (metric, period) columns: several metrics and several periods side by side (one row per
+    hub). Identical (metric, period) pairs are merged."""
+    columns: list[Column] = []
+    pairs: list[tuple[MetricRequest, PeriodRange, Column]] = []
+    for request, period in requests:
+        column = weather_column(request, period)
+        if column.key not in {c.key for c in columns}:
+            columns.append(column)
+            pairs.append((request, period, column))
+    rows = [
+        Row(
+            hub_id=h.hub_id,
+            hub_name=h.name,
+            cells={
+                col.key: metrics.weather_cell(req.metric_id, weather.get(h.hub_id), per.start, per.end)
+                for req, per, col in pairs
+            },
+        )
+        for h in hubs
+    ]
+    return Matrix(
+        kind=MatrixKind.COMPARISON,
+        columns=columns,
+        rows=rows,
+        context=ComparisonContext(),
+        limitation_codes=_weather_codes([c for r in rows for c in r.cells.values()]),
+        hub_snapshots=list(hubs),
+        sources=sources,
+        generated_at=generated_at,
+    )
+
+
+def series_stats(hub_id: str, column: str, points: list[tuple[str, Cell]]) -> SeriesStats:
+    """Descriptive first/last/change/min/max over the buckets that have a value (no trend inference)."""
+    valued = [(label, cell.value) for label, cell in points if cell.value is not None]
+    if not valued:
+        return SeriesStats(hub_id=hub_id, column=column, periods_with_value=0)
+    (first_label, first), (last_label, last) = valued[0], valued[-1]
+    min_label, min_value = min(valued, key=lambda lv: lv[1])
+    max_label, max_value = max(valued, key=lambda lv: lv[1])
+    return SeriesStats(
+        hub_id=hub_id,
+        column=column,
+        periods_with_value=len(valued),
+        first_label=first_label,
+        first=first,
+        last_label=last_label,
+        last=last,
+        change=last - first,
+        min=min_value,
+        min_label=min_label,
+        max=max_value,
+        max_label=max_label,
+    )
+
+
+def build_time_series(
+    *,
+    requests: list[MetricRequest],
+    period: PeriodRange,
+    group_by: GroupBy,
+    hubs: list[HubSnapshot],
+    weather: Mapping[str, DailyWeather],
+    generated_at: datetime,
+    sources: list[SourceRef],
+    max_months: int = 60,
+) -> Matrix:
+    """One row per hub x bucket (year or month, clipped to the period), one column per weather metric,
+    plus descriptive `period_stats` per hub x column. Carries DESCRIPTIVE_NOT_TREND."""
+    buckets = periods.group_buckets(period.start, period.end, group_by, max_months=max_months)
+    columns: list[Column] = []
+    for request in requests:
+        column = weather_column(request, period, group_by)
+        if column.key not in {c.key for c in columns}:
+            columns.append(column)
+    rows: list[Row] = []
+    stats: list[SeriesStats] = []
+    for h in hubs:
+        hub_rows = [
+            Row(
+                hub_id=h.hub_id,
+                hub_name=h.name,
+                period_label=b.label,
+                cells={
+                    c.key: metrics.weather_cell(c.metric_id, weather.get(h.hub_id), b.start, b.end)
+                    for c in columns
+                },
+            )
+            for b in buckets
+        ]
+        rows.extend(hub_rows)
+        stats.extend(
+            series_stats(h.hub_id, c.key, [(r.period_label or "", r.cells[c.key]) for r in hub_rows])
+            for c in columns
+        )
+    return Matrix(
+        kind=MatrixKind.TIME_SERIES,
+        columns=columns,
+        rows=rows,
+        context=TimeSeriesContext(
+            group_by=group_by, period_labels=[b.label for b in buckets], period_stats=stats
+        ),
+        limitation_codes=_weather_codes([c for r in rows for c in r.cells.values()], series=True),
+        hub_snapshots=list(hubs),
+        sources=sources,
+        generated_at=generated_at,
+    )

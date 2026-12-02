@@ -170,3 +170,72 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - (c) FEMA retries are not yet bounded by `ctx.remaining_time()`; this goes to M5.
 - **Commits:** `40a2cb5`, `07c75ee` and the orchestration commit on `main`.
 
+
+## 2026-12-02 M3 - Historical weather, periods, grouping and trends (agent, worktree `m3-weather`)
+- **Done:**
+  - `sources/openmeteo.py`: archive client (`models=era5`, hub timezone, the 7 daily variables, explicit units), strict validation (timezone echo, units, exact date sequence, aligned arrays), calendar-year chunk cache with the §7 completeness rule (permanent only if every day < today − 7 and no null; else `fresh_until` = next day), stale-on-outage, and `check_availability(lat, lon, tz, *, today)` for M7.
+  - `periods.py` (pure): `resolve_period` (`last_calendar_year`, `year_to_date`, `last_n_years` = last n complete years, `last_n_days`, explicit dates), ERA5 from 1940-01-01, clipping to yesterday + ERA5-delay disclosure notes, `MAX_WEATHER_YEARS`; `group_buckets` (year/month, `MAX_GROUP_MONTHS`).
+  - Registry: `snowfall_days`, `snowfall_percentage`, `total_snowfall`, `freezing_days`, `total_precipitation`, `maximum_wind_gust` (Disruption Exposure; nulls lower coverage, never 0). Engine: `build_weather_ranking`, `build_weather_comparison` (several metrics and periods), `build_time_series` (group_by year/month, `period_stats`, `DESCRIPTIVE_NOT_TREND`). `weather.py` orchestrates fetch → engine.
+  - Contracts (additive): `PeriodSpec`, `RelativePeriod`, `MetricRequest.period`, `Cell.value_date`, `SeriesStats` + `TimeSeriesContext.period_labels/period_stats`, `DailyWeather`, `WeatherVariable`, `WeatherAvailability`, `LimitationCode.PARTIAL_COVERAGE`. OpenAPI + `schema.d.ts` regenerated. Config: `MAX_WEATHER_YEARS`, `MAX_GROUP_MONTHS`.
+  - `agent.py` (minimal): weather metrics + `period` wired into `rank_hubs`; period errors → `ModelRetry`; weather rules in the instructions. `main.py` creates the `OpenMeteoClient`.
+- **How:** whole-calendar-year fetches so each cache row is one year; one request per hub per missing contiguous run of years; weather column keys `metric:period-label`; weather code lives in clearly marked M3 sections of `metrics.py` / `engine.py`, leaving the M1 FEMA functions untouched.
+- **Evidence:**
+  - `python scripts/check.py`: All checks passed (full mode); pytest 335 passed, 2 deselected (live).
+  - Goldens: Denver 2025 34/365 = 9.32 %, coverage 365/365; all 8 hubs × snow days, freezing days, snowfall, precipitation, max gust (+date) equal `hub_weather_2025_summary.csv`; Denver monthly snow days equal the research split.
+  - Cache acceptance: `test_five_year_series_for_three_hubs_reuses_the_cached_2025_chunk` (only 2021–2024 requested, once per hub).
+  - Live: `pytest -m live tests/test_live_openmeteo.py` PASS; Gemini smoke "What percentage of days in Denver last year had snowfall?" → `rank_hubs(snowfall_percentage, last_calendar_year, denver)` → 9.32 %, coverage 100 %, "modelled ERA5" (2 Gemini requests, $0.012).
+  - Open-Meteo live requests: 4 fixture recordings + 2 live test + 1 smoke = 7.
+- **Deviations from plan:** `compare_hubs` wiring (group_by, multi-period, time_series) waits for M2 (it owns the tool); until then grouping is exercised at engine/`weather.py` level. Weather ranking is a separate engine builder (`build_weather_ranking`) so M2 can refactor `build_ranking` without conflicts.
+- **Follow-ups / blockers:** after M2 merges: wire `weather.comparison` / `weather.time_series` into `compare_hubs`, weather filters (E15) and `analyze_hub(weather_period)`; M6 renders `time_series` as a line chart.
+- **Commits:** the `M3:` commit on `m3-weather`.
+
+## 2026-12-02 M1 owner Product QA (manual, owner + ChatGPT)
+- **Result:** PASS, 5/5 scenarios (overall ranking 18.7s, Midwest tornado 12.0s, hurricane investigation 15.7s, unsupported shutdown-probability premise 22.7s, South hub listing 7.8s; average 15.4s). No numerical defects; architecture and model choice remain approved.
+- **Findings:** QA-01–QA-09, recorded with milestone owners in `implementation-plan.md` §6.2 (M2: QA-01–03; M6: QA-04–07; M4: QA-08; M5: QA-09). Performance baseline: about 87% of latency is Gemini requests; no optimisation project now.
+- **Actions:** QA-01–03 forwarded to the running M2 agent and QA-02/04–07 to the running M6 agent (no restart); M4/M5 pick theirs up at start. Re-verified at milestone acceptance and in M8.
+
+## 2026-12-02 M7 - Hub management (agent, worktree `m7-hub-management`)
+- **Done:**
+  - `store.py` (hubs section): migration adding `hubs` + append-only `hub_revisions` (`CREATE TABLE IF NOT EXISTS`, independent of other migrations, so its list position can change at merge); `seed_hubs` (only when empty), `list_hubs`, `insert_hub`, `update_hub` (optimistic revision check), `archive_hub`, `list_hub_revisions`.
+  - `sources/geocoding.py`: Open-Meteo Geocoding (places, worldwide), Census `locations/onelineaddress` and `geographies/coordinates` (county FIPS as a 5-char string, state, Census place), via the shared `SourceHttp`; not cached.
+  - `hubs.py`: in-memory `HubRegistry` backed by the DB and reloaded (1 query) after each change, so the agent catalog updates without any `agent.py` change (`get()` now excludes archived hubs); official Census state → region/division table (50 states + DC); `HubResolver` (candidates for places, addresses and `lat, lon`; checks: country, county, region, timezone, FEMA record, weather availability, duplicate county); `HubService` (create, rename, relocate, archive; every change is revision n+1; the last active hub cannot be archived; archived ids are never reused).
+  - Weather availability: M3's `OpenMeteoClient.check_availability` wired through the injected `WeatherAvailabilityCheck` (`hubs.availability_probe`, honours `TODAY_OVERRIDE`) after merging `main`.
+  - API: `POST /api/hubs/resolve`, `POST /api/hubs/validate`, `POST /api/hubs`, `PATCH /api/hubs/{id}`, `DELETE /api/hubs/{id}`, `GET /api/hubs?include_archived=true`. Contracts (additive): `CandidateKind`, `HubCandidate`, `ResolveHubRequest/Response`, `HubLocation`, `ValidationCheck(Name)`, `ValidationStatus`, `HubValidation`, `ValidateHubRequest`, `CreateHubRequest`, `UpdateHubRequest`. OpenAPI + `schema.d.ts` regenerated; `architecture.md` §3, §4.3, §5.1, §6, §7 and §9.4 updated.
+  - Frontend: `views/HubsView.tsx` (+ `HubsViewApi.ts`): list (active / archived); add (search → explicit selection → validation checks → editable name → activate); rename; relocate; archive; attribution footer; loading, failed, network-error and empty states. `App.tsx`: a minimal, marked Chat | Hubs switch (temporary, for M6's shell).
+- **How:**
+  - The server re-derives county, state, region and timezone after selection and never trusts client values. A failed prerequisite marks later checks `skipped`. Non-US place results are listed as ineligible, with the reason.
+  - Timezone: a place candidate uses its GeoNames timezone. Addresses and coordinates use the GeoNames place matching the Census incorporated place / CDP at the point (same state, nearest, ≤ 75 km). The timezone is never guessed from the state, and never taken from the archive probe: M3's probe validates that the response echoes the requested timezone, so `timezone=auto` is not possible there.
+  - Rename also stores revision n+1 (proposed D31). The evidence reuse key carries `(hub_id, revision)`, so a rename must not let old evidence (with the old name) be reused.
+- **Attribution (open item, verified 2026-12-02):**
+  - Open-Meteo licence: API data are CC BY 4.0, and a link is required next to any location where Open-Meteo data are displayed. The location database is GeoNames (CC BY 4.0); the geocoding docs credit "Location data based on GeoNames". The free API is non-commercial (<10,000 calls/day, 5,000/hour, 600/minute), and the terms do not exempt the geocoding API.
+  - The UI shows, under search results and validation: "Location search by Open-Meteo.com (CC BY 4.0); location data based on GeoNames (geonames.org, CC BY 4.0)", linked to the Open-Meteo geocoding docs. It also shows the Open-Meteo weather attribution for the availability check.
+  - US Census Geocoder: the service page states no terms, attribution or rate limit (only a 10,000-record batch cap). The Census API terms ask services to display a non-endorsement notice, but it is unclear whether they cover the Geocoder, so the UI shows a conservative adapted notice: "This product uses the Census Bureau's geocoding services but is not endorsed or certified by the Census Bureau".
+- **Evidence:**
+  - Recorded-fixture tests (`tests/fixtures/geocoding/`, offline):
+    - ambiguous "Columbus" → 10 US candidates, `selection_required`;
+    - Memphis → Shelby County 47157, South / East South Central, America/Chicago, FEMA NRI December 2025, all 7 checks passed;
+    - Toronto (CA) rejected without any request; Toronto coordinates rejected by the Census lookup (no county);
+    - missing FEMA record (47157 dropped) rejected;
+    - also covered: FEMA, Census and archive outages; incomplete ERA5; the timezone rules; the duplicate-county warning; territory rejection.
+  - Evidence immutability (`test_editing_or_archiving_a_hub_leaves_earlier_evidence_unchanged`): after rename (rev 2), relocate (rev 3) and archive, E1's `run_events.result_json` and the rebuilt `RunView` of the first run are byte-identical. The E1 snapshot keeps revision 1, "Memphis, TN" and the original coordinates. A new question computes E2 with "Memphis DC".
+  - J7 (API test `test_j7_add_memphis_then_compare_with_dallas`, the real M3 probe over the mock transport): resolve → select → validate (47157, FEMA and weather passed) → create → the agent's instructions list `memphis: Memphis, TN (Shelby County, TN; South)` → `rank_hubs(hub_ids=[memphis, dallas])` → a table with both hubs.
+  - Manual UI run (scripted FunctionModel + recorded fixtures, offline). It used ports 8017/5187 because other worktrees held 8000/5173, and it ran before the M3 wiring, with a test double for the probe. Steps: the Hubs view lists 8 hubs → Add hub → "Memphis" → 10 candidates → select Memphis, Tennessee → 7 checks passed (FIPS 47157) → Activate → Memphis listed at revision 1 → in Chat, "How does Memphis compare with Dallas?" → table Dallas 0.1226 / Memphis 0.0942 → rename to "Memphis DC" in the UI (revision 2) → archive via the API → "Show archived" shows it greyed out, with no actions.
+  - DB discipline: `test_fixed_statement_counts` (seed = 1 count + 2 batched inserts; list = 1 query, with 30 hubs).
+  - `python scripts/check.py` (full, after merging `main`): All checks passed (full mode); pytest 380 passed, 3 deselected (live).
+  - External calls:
+    - 10 live recording requests: 3 Open-Meteo Geocoding, 5 Census (including 1 re-record with the place layers) and 2 FEMA. One FEMA response (and its Census lookup) was discarded: Hartford 09110 has an NRI record, so the missing-record case uses a dropped county.
+    - 5 documentation pages read for the attribution check.
+    - Gemini: 0 ($0).
+    - The live test `tests/test_live_geocoding.py` was written but not run.
+- **Deviations from plan:**
+  - Added `POST /api/hubs/validate`: a validation report with no writes, matching §9.4 "select → validation results → activate".
+  - Added the `hub_revisions` table.
+  - Timezone source for addresses and coordinates: Census place → GeoNames, instead of Open-Meteo `timezone=auto`.
+  - Rename creates a revision (proposed D31).
+  - No tzdata is installed, so timezones are checked as IANA identifiers from authoritative sources (adding a dependency needs approval).
+- **Follow-ups / blockers:**
+  - Orchestrator: mount `HubsView` in M6's navigation shell, replacing the marked `App.tsx` switch, and optionally move `HubsViewApi.ts` into `api/client.ts`.
+  - Orchestrator: keep the hubs migration as its own `MIGRATIONS` entry when M2's store changes land.
+  - `MODEL_ID=function:scripted` is not implemented in the app yet; the manual run used a launcher with the test FunctionModel.
+  - Owner: approve or reject the proposed D31.
+- **Commits:** `27819e0` (implementation), then the `M7:` merge/wiring commit on `m7-hub-management`.
