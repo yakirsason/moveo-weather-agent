@@ -82,6 +82,13 @@ MODEL_PRICES: Mapping[str, ModelPrice] = {
     "gemini-3.8-flash": ModelPrice(
         input_per_mtok=Decimal("0.75"), output_per_mtok=Decimal("3.75"), cache_read_per_mtok=Decimal("0.075")
     ),
+    # Model comparison runs (owner, 2026-12-02); not defaults. Prices from genai-prices (drift-tested).
+    "gemini-3.6-flash": ModelPrice(
+        input_per_mtok=Decimal("0.75"), output_per_mtok=Decimal("3.75"), cache_read_per_mtok=Decimal("0.075")
+    ),
+    "gemini-3.1-flash-lite": ModelPrice(
+        input_per_mtok=Decimal("0.25"), output_per_mtok=Decimal("1.5"), cache_read_per_mtok=Decimal("0.025")
+    ),
 }
 
 

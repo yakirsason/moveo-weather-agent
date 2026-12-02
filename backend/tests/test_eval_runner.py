@@ -1117,3 +1117,19 @@ def test_d64_e15_29_may_be_shown_in_a_displayed_exclusion_instead_of_prose() -> 
     wrong = ranking(survivors, excluded={**reasons, "dallas": "28 freezing days, not > 30"})
     wrong_shown = observe({"E1": wrong}, text=text, components=[TableComponent(evidence_id="E1")])
     assert statuses(score_turn(e15, wrong_shown, ctx()), "narrative number 29") == {FAIL}
+
+
+def test_parallel_reports_in_the_same_second_never_overwrite_each_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two runs that start in the same second (different models or thinking levels, or the same config twice)
+    get distinct report files; nothing is overwritten."""
+    monkeypatch.setattr(runner, "render_markdown", lambda report: "report")
+    base = {"generated_utc": "2026-12-02T18:06:50+00:00", "cases": [], "summary": {}}
+    lite = {**base, "model_id": "google:gemini-3.5-flash-lite", "settings": {"thinking_level": "HIGH"}}
+    flash = {**base, "model_id": "google:gemini-3.6-flash", "settings": {"thinking_level": "LOW"}}
+    paths = [runner.write_report(r, tmp_path)[0] for r in (lite, flash, lite)]
+    assert len({p.name for p in paths}) == 3
+    assert paths[0].name == "evals-20261202T180650Z-gemini-3.5-flash-lite-HIGH.json"
+    assert paths[2].name == "evals-20261202T180650Z-gemini-3.5-flash-lite-HIGH-2.json"
+    assert json.loads(paths[0].read_text(encoding="utf-8"))["model_id"] == "google:gemini-3.5-flash-lite"

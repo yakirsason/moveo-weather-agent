@@ -1,0 +1,24 @@
+Model: google:gemini-3.5-flash-lite  repeats=1  max_cost=0.35
+Source cache: 54 rows copied from C:\projects\moveo-weather-agent\backend\data\app.db
+E01#1  PASS  18924 ms  req=4  tools=['rank_hubs', 'compare_hubs']
+E02#1  PASS  15342 ms  req=5  tools=['get_metrics', 'compare_hubs', 'analyze_hub', 'analyze_hub']
+E03#1  FAIL  5644 ms  req=2  tools=['compare_hubs']  2 failed rule(s)
+E06#1  PASS  4661 ms  req=2  tools=['compare_hubs']
+E04#1  FAIL  21439 ms  req=7  tools=['analyze_hub', 'rank_hubs', 'get_metrics', 'rank_hubs', 'rank_hubs', 'compare_hubs']  1 failed rule(s)
+E05#1  PASS  16224 ms  req=3  tools=['compare_hubs', 'analyze_hub']
+E07#1  FAIL  12280 ms  req=3  tools=['rank_hubs', 'analyze_hub', 'analyze_hub']  1 failed rule(s)
+E08#1  PASS  3620 ms  req=1  tools=[]
+E09#1  FAIL  9151 ms  req=2  tools=['compare_hubs']  1 failed rule(s)
+E10#1  PASS  16053 ms  req=4  tools=['get_metrics', 'rank_hubs', 'compare_hubs']
+E11#1  PASS  6621 ms  req=2  tools=['analyze_hub']
+E12#1  PASS  3808 ms  req=2  tools=['get_hubs']
+E13#1  PASS  6538 ms  req=2  tools=[]
+E03#1 (setup)  PASS  5669 ms  req=2  tools=['compare_hubs']
+E14#1  PASS  4487 ms  req=2  tools=['compare_hubs']
+E15#1  FAIL  11444 ms  req=2  tools=['compare_hubs']  3 failed rule(s)
+E16#1  PASS  12031 ms  req=4  tools=['get_metrics', 'rank_hubs', 'compare_hubs']
+
+11 pass, 5 fail, 0 not ready, 0 skipped; 49 model requests, cost $0.3027.
+Reports: reports\evals-20261202T180650Z.json, reports\evals-20261202T180650Z.md
+
+[exited with code 0]

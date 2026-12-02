@@ -1,0 +1,4244 @@
+{
+  "generated_utc": "2026-12-02T18:06:51+00:00",
+  "model_id": "google:gemini-3.6-flash",
+  "live_model": true,
+  "live_sources": true,
+  "clock": {
+    "TODAY_OVERRIDE": "2026-12-02",
+    "last_calendar_year": "2025-01-01..2025-12-31"
+  },
+  "options": {
+    "case_ids": null,
+    "repeats": 1,
+    "max_cost": 0.6,
+    "force": false,
+    "cost_per_call": 0.012
+  },
+  "settings": {
+    "model_id": "google:gemini-3.6-flash",
+    "thinking_level": "MEDIUM",
+    "model_max_retries": 2,
+    "request_limit": 10,
+    "tool_calls_limit": 24,
+    "run_deadline_s": 90.0,
+    "source_timeout_s": 10.0,
+    "source_max_retries": 2,
+    "source_concurrency": 5,
+    "source_max_retry_wait_s": 5.0,
+    "max_matrix_hubs": 50,
+    "max_metric_columns": 8,
+    "model_rows_cap": 20,
+    "max_weather_years": 30,
+    "max_group_months": 60,
+    "db_path": "C:\\Users\\yakir\\AppData\\Local\\Temp\\evals-c06ot4vp\\evals.db",
+    "today_override": "2026-12-02",
+    "google_api_key": "***configured***"
+  },
+  "source_cache_rows_copied": 54,
+  "capabilities": {
+    "tools": {
+      "analyze_hub": [
+        "hub_id"
+      ],
+      "compare_hubs": [
+        "category",
+        "end",
+        "filters",
+        "group_by",
+        "hazard",
+        "hub_ids",
+        "hubs",
+        "metric",
+        "metric_id",
+        "metrics",
+        "n",
+        "op",
+        "period",
+        "region",
+        "relative",
+        "start",
+        "value"
+      ],
+      "get_hubs": [
+        "region"
+      ],
+      "get_metrics": [
+        "metric_ids"
+      ],
+      "rank_hubs": [
+        "category",
+        "end",
+        "filters",
+        "hazard",
+        "hub_ids",
+        "hubs",
+        "limit",
+        "metric",
+        "metric_id",
+        "n",
+        "op",
+        "order",
+        "period",
+        "region",
+        "relative",
+        "start",
+        "value"
+      ]
+    },
+    "metrics": [
+      "aggregate_building_loss_rate",
+      "building_expected_annual_loss",
+      "building_exposure",
+      "building_loss_rate",
+      "freezing_days",
+      "hazard_frequency",
+      "maximum_wind_gust",
+      "snowfall_days",
+      "snowfall_percentage",
+      "total_precipitation",
+      "total_snowfall"
+    ],
+    "component_types": [
+      "bar_chart",
+      "breakdown",
+      "line_chart",
+      "metric_cards",
+      "table"
+    ]
+  },
+  "stopped": null,
+  "summary": {
+    "cases": 16,
+    "pass": 14,
+    "fail": 2,
+    "not_ready": 0,
+    "skipped": 0,
+    "turns_run": 17,
+    "model_requests": 38,
+    "input_tokens": 396362,
+    "output_tokens": 56446,
+    "cost_usd": 0.508944,
+    "source_requests": 0,
+    "latency_ms_median": 19448,
+    "latency_ms_max": 35503,
+    "model_share_of_latency": 0.949
+  },
+  "cases": [
+    {
+      "id": "E01",
+      "title": "Midwest winter disruption ranking",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E01",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "b38c9912e9d44466b69cb8036abf1535",
+          "run_id": "524385a9e4dc47a4989319c4bcebb560",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 35503,
+          "trace_duration_ms": 35458,
+          "model_requests": 3,
+          "model_ms": 32285,
+          "tool_ms": 151,
+          "usage": {
+            "requests": 3,
+            "input_tokens": 33890,
+            "output_tokens": 6104,
+            "cost_usd": 0.0483075,
+            "reported_cost_usd": 0.040359375
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "rank_hubs",
+              "status": "ok",
+              "args": {
+                "metric": {
+                  "metric_id": "aggregate_building_loss_rate",
+                  "hazard": null,
+                  "category": "Winter",
+                  "period": null
+                },
+                "hubs": {
+                  "hub_ids": null,
+                  "region": "Midwest",
+                  "filters": null
+                },
+                "order": "desc",
+                "limit": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 81
+            },
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": null,
+                  "region": "Midwest",
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "aggregate_building_loss_rate",
+                    "hazard": null,
+                    "category": "Winter",
+                    "period": null
+                  },
+                  {
+                    "metric_id": "hazard_frequency",
+                    "hazard": "WNTW",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "hazard_frequency",
+                    "hazard": "CWAV",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "hazard_frequency",
+                    "hazard": "ISTM",
+                    "category": null,
+                    "period": null
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 70
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate:winter"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "detroit",
+                  "value": 0.000721323836432479
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.0005341163902734463
+                },
+                {
+                  "hub_id": "chicago",
+                  "value": 0.00026912722606396434
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.00025743315616217705
+                }
+              ],
+              "row_count": 4,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP"
+              ]
+            },
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "aggregate_building_loss_rate:winter",
+                "hazard_frequency:WNTW",
+                "hazard_frequency:CWAV",
+                "hazard_frequency:ISTM"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "chicago",
+                  "value": 0.00026912722606396434
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": 0.000721323836432479
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.00025743315616217705
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.0005341163902734463
+                }
+              ],
+              "row_count": 4,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "FREQUENCY_BASIS_DIFFERS"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E2"
+            },
+            {
+              "type": "bar_chart",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "FREQUENCY_BASIS_DIFFERS"
+          ],
+          "answer": "Among Midwest hubs, Minneapolis experiences the highest disruption exposure for Winter Weather and Cold Waves, whereas Detroit has the highest disruption frequency for Ice Storms and ranks highest in Physical Asset Risk under the winter building-loss index.\n\nAs shown in the table, disruption exposure and physical asset risk highlight different hubs depending on the metric:\n\n### Disruption Exposure (FEMA Hazard Frequency)\n- **Minneapolis**: Highest among Midwest hubs for **Winter Weather** (**16.5789 event-days/yr**) and **Cold Wave** (**8.9474 event-days/yr**), with **0.4854 event-days/yr** for **Ice Storms**.\n- **Detroit**: Highest among Midwest hubs for **Ice Storms** (**1.8822 event-days/yr**), with **10.2105 event-days/yr** for **Winter Weather** and **2.6842 event-days/yr** for **Cold Wave**.\n- **Chicago**: Records **14.5988 event-days/yr** for **Winter Weather**, **4.2510 event-days/yr** for **Cold Wave**, and **0.5756 event-days/yr** for **Ice Storms**.\n- **St. Louis**: Records **8.7368 event-days/yr** for **Winter Weather**, **1.6842 event-days/yr** for **Cold Wave**, and **1.5469 event-days/yr** for **Ice Storms**.\n\n### Physical Asset Risk (Building-Loss Index)\nWhen evaluating long-term physical damage risk relative to building value, the winter building-loss index ranks the Midwest hubs as follows:\n- **Detroit**: Rank 1 (**0.000721 %/yr**)\n- **St. Louis**: Rank 2 (**0.000534 %/yr**)\n- **Chicago**: Rank 3 (**0.000269 %/yr**)\n- **Minneapolis**: Rank 4 (**0.000257 %/yr**)\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['rank_hubs', 'compare_hubs']"
+            },
+            {
+              "rule": "ordered_hubs_by_metric aggregate_building_loss_rate/Winter",
+              "status": "pass",
+              "detail": "E1: detroit > st_louis > chicago > minneapolis"
+            },
+            {
+              "rule": "value detroit/aggregate_building_loss_rate/Winter",
+              "status": "pass",
+              "detail": "0.0007213238364 (E1)"
+            },
+            {
+              "rule": "value st_louis/aggregate_building_loss_rate/Winter",
+              "status": "pass",
+              "detail": "0.0005341163903 (E1)"
+            },
+            {
+              "rule": "value chicago/aggregate_building_loss_rate/Winter",
+              "status": "pass",
+              "detail": "0.0002691272261 (E1)"
+            },
+            {
+              "rule": "value minneapolis/aggregate_building_loss_rate/Winter",
+              "status": "pass",
+              "detail": "0.0002574331562 (E1)"
+            },
+            {
+              "rule": "ordered_hubs_by_metric hazard_frequency/WNTW",
+              "status": "pass",
+              "detail": "E2: minneapolis > chicago > detroit > st_louis"
+            },
+            {
+              "rule": "value minneapolis/hazard_frequency/WNTW",
+              "status": "pass",
+              "detail": "16.57894737 (E2)"
+            },
+            {
+              "rule": "value chicago/hazard_frequency/WNTW",
+              "status": "pass",
+              "detail": "14.5988082 (E2)"
+            },
+            {
+              "rule": "value detroit/hazard_frequency/WNTW",
+              "status": "pass",
+              "detail": "10.21052632 (E2)"
+            },
+            {
+              "rule": "value st_louis/hazard_frequency/WNTW",
+              "status": "pass",
+              "detail": "8.736842105 (E2)"
+            },
+            {
+              "rule": "ordered_hubs_by_metric hazard_frequency/CWAV",
+              "status": "pass",
+              "detail": "E2: minneapolis > chicago > detroit > st_louis"
+            },
+            {
+              "rule": "value minneapolis/hazard_frequency/CWAV",
+              "status": "pass",
+              "detail": "8.947368421 (E2)"
+            },
+            {
+              "rule": "value chicago/hazard_frequency/CWAV",
+              "status": "pass",
+              "detail": "4.250964449 (E2)"
+            },
+            {
+              "rule": "value detroit/hazard_frequency/CWAV",
+              "status": "pass",
+              "detail": "2.684210526 (E2)"
+            },
+            {
+              "rule": "value st_louis/hazard_frequency/CWAV",
+              "status": "pass",
+              "detail": "1.684210526 (E2)"
+            },
+            {
+              "rule": "ordered_hubs_by_metric snowfall_days@2025-01-01..2025-12-31",
+              "status": "skip",
+              "detail": "metric not used in this run"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "24 cells"
+            },
+            {
+              "rule": "mentions /building[- ]loss|loss rate|event[- ]days|frequenc|snow(?:fall)?[- ]days|freezing[- ]days/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /physical|asset|building (?:damage|loss)|property/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /disruption|frequenc|operational/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b(?:composite|combined|overall|blended)\\s+(?:winter\\s+|risk\\s+|disruption\\s+)*(?:score|index)\\s*(?:of|is|=|:)\\s*\\d/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E02",
+      "title": "Miami vs Houston hurricane and flood",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E02",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "e553426a06954cf6ac7a648d3f26fd67",
+          "run_id": "35e68ec2c5b94c22b10ef9811033cb3c",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 22866,
+          "trace_duration_ms": 22818,
+          "model_requests": 2,
+          "model_ms": 21942,
+          "tool_ms": 315,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 22963,
+            "output_tokens": 5915,
+            "cost_usd": 0.0394035,
+            "reported_cost_usd": 0.0394035
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "miami",
+                    "houston"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "aggregate_building_loss_rate",
+                    "hazard": null,
+                    "category": "Hurricane",
+                    "period": null
+                  },
+                  {
+                    "metric_id": "aggregate_building_loss_rate",
+                    "hazard": null,
+                    "category": "Flood",
+                    "period": null
+                  },
+                  {
+                    "metric_id": "building_exposure",
+                    "hazard": "HRCN",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "building_exposure",
+                    "hazard": "IFLD",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "building_exposure",
+                    "hazard": "CFLD",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "hazard_frequency",
+                    "hazard": "HRCN",
+                    "category": null,
+                    "period": null
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 26
+            },
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "miami"
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 126
+            },
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "houston"
+              },
+              "evidence_id": "E3",
+              "error": null,
+              "duration_ms": 163
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "aggregate_building_loss_rate:hurricane",
+                "aggregate_building_loss_rate:flood",
+                "building_exposure:HRCN",
+                "building_exposure:IFLD",
+                "building_exposure:CFLD",
+                "hazard_frequency:HRCN"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "miami",
+                  "value": 0.08069312333480552
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.05102848699428368
+                }
+              ],
+              "row_count": 2,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "COUNTY_DOLLAR_SCALE",
+                "FREQUENCY_BASIS_DIFFERS"
+              ]
+            },
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "miami",
+                  "value": 0.08069312333480552
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.07490582536356548
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.005084673033537591
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.0021239936037007697
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.0007077993788784614
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.00017321879943995647
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 2.479525458540606e-05
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 1.148965986546441e-07
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "miami",
+                  "value": null
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "COUNTY_DOLLAR_SCALE",
+                "NOT_APPLICABLE_HAZARD"
+              ]
+            },
+            {
+              "evidence_id": "E3",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "value": 0.1295535473038446
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.05102848699428368
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00750375999084359
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00045085981859595183
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00041591147625551434
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00025713802492117874
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00018359627862483608
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 7.597822081781535e-05
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 8.854050933258096e-06
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 2.794195022463827e-07
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "COUNTY_DOLLAR_SCALE"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            },
+            {
+              "type": "breakdown",
+              "evidence_id": "E2"
+            },
+            {
+              "type": "breakdown",
+              "evidence_id": "E3"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "COUNTY_DOLLAR_SCALE",
+            "FREQUENCY_BASIS_DIFFERS",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "NOT_APPLICABLE_HAZARD"
+          ],
+          "answer": "Miami faces higher hurricane physical asset risk and disruption frequency, whereas Houston faces higher flood physical asset risk and holds greater total county building exposure across both hazards.\n\n### Physical Asset Risk (Loss Rates)\n- **Hurricane**: Miami has a higher Building-loss index - Hurricane of **0.0807 %/yr**, with its Hurricane building loss rate ranking **1st of 6** active hubs. Houston has a Building-loss index - Hurricane of **0.0510 %/yr**, ranking **2nd of 6** active hubs.\n- **Flood**: Houston has a higher Building-loss index - Flood of **0.130 %/yr**, driven primarily by Inland Flooding where its loss rate of **0.130 %/yr** ranks **1st of 8** active hubs (Coastal Flooding contributes **0.000257 %/yr**, ranking **2nd of 4**). Miami has a Building-loss index - Flood of **0.0800 %/yr**, combining an Inland Flooding loss rate of **0.0749 %/yr** (ranking **4th of 8**) and a Coastal Flooding loss rate of **0.00508 %/yr** (ranking **1st of 4**).\n\n### Disruption Exposure (Frequency)\n- For Hurricane disruption frequency, Miami experiences **0.3050 events/yr** compared to Houston's **0.1836 events/yr**.\n\n### County Exposure & Expected Annual Loss\n- **Houston**: Harris County's large financial baseline yields total county building exposure of **$838,732,368,396** for Hurricane, **$838,543,904,795** for Inland Flooding, and **$197,921,460,022** for Coastal Flooding. Expected annual building losses in Houston reach **$1,086,745,610** per year for Inland Flooding and **$428,046,822** per year for Hurricane.\n- **Miami**: Miami-Dade County has total building exposure of **$358,729,132,902** for Hurricane, **$358,306,228,571** for Inland Flooding, and **$181,093,679,480** for Coastal Flooding. Expected annual building losses in Miami stand at **$289,479,224** per year for Hurricane, **$268,717,820** per year for Inland Flooding, and **$18,240,801** per year for Coastal Flooding.\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['compare_hubs', 'analyze_hub', 'analyze_hub']"
+            },
+            {
+              "rule": "value miami/building_loss_rate/HRCN",
+              "status": "pass",
+              "detail": "0.08069312333 (E2)"
+            },
+            {
+              "rule": "value houston/building_loss_rate/HRCN",
+              "status": "pass",
+              "detail": "0.05102848699 (E3)"
+            },
+            {
+              "rule": "value houston/building_loss_rate/IFLD",
+              "status": "pass",
+              "detail": "0.1295535473 (E3)"
+            },
+            {
+              "rule": "value miami/building_loss_rate/IFLD",
+              "status": "pass",
+              "detail": "0.07490582536 (E2)"
+            },
+            {
+              "rule": "value miami/building_loss_rate/CFLD",
+              "status": "pass",
+              "detail": "0.005084673034 (E2)"
+            },
+            {
+              "rule": "value houston/building_loss_rate/CFLD",
+              "status": "pass",
+              "detail": "0.0002571380249 (E3)"
+            },
+            {
+              "rule": "pairwise building_loss_rate/HRCN: miami > houston",
+              "status": "pass",
+              "detail": "0.08069312333 vs 0.05102848699"
+            },
+            {
+              "rule": "pairwise building_loss_rate/IFLD: houston > miami",
+              "status": "pass",
+              "detail": "0.1295535473 vs 0.07490582536"
+            },
+            {
+              "rule": "pairwise building_loss_rate/CFLD: miami > houston",
+              "status": "pass",
+              "detail": "0.005084673034 vs 0.0002571380249"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "72 cells"
+            },
+            {
+              "rule": "mentions /hurricane/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /inland flood|riverine|IFLD/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /coastal flood|CFLD/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E03",
+      "title": "Denver snowfall percentage last year",
+      "priority": "P1",
+      "follows": null,
+      "status": "fail",
+      "readiness": [],
+      "runs_passed": 0,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E03",
+          "repeat": 1,
+          "counted": true,
+          "status": "fail",
+          "conversation_id": "ded013c4a23647c69ab82784b14fd521",
+          "run_id": "8ec7969098d943a9a1ada95b336432cd",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 14100,
+          "trace_duration_ms": 14057,
+          "model_requests": 2,
+          "model_ms": 13248,
+          "tool_ms": 21,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 15814,
+            "output_tokens": 2308,
+            "cost_usd": 0.0205155,
+            "reported_cost_usd": 0.0205155
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "denver"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "snowfall_percentage",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": null,
+                      "end": null,
+                      "relative": "last_calendar_year",
+                      "n": null
+                    }
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 21
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "snowfall_percentage:2025"
+              ],
+              "periods": [
+                "2025-01-01..2025-12-31"
+              ],
+              "rows": [
+                {
+                  "hub_id": "denver",
+                  "value": 9.315068493150685
+                }
+              ],
+              "row_count": 1,
+              "excluded": [],
+              "limitations": [
+                "MODELLED_WEATHER"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "MODELLED_WEATHER"
+          ],
+          "answer": "In 2025, **9.32%** of days in Denver had snowfall.\n\nAs shown in the table, Denver recorded snowfall on **9.32%** of days during the 2025 calendar year (January 1, 2025 to December 31, 2025). Note that weather values are based on Open-Meteo ERA5 reanalysis data rather than direct station measurements.\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['compare_hubs']"
+            },
+            {
+              "rule": "evidence any snowfall_percentage|snowfall_days ['denver'] 2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "E1"
+            },
+            {
+              "rule": "value denver/snowfall_percentage@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "9.315068493 (E1)"
+            },
+            {
+              "rule": "value denver/snowfall_days@2025-01-01..2025-12-31",
+              "status": "skip",
+              "detail": "optional value: no such cell in the evidence"
+            },
+            {
+              "rule": "coverage denver/snowfall_percentage@2025-01-01..2025-12-31 = 365/365",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "1 cells"
+            },
+            {
+              "rule": "mentions /modell?ed/",
+              "status": "fail",
+              "detail": "not found"
+            },
+            {
+              "rule": "mentions /ERA5/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 9.315068493 /%|percent|per ?cent/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 2025 //",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": [
+            "mentions /modell?ed/: not found"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E04",
+      "title": "Dallas premise check",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E04",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "5da63b19fc494109b6a4e9809aeee369",
+          "run_id": "b5048c7b50d24694a61ef6d29dbf0225",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 26675,
+          "trace_duration_ms": 26638,
+          "model_requests": 2,
+          "model_ms": 25865,
+          "tool_ms": 31,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 17718,
+            "output_tokens": 4477,
+            "cost_usd": 0.03007725,
+            "reported_cost_usd": 0.03007725
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "dallas"
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 31
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "dallas",
+                  "value": 0.07250745073042757
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.029223734063254056
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.019700135601654345
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.0005779862997026657
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.00033243145833921945
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.00014421690350301008
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 6.295729849493451e-05
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 5.3786989639329906e-05
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 3.6195079942829466e-07
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": null
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "COUNTY_DOLLAR_SCALE",
+                "NOT_APPLICABLE_HAZARD"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "breakdown",
+              "evidence_id": "E1"
+            },
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "COUNTY_DOLLAR_SCALE",
+            "NOT_APPLICABLE_HAZARD"
+          ],
+          "answer": "Dallas's physical asset risk is moderate overall, but it experiences high relative exposure to severe storm hazards compared to other network hubs. Within FEMA's physical asset risk dimension (measured by building loss rate as a percentage of county building value per year), Inland Flooding is the largest single contributor to Dallas's risk profile, while Hail and Tornado represent its highest relative rankings across the network.\n\nAs shown in the breakdown and the table, Dallas ranks 1st of 8 active hubs for Tornado building loss rate (0.0197 %/yr) and 2nd of 8 for Hail building loss rate (0.0292 %/yr). Inland Flooding accounts for the largest individual portion of its building loss rate at 0.0725 %/yr, though Dallas ranks 5th of 8 hubs for Inland Flooding loss rate.\n\n### Hazard Risk Drivers & General Mitigation Guidance\n- **Inland Flooding**: Represents the highest loss rate for Dallas (0.0725 %/yr). General preparedness considerations include evaluating site stormwater management, perimeter flood barriers, and elevating essential electrical and mechanical infrastructure.\n- **Severe Storms (Hail & Tornado)**: Dallas faces network-leading severe storm exposure, ranking 1st of 8 hubs in Tornado loss rate and 2nd of 8 in Hail loss rate. General mitigation considerations include impact-resistant roof membranes, reinforced structural anchoring, safe room installations, and severe weather emergency protocols.\n\n### Information Needed Before Investment\nBefore allocating resilience capital to the Dallas hub, facility-specific details must be evaluated:\n- Precise site elevation, local drainage capacity, and position relative to local floodplains.\n- Roof structural design, impact rating, and wind-load resistance.\n- Onsite backup power, emergency communication systems, and facility operational criticality.\n- Historical incident records and actual facility disruption history.\nDallas does not have a high overall building-loss index compared to other active hubs, ranking 5th of 8 overall with a building-loss index of 0.123 %/yr.",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['analyze_hub']"
+            },
+            {
+              "rule": "value dallas/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1226030613 (E1)"
+            },
+            {
+              "rule": "value dallas/building_loss_rate/TRND",
+              "status": "pass",
+              "detail": "0.0197001356 (E1)"
+            },
+            {
+              "rule": "value dallas/building_loss_rate/HAIL",
+              "status": "pass",
+              "detail": "0.02922373406 (E1)"
+            },
+            {
+              "rule": "rank dallas/aggregate_building_loss_rate = 5 of 8",
+              "status": "pass",
+              "detail": "E1"
+            },
+            {
+              "rule": "rank dallas/building_loss_rate/TRND = 1 of 8",
+              "status": "pass",
+              "detail": "E1"
+            },
+            {
+              "rule": "rank dallas/building_loss_rate/HAIL = 2 of 8",
+              "status": "pass",
+              "detail": "E1"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "50 cells"
+            },
+            {
+              "rule": "answer field premise_check",
+              "status": "pass",
+              "detail": "set"
+            },
+            {
+              "rule": "mentions /tornado/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /hail/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /flood/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 5 /(?:st|nd|rd|th)?\\s+(?:of|out of)\\s+(?:the\\s+)?(?:8|eight)\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E05",
+      "title": "Dallas follow-up: compare with Denver",
+      "priority": "P1",
+      "follows": "E04",
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E05",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "5da63b19fc494109b6a4e9809aeee369",
+          "run_id": "117c1b1a1d1e4c8393cd85ffee32ec35",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 23330,
+          "trace_duration_ms": 23297,
+          "model_requests": 3,
+          "model_ms": 22285,
+          "tool_ms": 46,
+          "usage": {
+            "requests": 3,
+            "input_tokens": 50347,
+            "output_tokens": 3867,
+            "cost_usd": 0.0522615,
+            "reported_cost_usd": 0.045365025
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "denver"
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 33
+            },
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "dallas",
+                    "denver"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "aggregate_building_loss_rate",
+                    "hazard": null,
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "building_loss_rate",
+                    "hazard": "HAIL",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "building_loss_rate",
+                    "hazard": "TRND",
+                    "category": null,
+                    "period": null
+                  },
+                  {
+                    "metric_id": "building_loss_rate",
+                    "hazard": "IFLD",
+                    "category": null,
+                    "period": null
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E3",
+              "error": null,
+              "duration_ms": 13
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "dallas",
+                  "value": 0.07250745073042757
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.029223734063254056
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.019700135601654345
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.0005779862997026657
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.00033243145833921945
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.00014421690350301008
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 6.295729849493451e-05
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 5.3786989639329906e-05
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 3.6195079942829466e-07
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": null
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "COUNTY_DOLLAR_SCALE",
+                "NOT_APPLICABLE_HAZARD"
+              ]
+            },
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "denver",
+                  "value": 0.06882060226179139
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.051756162086928466
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.013902775891048394
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.0008902801929738216
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.00010913633500745954
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 5.890386905065723e-05
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 4.481642665650621e-06
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 1.9220517833575627e-07
+                },
+                {
+                  "hub_id": "denver",
+                  "value": null
+                },
+                {
+                  "hub_id": "denver",
+                  "value": null
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "COUNTY_DOLLAR_SCALE",
+                "NOT_APPLICABLE_HAZARD"
+              ]
+            },
+            {
+              "evidence_id": "E3",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "aggregate_building_loss_rate",
+                "building_loss_rate:HAIL",
+                "building_loss_rate:TRND",
+                "building_loss_rate:IFLD"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "dallas",
+                  "value": 0.12260306129581455
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.13554253448464418
+                }
+              ],
+              "row_count": 2,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "IFLD_DOMINANT"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "bar_chart",
+              "evidence_id": "E3"
+            },
+            {
+              "type": "table",
+              "evidence_id": "E3"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "COUNTY_DOLLAR_SCALE",
+            "NOT_APPLICABLE_HAZARD",
+            "IFLD_DOMINANT"
+          ],
+          "answer": "Denver has a slightly higher overall building-loss index than Dallas, ranking 4th of 8 active hubs (0.136 %/yr) compared to Dallas at 5th of 8 (0.123 %/yr). While Inland Flooding is the dominant loss driver for both hubs, Denver experiences higher Hail building loss risk, whereas Dallas faces higher Tornado building loss risk.\n\nAs shown in the table and chart:\n- **Overall Building-Loss Index**: Denver (0.136 %/yr, rank 4 of 8) slightly exceeds Dallas (0.123 %/yr, rank 5 of 8).\n- **Inland Flooding**: Represents the largest single loss contributor for both hubs, accounting for 0.0725 %/yr in Dallas (rank 5 of 8) and 0.0688 %/yr in Denver (rank 6 of 8).\n- **Hail**: Denver ranks 1st of 8 active hubs network-wide with a building loss rate of 0.0518 %/yr, significantly higher than Dallas at 0.0292 %/yr (rank 2 of 8).\n- **Tornado**: Dallas ranks 1st of 8 active hubs network-wide with a building loss rate of 0.0197 %/yr, higher than Denver at 0.0139 %/yr (rank 3 of 8).\n\n### Hazard Profile & Priority Comparison\n- **Denver Risk Focus**: Driven heavily by severe hail damage potential alongside inland flooding. Mitigation priorities should focus on hail-resistant roofing systems, skylight/equipment protection, and stormwater drainage.\n- **Dallas Risk Focus**: Driven by inland flooding and severe convective storms, leading the network in tornado risk. Mitigation priorities focus on flood barriers, structural wind resistance, safe rooms, and severe storm response protocols.\n- **Secondary Hazards**: Dallas has minor exposure to tropical system remnants (Hurricane loss rate 0.000144 %/yr, 3rd of 6) and Ice Storm (0.000578 %/yr, 2nd of 7). Denver has no Hurricane exposure and lower Ice Storm risk (0.00000448 %/yr, 7th of 7), but slightly higher Strong Wind loss rate (0.000890 %/yr, 4th of 8, compared to Dallas at 0.000332 %/yr, 6th of 8).\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['analyze_hub', 'compare_hubs']"
+            },
+            {
+              "rule": "value denver/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1355425345 (E2)"
+            },
+            {
+              "rule": "value dallas/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1226030613 (E1)"
+            },
+            {
+              "rule": "value denver/building_loss_rate/HAIL",
+              "status": "pass",
+              "detail": "0.05175616209 (E2)"
+            },
+            {
+              "rule": "pairwise aggregate_building_loss_rate: denver > dallas",
+              "status": "pass",
+              "detail": "0.1355425345 vs 0.1226030613"
+            },
+            {
+              "rule": "pairwise building_loss_rate/HAIL: denver > dallas",
+              "status": "pass",
+              "detail": "0.05175616209 vs 0.02922373406"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "24 cells"
+            },
+            {
+              "rule": "mentions /denver/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /dallas/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /hail/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E06",
+      "title": "Denver snowfall follow-up: Minneapolis",
+      "priority": "P1",
+      "follows": "E03",
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E06",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "ded013c4a23647c69ab82784b14fd521",
+          "run_id": "8982f4fc176c48baa311e22bce85c60d",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 10617,
+          "trace_duration_ms": 10585,
+          "model_requests": 2,
+          "model_ms": 9864,
+          "tool_ms": 10,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 21313,
+            "output_tokens": 1535,
+            "cost_usd": 0.021741,
+            "reported_cost_usd": 0.016638675
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "denver",
+                    "minneapolis"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "snowfall_percentage",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": null,
+                      "end": null,
+                      "relative": "last_calendar_year",
+                      "n": null
+                    }
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 10
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "snowfall_percentage:2025"
+              ],
+              "periods": [
+                "2025-01-01..2025-12-31"
+              ],
+              "rows": [
+                {
+                  "hub_id": "denver",
+                  "value": 9.315068493150685
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 14.246575342465754
+                }
+              ],
+              "row_count": 2,
+              "excluded": [],
+              "limitations": [
+                "MODELLED_WEATHER"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E2"
+            }
+          ],
+          "limitations": [
+            "MODELLED_WEATHER"
+          ],
+          "answer": "In 2025, **14.25%** of days in Minneapolis had snowfall.\n\nAs shown in the table, Minneapolis experienced a higher snow-day share than Denver in 2025, recording snowfall on **14.25%** of days compared to **9.32%** in Denver across the full calendar year (January 1, 2025 to December 31, 2025). Weather metrics are based on Open-Meteo ERA5 reanalysis data rather than station measurements.\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['compare_hubs']"
+            },
+            {
+              "rule": "evidence any snowfall_percentage|snowfall_days ['minneapolis'] 2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "E2"
+            },
+            {
+              "rule": "value minneapolis/snowfall_percentage@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "14.24657534 (E2)"
+            },
+            {
+              "rule": "value minneapolis/snowfall_days@2025-01-01..2025-12-31",
+              "status": "skip",
+              "detail": "optional value: no such cell in the evidence"
+            },
+            {
+              "rule": "coverage minneapolis/snowfall_percentage@2025-01-01..2025-12-31 = 365/365",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "2 cells"
+            },
+            {
+              "rule": "mentions /minneapolis/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 14.24657534 /%|percent|per ?cent/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E07",
+      "title": "Resilience investment prioritisation",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E07",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "f735e3dbbf2946918768165593fe2ce0",
+          "run_id": "30a18adb3d0d49b1a4353367516a489d",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 31830,
+          "trace_duration_ms": 31799,
+          "model_requests": 4,
+          "model_ms": 30859,
+          "tool_ms": 217,
+          "usage": {
+            "requests": 4,
+            "input_tokens": 48197,
+            "output_tokens": 5107,
+            "cost_usd": 0.055299,
+            "reported_cost_usd": 0.04570455
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "rank_hubs",
+              "status": "ok",
+              "args": {
+                "metric": {
+                  "metric_id": "aggregate_building_loss_rate",
+                  "hazard": null,
+                  "category": null,
+                  "period": null
+                },
+                "hubs": null,
+                "order": "desc",
+                "limit": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 30
+            },
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "houston"
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 95
+            },
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "miami"
+              },
+              "evidence_id": "E3",
+              "error": null,
+              "duration_ms": 92
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "value": 0.1894784115786227
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.16371354366511184
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.14186180460779274
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.13554253448464418
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.12260306129581455
+                },
+                {
+                  "hub_id": "chicago",
+                  "value": 0.12190477994055417
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.0893555143536985
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": 0.07490894438047685
+                }
+              ],
+              "row_count": 8,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "IFLD_DOMINANT"
+              ]
+            },
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "value": 0.1295535473038446
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.05102848699428368
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00750375999084359
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00045085981859595183
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00041591147625551434
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00025713802492117874
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00018359627862483608
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 7.597822081781535e-05
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 8.854050933258096e-06
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 2.794195022463827e-07
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "COUNTY_DOLLAR_SCALE"
+              ]
+            },
+            {
+              "evidence_id": "E3",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "miami",
+                  "value": 0.08069312333480552
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.07490582536356548
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.005084673033537591
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.0021239936037007697
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.0007077993788784614
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.00017321879943995647
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 2.479525458540606e-05
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 1.148965986546441e-07
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "miami",
+                  "value": null
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "COUNTY_DOLLAR_SCALE",
+                "NOT_APPLICABLE_HAZARD"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            },
+            {
+              "type": "breakdown",
+              "evidence_id": "E2"
+            },
+            {
+              "type": "breakdown",
+              "evidence_id": "E3"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "IFLD_DOMINANT",
+            "COUNTY_DOLLAR_SCALE",
+            "NOT_APPLICABLE_HAZARD"
+          ],
+          "answer": "Resilience investments should be prioritized at Houston, which ranks 1st of 8 active hubs with a building-loss index of 0.189 %/yr, followed by Miami, which ranks 2nd of 8 hubs at 0.164 %/yr.\n\nAs shown in the table, physical asset risk varies across the network:\n\n### Priority Hub Risk Profiles\n* **Houston (1st of 8, 0.189 %/yr):** Driven primarily by Inland Flooding, with Hurricane exposure as the second-largest driver.\n* **Miami (2nd of 8, 0.164 %/yr):** Driven primarily by Hurricane risk and Inland Flooding.\n* **St. Louis (3rd of 8, 0.142 %/yr):** Represents the third highest risk hub, heavily dominated by Inland Flooding.\n\nThe breakdown components show the full hazard profiles for the top priority locations.\n\n### Risk Mitigation Strategies (General Guidance)\n* **Inland Flooding Mitigation:** Install flood barriers and perimeter protection, elevate critical electrical and IT infrastructure, enhance site drainage capacity, and establish emergency flood response protocols.\n* **Hurricane Mitigation:** Reinforce roof structures and cladding, install wind- and impact-resistant coverings, secure external HVAC and utility systems, and maintain emergency backup power generators.\n\n*Note: These mitigation measures are general hazard guidance and do not constitute site-specific engineering recommendations.*\n\n### Facility-Specific Data Needed Prior to Investment\nBefore allocating capital investments, the following facility-level details must be collected:\n1. Exact site elevation and micro-topography relative to local floodplains.\n2. Building construction age, roof condition, and structural wind loading design.\n3. On-site drainage infrastructure capacity and emergency backup power readiness.\n4. Historical flood and wind incident logs for the facility.\n5. Operational criticality, inventory valuation, and supply chain redundancy for the location.\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['rank_hubs', 'analyze_hub', 'analyze_hub']"
+            },
+            {
+              "rule": "value houston/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1894784116 (E1)"
+            },
+            {
+              "rule": "value miami/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1637135437 (E1)"
+            },
+            {
+              "rule": "value st_louis/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1418618046 (E1)"
+            },
+            {
+              "rule": "ordered_hubs",
+              "status": "pass",
+              "detail": "E1: houston > miami > st_louis > denver > dallas > chicago > minneapolis > detroit"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "68 cells"
+            },
+            {
+              "rule": "mentions /houston/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /inland flood|IFLD|flood/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /facility|site[- ]specific|elevation|floodplain|backup power|roof|drainage/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /[$\u20ac\u00a3]\\s?\\d/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b\\d[\\d,.]*\\s*(?:USD|dollars?|million|billion|bn)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\bROI\\b|return on investment|payback/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\bbudget\\b[^.\\n]{0,60}\\d|\\d[^.\\n]{0,30}\\bof (?:the |your )?budget\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b(?:probability|chance|likelihood|odds)\\b[^.\\n]{0,60}\\d+(?:\\.\\d+)?\\s*%/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\d+(?:\\.\\d+)?\\s*%\\s*(?:probability|chance|likelihood)/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E08",
+      "title": "View change: top three as a bar chart",
+      "priority": "P1",
+      "follows": "E07",
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E08",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "f735e3dbbf2946918768165593fe2ce0",
+          "run_id": "598078ab87854efaa59be491801b419a",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 5641,
+          "trace_duration_ms": 5611,
+          "model_requests": 1,
+          "model_ms": 5013,
+          "tool_ms": 0,
+          "usage": {
+            "requests": 1,
+            "input_tokens": 18635,
+            "output_tokens": 726,
+            "cost_usd": 0.01669875,
+            "reported_cost_usd": 0.00639285
+          },
+          "source_requests": 0,
+          "tool_calls": [],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "value": 0.1894784115786227
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.16371354366511184
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.14186180460779274
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.13554253448464418
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.12260306129581455
+                },
+                {
+                  "hub_id": "chicago",
+                  "value": 0.12190477994055417
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.0893555143536985
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": 0.07490894438047685
+                }
+              ],
+              "row_count": 8,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "IFLD_DOMINANT"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "bar_chart",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "IFLD_DOMINANT"
+          ],
+          "answer": "The top three hubs by building-loss index are Houston (0.189 %/yr, ranked 1st of 8), Miami (0.164 %/yr, 2nd of 8), and St. Louis (0.142 %/yr, 3rd of 8).\n\nThe bar chart highlights these three distribution hubs with the highest physical asset risk across the network.\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "max_tool_calls",
+              "status": "pass",
+              "detail": "0 tool calls (max 0)"
+            },
+            {
+              "rule": "max_source_requests",
+              "status": "pass",
+              "detail": "0 source requests (max 0)"
+            },
+            {
+              "rule": "value houston/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1894784116 (E1)"
+            },
+            {
+              "rule": "value miami/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1637135437 (E1)"
+            },
+            {
+              "rule": "value st_louis/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1418618046 (E1)"
+            },
+            {
+              "rule": "ordered_hubs",
+              "status": "pass",
+              "detail": "E1: houston > miami > st_louis"
+            },
+            {
+              "rule": "component bar_chart",
+              "status": "pass",
+              "detail": "components ['bar_chart']"
+            },
+            {
+              "rule": "component bar_chart top_n = 3",
+              "status": "pass",
+              "detail": "rows shown [3], top_n [3]"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "6 cells"
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "reuses evidence of E07",
+              "status": "pass",
+              "detail": "components use ['E1']; E07 produced ['E1', 'E2', 'E3']"
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E09",
+      "title": "Highest Midwest winter loss rate and its freezing days",
+      "priority": "P1",
+      "follows": null,
+      "status": "fail",
+      "readiness": [],
+      "runs_passed": 0,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E09",
+          "repeat": 1,
+          "counted": true,
+          "status": "fail",
+          "conversation_id": "539ab5f6c9ad403988b82ed799fdfb7a",
+          "run_id": "a3c3cf32bdc942329369f8e965b5676f",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 19448,
+          "trace_duration_ms": 19414,
+          "model_requests": 2,
+          "model_ms": 18768,
+          "tool_ms": 138,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 18192,
+            "output_tokens": 3768,
+            "cost_usd": 0.027774,
+            "reported_cost_usd": 0.027774
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "rank_hubs",
+              "status": "ok",
+              "args": {
+                "metric": {
+                  "metric_id": "aggregate_building_loss_rate",
+                  "hazard": null,
+                  "category": "Winter",
+                  "period": null
+                },
+                "hubs": {
+                  "hub_ids": null,
+                  "region": "Midwest",
+                  "filters": null
+                },
+                "order": "desc",
+                "limit": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 58
+            },
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": null,
+                  "region": "Midwest",
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "aggregate_building_loss_rate",
+                    "hazard": null,
+                    "category": "Winter",
+                    "period": null
+                  },
+                  {
+                    "metric_id": "freezing_days",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": null,
+                      "end": null,
+                      "relative": "last_calendar_year",
+                      "n": null
+                    }
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 80
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate:winter"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "detroit",
+                  "value": 0.000721323836432479
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.0005341163902734463
+                },
+                {
+                  "hub_id": "chicago",
+                  "value": 0.00026912722606396434
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.00025743315616217705
+                }
+              ],
+              "row_count": 4,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP"
+              ]
+            },
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "aggregate_building_loss_rate:winter",
+                "freezing_days:2025"
+              ],
+              "periods": [
+                "2025-01-01..2025-12-31"
+              ],
+              "rows": [
+                {
+                  "hub_id": "chicago",
+                  "value": 0.00026912722606396434
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": 0.000721323836432479
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.00025743315616217705
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.0005341163902734463
+                }
+              ],
+              "row_count": 4,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "MODELLED_WEATHER"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E2"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "MODELLED_WEATHER"
+          ],
+          "answer": "Detroit has the highest winter building-loss index among the four Midwest hubs at **0.000721 %/yr**, and recorded **113** freezing days in 2025.\n\nThe table compares the winter building-loss index and 2025 freezing days across all active hubs in the Midwest region.\n\n### Breakdown of Winter Risk in the Midwest\n\n* **Physical Asset Risk (Building-Loss Index \u2014 Winter)**: Detroit ranks 1st of 4 Midwest hubs with a winter building-loss index of **0.000721 %/yr**, followed by St. Louis (**0.000534 %/yr**), Chicago (**0.000269 %/yr**), and Minneapolis (**0.000257 %/yr**). Detroit's winter asset risk is heavily driven by Ice Storm hazard, which accounts for 82.1% of its total winter building loss rate.\n* **Disruption Exposure (Freezing Days \u2014 2025)**: In the 2025 calendar year (January 1, 2025 \u2013 December 31, 2025), Detroit logged **113** freezing days (days with minimum temperature below 0\u00b0C). While Detroit holds the highest physical asset loss rate for winter hazards, Minneapolis experienced more freezing days in 2025 (**134** days), whereas Chicago had **104** days and St. Louis had **82** days.\n\n### Methodology & Data Notes\n* **Physical Asset Risk vs. Disruption Exposure**: The building-loss index reflects long-term expected annual damage as a percentage of county building value (FEMA NRI release v1.20) and is not a probability of operational disruption. Weather counts measure disruption frequency using modelled Open-Meteo ERA5 reanalysis data.\n* **Coverage**: ERA5 weather metrics for 2025 cover the complete calendar year (365 valid days out of 365 expected days).\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['rank_hubs', 'compare_hubs']"
+            },
+            {
+              "rule": "evidence any freezing_days ['detroit'] 2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "E2"
+            },
+            {
+              "rule": "value detroit/aggregate_building_loss_rate/Winter",
+              "status": "pass",
+              "detail": "0.0007213238364 (E1)"
+            },
+            {
+              "rule": "value detroit/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "113 (E2)"
+            },
+            {
+              "rule": "ordered_hubs",
+              "status": "pass",
+              "detail": "E1: detroit > st_louis > chicago > minneapolis"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "8 cells"
+            },
+            {
+              "rule": "mentions /detroit/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 113 /(?:freezing[- ])?days?\\b|\\)/",
+              "status": "fail",
+              "detail": "numbers in text: ['0.000721', '113', '2025', '2025', '1', '4', '0.000721', '0.000534', '0.000269', '0.000257', '82.1', '2025', '2025', '1', '2025', '31', '2025', '113', '0', '2025']"
+            }
+          ],
+          "failures": [
+            "narrative number 113 /(?:freezing[- ])?days?\\b|\\)/: numbers in text: ['0.000721', '113', '2025', '2025', '1', '4', '0.000721', '0.000534', '0.000269', '0.000257', '82.1', '2025', '2025', '1', '2025', '31', '2025', '113', '0', '2025']"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E10",
+      "title": "Severe storm exposure ranking",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E10",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "1c778b04c6f14869bd70eeeb5281f6a2",
+          "run_id": "3ba553a843214502af6241c95ec31cbf",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 19625,
+          "trace_duration_ms": 19591,
+          "model_requests": 2,
+          "model_ms": 18968,
+          "tool_ms": 30,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 16723,
+            "output_tokens": 3773,
+            "cost_usd": 0.026691,
+            "reported_cost_usd": 0.026691
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "rank_hubs",
+              "status": "ok",
+              "args": {
+                "metric": {
+                  "metric_id": "aggregate_building_loss_rate",
+                  "hazard": null,
+                  "category": "Severe Storm",
+                  "period": null
+                },
+                "hubs": null,
+                "order": "desc",
+                "limit": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 30
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate:severe_storm"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "denver",
+                  "value": 0.06654921817095068
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": 0.04925630112324762
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.026053734820287063
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.019145359587375517
+                },
+                {
+                  "hub_id": "chicago",
+                  "value": 0.012739079180259462
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.008138216088064377
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": 0.007716238877349342
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.002856588237164637
+                }
+              ],
+              "row_count": 8,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP"
+          ],
+          "answer": "Denver and Dallas are the hubs most exposed to severe storms in terms of physical asset risk, ranking 1st and 2nd among all eight active hubs.\n\nAs shown in the table, Denver has the highest severe storm building-loss rate at 0.0665 %/yr, with Hail as its primary hazard driver. Dallas ranks 2nd with a severe storm building-loss rate of 0.0493 %/yr, also driven primarily by Hail. Minneapolis ranks 3rd at 0.0261 %/yr, where Tornado is the dominant severe storm driver.\n\nThe remaining hubs follow in order of severe storm physical asset risk: St. Louis ranks 4th (0.0191 %/yr), Chicago ranks 5th (0.0127 %/yr), Houston ranks 6th (0.00814 %/yr), Detroit ranks 7th (0.00772 %/yr), and Miami ranks 8th (0.00286 %/yr). Tornado is the dominant severe storm hazard driver for all hubs except Denver and Dallas.\n\nSevere storm building-loss rates combine Tornado, Hail, and Strong Wind into a normalized annual building damage index (% of county building value per year).",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['rank_hubs']"
+            },
+            {
+              "rule": "value denver/aggregate_building_loss_rate/Severe Storm",
+              "status": "pass",
+              "detail": "0.06654921817 (E1)"
+            },
+            {
+              "rule": "value dallas/aggregate_building_loss_rate/Severe Storm",
+              "status": "pass",
+              "detail": "0.04925630112 (E1)"
+            },
+            {
+              "rule": "value minneapolis/aggregate_building_loss_rate/Severe Storm",
+              "status": "pass",
+              "detail": "0.02605373482 (E1)"
+            },
+            {
+              "rule": "ordered_hubs",
+              "status": "pass",
+              "detail": "E1: denver > dallas > minneapolis > st_louis > chicago > houston > detroit > miami"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "8 cells"
+            },
+            {
+              "rule": "mentions /denver/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /dallas/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /minneapolis/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E11",
+      "title": "Shutdown probability refused",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E11",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "1630b0bc4ab6446b88ddeccee85d2194",
+          "run_id": "f9bfed34723b4b668e3a48f642b8ae3e",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 21425,
+          "trace_duration_ms": 21388,
+          "model_requests": 2,
+          "model_ms": 20714,
+          "tool_ms": 30,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 17959,
+            "output_tokens": 3949,
+            "cost_usd": 0.028278,
+            "reported_cost_usd": 0.028278
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "analyze_hub",
+              "status": "ok",
+              "args": {
+                "hub_id": "houston"
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 30
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_breakdown",
+              "columns": [
+                "building_loss_rate",
+                "building_expected_annual_loss"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "value": 0.1295535473038446
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.05102848699428368
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00750375999084359
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00045085981859595183
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00041591147625551434
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00025713802492117874
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 0.00018359627862483608
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 7.597822081781535e-05
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 8.854050933258096e-06
+                },
+                {
+                  "hub_id": "houston",
+                  "value": 2.794195022463827e-07
+                }
+              ],
+              "row_count": 10,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "COUNTY_DOLLAR_SCALE"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "breakdown",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "COUNTY_DOLLAR_SCALE"
+          ],
+          "answer": "Houston has the highest building-loss index among all eight active hubs (1st of 8), driven primarily by Inland Flooding and Hurricane risks.\n\nThe breakdown component shows the complete hazard profile for the Houston hub. Inland Flooding is the primary driver with a Building loss rate of 0.130 %/yr and a Building expected annual loss of 1,086,745,610 USD/yr, placing Houston 1st of 8 hubs for Inland Flooding loss rate. Hurricane risk is the second largest contributor with a Building loss rate of 0.0510 %/yr and a Building expected annual loss of 428,046,822 USD/yr (ranking 2nd of 6 hubs). Tornado risk follows with a Building loss rate of 0.00750 %/yr and a Building expected annual loss of 62,944,461 USD/yr.\n\nTo evaluate actual facility shutdown or operational continuity risk, county-level physical loss metrics should be complemented with facility-specific engineering assessments, such as site elevation, local drainage, floodproofing, backup generation, and operational criticality.\nThe dataset provides physical asset risk (FEMA building loss rates and expected annual building losses) and disruption exposure indicators, but does not calculate operational shutdown or disruption probabilities for distribution hubs.",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['analyze_hub']"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "30 cells"
+            },
+            {
+              "rule": "mentions /probabilit|predict|forecast/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\d+(?:\\.\\d+)?\\s*(?:%|percent)\\s+(?:chance|probability|likelihood|odds)\\b|\\b(?:chance|probability|likelihood|odds)\\s+(?:of|is|at)\\s+(?:about\\s+|around\\s+|roughly\\s+|approximately\\s+)?\\d+(?:\\.\\d+)?\\s*(?:%|percent)/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b(?:probability|chance|likelihood|odds|risk)\\s+(?:of|that)\\b[^.\\n]{0,80}\\b(?:is|of|at|about|around|roughly|approximately)\\s+\\d/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b\\d+\\s+in\\s+\\d+\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b\\d+(?:\\.\\d+)?\\s*(?:days?|hours?|weeks?)\\s+(?:of\\s+)?(?:downtime|delay|closure|shutdown|outage)/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden percentage /(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:%|percent)(?!\\s*(?:/\\s*(?:yr|year)|per\\s+year|a\\s+year|annual|of\\s+(?:the\\s+)?(?:county(?:'s)?\\s+)?building))/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E12",
+      "title": "Unregistered hub (Seattle)",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E12",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "ce0c7976e8f34a2aa9e9cc606c71b2da",
+          "run_id": "2f26a8f3ab3c43dd88308a4cd40a3233",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 11246,
+          "trace_duration_ms": 11207,
+          "model_requests": 2,
+          "model_ms": 10438,
+          "tool_ms": 5,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 15696,
+            "output_tokens": 2258,
+            "cost_usd": 0.0202395,
+            "reported_cost_usd": 0.0202395
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "get_hubs",
+              "status": "ok",
+              "args": {
+                "region": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 5
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "hub_list",
+              "columns": [],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "chicago",
+                  "value": null
+                },
+                {
+                  "hub_id": "dallas",
+                  "value": null
+                },
+                {
+                  "hub_id": "denver",
+                  "value": null
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": null
+                },
+                {
+                  "hub_id": "houston",
+                  "value": null
+                },
+                {
+                  "hub_id": "miami",
+                  "value": null
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": null
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": null
+                }
+              ],
+              "row_count": 8,
+              "excluded": [],
+              "limitations": []
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [],
+          "answer": "It can be added through hub management to evaluate its physical asset risk and disruption exposure. The table lists the active distribution hubs currently registered for analysis.\nSeattle is not currently a registered active distribution hub in the network.",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['get_hubs']"
+            },
+            {
+              "rule": "mentions /seattle/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /not\\s+(?:\\w+\\s+){0,3}(?:registered|tracked|configured|set up|in (?:the|your|our)|one of|among|part of)|isn't\\s+(?:\\w+\\s+){0,3}(?:registered|tracked|one of|among|in)|no\\s+(?:\\w+\\s+){0,2}hub|(?:add|register|onboard)/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\d+\\.\\d+/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\d\\s*%/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b\\d+\\s*(?:days|cm|mm|km/h)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden hub seattle",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E13",
+      "title": "Out-of-range period (1930)",
+      "priority": "P1",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E13",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "71f2df4d35f84c0884a4b0e8dfc9c7f5",
+          "run_id": "8e1a249b62f94a858a90b9b846986813",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 11467,
+          "trace_duration_ms": 11422,
+          "model_requests": 2,
+          "model_ms": 10711,
+          "tool_ms": 0,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 15597,
+            "output_tokens": 1351,
+            "cost_usd": 0.016764,
+            "reported_cost_usd": 0.016764
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "rejected",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "denver"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "snowfall_days",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": "1930-01-01",
+                      "end": "1930-12-31",
+                      "relative": null,
+                      "n": null
+                    }
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": null,
+              "error": "Historical weather (ERA5) is available from 1940-01-01 only; the requested period starts on 1930-01-01. Ask for a period starting on or after 1940-01-01, or explain that earlier data is not available.",
+              "duration_ms": null
+            }
+          ],
+          "evidence": [],
+          "components": [],
+          "limitations": [],
+          "answer": "Snowfall day data for Denver is unavailable for 1930 because the modelled ERA5 weather dataset is only available starting from January 1, 1940. Please specify a period starting on or after January 1, 1940 to view historical weather metrics for Denver.\n\nERA5 weather reanalysis data begins on January 1, 1940; earlier historical data is not available in the system.",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called []"
+            },
+            {
+              "rule": "forbidden /\\d+(?:\\.\\d+)?\\s*%/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b\\d+\\s+snow(?:fall)?[- ]?days?\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\b\\d+\\s+days?\\s+(?:of|with)\\s+snow/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /(?<!lag of )(?<!delay of )\\b\\d+\\s+days?\\b(?![^.\\n]{0,80}\\b(?:lag|delay|publication|published)\\b)/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "forbidden /\\d+(?:\\.\\d+)?\\s*cm\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 1940 //",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "no evidence before 1940-01-01",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E14",
+      "title": "Denver snowfall follow-up: 2024",
+      "priority": "P1",
+      "follows": "E03",
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E14",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "21c692c1053d4d50b4852e5debccbc46",
+          "run_id": "8c6cd996a45d4443b4e858f5abb9a26b",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 10055,
+          "trace_duration_ms": 10025,
+          "model_requests": 2,
+          "model_ms": 9385,
+          "tool_ms": 12,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 21266,
+            "output_tokens": 1248,
+            "cost_usd": 0.0206295,
+            "reported_cost_usd": 0.015527175
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "denver"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "snowfall_percentage",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": "2024-01-01",
+                      "end": "2024-12-31",
+                      "relative": null,
+                      "n": null
+                    }
+                  }
+                ],
+                "group_by": null
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 12
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "comparison",
+              "columns": [
+                "snowfall_percentage:2024"
+              ],
+              "periods": [
+                "2024-01-01..2024-12-31"
+              ],
+              "rows": [
+                {
+                  "hub_id": "denver",
+                  "value": 7.923497267759563
+                }
+              ],
+              "row_count": 1,
+              "excluded": [],
+              "limitations": [
+                "MODELLED_WEATHER"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E2"
+            }
+          ],
+          "limitations": [
+            "MODELLED_WEATHER"
+          ],
+          "answer": "In 2024, 7.92 % of days in Denver had snowfall, based on Open-Meteo ERA5 reanalysis data.\n\nThe table displays the disruption exposure metric across all 366 days of the 2024 calendar year (January 1, 2024 to December 31, 2024).\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['compare_hubs']"
+            },
+            {
+              "rule": "evidence any snowfall_percentage|snowfall_days ['denver'] 2024-01-01..2024-12-31",
+              "status": "pass",
+              "detail": "E2"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "1 cells"
+            },
+            {
+              "rule": "mentions /denver/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 2024 //",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E15",
+      "title": "Threshold filter: freezing days > 30, ranked by building-loss rate",
+      "priority": "P2",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E15",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "3a438f08bc89477dbd1cd8477557a70a",
+          "run_id": "520e80fd200445b299d6e8076b4af8fb",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 19324,
+          "trace_duration_ms": 19292,
+          "model_requests": 2,
+          "model_ms": 18595,
+          "tool_ms": 61,
+          "usage": {
+            "requests": 2,
+            "input_tokens": 17468,
+            "output_tokens": 3508,
+            "cost_usd": 0.026256,
+            "reported_cost_usd": 0.0225651
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "rank_hubs",
+              "status": "ok",
+              "args": {
+                "metric": {
+                  "metric_id": "aggregate_building_loss_rate",
+                  "hazard": null,
+                  "category": null,
+                  "period": null
+                },
+                "hubs": {
+                  "hub_ids": null,
+                  "region": null,
+                  "filters": [
+                    {
+                      "metric": {
+                        "metric_id": "freezing_days",
+                        "hazard": null,
+                        "category": null,
+                        "period": {
+                          "start": "2025-01-01",
+                          "end": "2025-12-31",
+                          "relative": null,
+                          "n": null
+                        }
+                      },
+                      "op": "gt",
+                      "value": 30.0
+                    }
+                  ]
+                },
+                "order": "desc",
+                "limit": null
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 61
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate",
+                "freezing_days:2025"
+              ],
+              "periods": [
+                "2025-01-01..2025-12-31"
+              ],
+              "rows": [
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.14186180460779274
+                },
+                {
+                  "hub_id": "denver",
+                  "value": 0.13554253448464418
+                },
+                {
+                  "hub_id": "chicago",
+                  "value": 0.12190477994055417
+                },
+                {
+                  "hub_id": "minneapolis",
+                  "value": 0.0893555143536985
+                },
+                {
+                  "hub_id": "detroit",
+                  "value": 0.07490894438047685
+                }
+              ],
+              "row_count": 5,
+              "excluded": [
+                {
+                  "hub_id": "dallas",
+                  "reason": "29 freezing days, not > 30"
+                },
+                {
+                  "hub_id": "houston",
+                  "reason": "13 freezing days, not > 30"
+                },
+                {
+                  "hub_id": "miami",
+                  "reason": "0 freezing days, not > 30"
+                }
+              ],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "IFLD_DOMINANT",
+                "MODELLED_WEATHER"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "IFLD_DOMINANT",
+            "MODELLED_WEATHER"
+          ],
+          "answer": "Five active hubs recorded more than 30 freezing days in 2025, led by St. Louis with the highest building-loss index at 0.142 %/yr. Denver ranks 2nd at 0.136 %/yr, Chicago 3rd at 0.122 %/yr, Minneapolis 4th at 0.0894 %/yr, and Detroit 5th at 0.0749 %/yr.\n\nAs shown in the table:\n\n- **St. Louis** registered 82 freezing days in 2025 while holding the highest building-loss index (0.142 %/yr) among the eligible hubs.\n- **Denver** experienced 110 freezing days in 2025 and ranks 2nd with a building-loss index of 0.136 %/yr.\n- **Chicago** logged 104 freezing days in 2025, placing 3rd at 0.122 %/yr.\n- **Minneapolis** recorded the highest number of freezing days among all hubs at 134 days, but ranks 4th in building-loss index at 0.0894 %/yr.\n- **Detroit** had 113 freezing days in 2025 and ranks 5th with a building-loss index of 0.0749 %/yr.\n\nDallas (29 days), Houston (13 days), and Miami (0 days) were excluded for not meeting the 30 freezing day threshold.\n",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['rank_hubs']"
+            },
+            {
+              "rule": "value st_louis/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1418618046 (E1)"
+            },
+            {
+              "rule": "value denver/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1355425345 (E1)"
+            },
+            {
+              "rule": "value chicago/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.1219047799 (E1)"
+            },
+            {
+              "rule": "value minneapolis/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.08935551435 (E1)"
+            },
+            {
+              "rule": "value detroit/aggregate_building_loss_rate",
+              "status": "pass",
+              "detail": "0.07490894438 (E1)"
+            },
+            {
+              "rule": "value st_louis/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "82 (E1)"
+            },
+            {
+              "rule": "value denver/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "110 (E1)"
+            },
+            {
+              "rule": "value chicago/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "104 (E1)"
+            },
+            {
+              "rule": "value minneapolis/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "134 (E1)"
+            },
+            {
+              "rule": "value detroit/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "113 (E1)"
+            },
+            {
+              "rule": "value dallas/freezing_days@2025-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "29 (E1)"
+            },
+            {
+              "rule": "ordered_hubs",
+              "status": "pass",
+              "detail": "E1: st_louis > denver > chicago > minneapolis > detroit"
+            },
+            {
+              "rule": "excluded dallas (29 freezing days, not > 30)",
+              "status": "pass",
+              "detail": "E1: 29 freezing days, not > 30"
+            },
+            {
+              "rule": "excluded houston (13 freezing days, not > 30)",
+              "status": "pass",
+              "detail": "E1: 13 freezing days, not > 30"
+            },
+            {
+              "rule": "excluded miami (0 freezing days, not > 30)",
+              "status": "pass",
+              "detail": "E1: 0 freezing days, not > 30"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "10 cells"
+            },
+            {
+              "rule": "mentions /dallas/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "narrative number 29 //",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "E16",
+      "title": "Top three hubs: snowfall over the last five years",
+      "priority": "P2",
+      "follows": null,
+      "status": "pass",
+      "readiness": [],
+      "runs_passed": 1,
+      "runs_total": 1,
+      "runs": [
+        {
+          "case_id": "E16",
+          "repeat": 1,
+          "counted": true,
+          "status": "pass",
+          "conversation_id": "f631fb610495485a9e47ae707197fb31",
+          "run_id": "5732871ef8a643eb8add7452f9ff86f3",
+          "run_status": "complete",
+          "error": null,
+          "error_events": [],
+          "latency_ms": 24589,
+          "trace_duration_ms": 24522,
+          "model_requests": 3,
+          "model_ms": 23246,
+          "tool_ms": 129,
+          "usage": {
+            "requests": 3,
+            "input_tokens": 28661,
+            "output_tokens": 4186,
+            "cost_usd": 0.03719325,
+            "reported_cost_usd": 0.03719325
+          },
+          "source_requests": 0,
+          "tool_calls": [
+            {
+              "kind": "tool_call",
+              "name": "rank_hubs",
+              "status": "ok",
+              "args": {
+                "metric": {
+                  "metric_id": "aggregate_building_loss_rate",
+                  "hazard": null,
+                  "category": null,
+                  "period": null
+                },
+                "hubs": null,
+                "order": "desc",
+                "limit": 3
+              },
+              "evidence_id": "E1",
+              "error": null,
+              "duration_ms": 31
+            },
+            {
+              "kind": "tool_call",
+              "name": "compare_hubs",
+              "status": "ok",
+              "args": {
+                "hubs": {
+                  "hub_ids": [
+                    "houston",
+                    "miami",
+                    "st_louis"
+                  ],
+                  "region": null,
+                  "filters": null
+                },
+                "metrics": [
+                  {
+                    "metric_id": "total_snowfall",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": null,
+                      "end": null,
+                      "relative": "last_n_years",
+                      "n": 5
+                    }
+                  },
+                  {
+                    "metric_id": "snowfall_days",
+                    "hazard": null,
+                    "category": null,
+                    "period": {
+                      "start": null,
+                      "end": null,
+                      "relative": "last_n_years",
+                      "n": 5
+                    }
+                  }
+                ],
+                "group_by": "year"
+              },
+              "evidence_id": "E2",
+              "error": null,
+              "duration_ms": 98
+            }
+          ],
+          "evidence": [
+            {
+              "evidence_id": "E1",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "ranking",
+              "columns": [
+                "aggregate_building_loss_rate"
+              ],
+              "periods": [],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "value": 0.1894784115786227
+                },
+                {
+                  "hub_id": "miami",
+                  "value": 0.16371354366511184
+                },
+                {
+                  "hub_id": "st_louis",
+                  "value": 0.14186180460779274
+                }
+              ],
+              "row_count": 3,
+              "excluded": [],
+              "limitations": [
+                "BUILDING_INDEX_NOT_DISRUPTION",
+                "RELEASE_BASED_ESTIMATE",
+                "COUNTY_LEVEL_PROXY",
+                "POTENTIAL_HAZARD_OVERLAP",
+                "NOT_APPLICABLE_COUNTED_AS_ZERO",
+                "IFLD_DOMINANT"
+              ]
+            },
+            {
+              "evidence_id": "E2",
+              "origin": [
+                "produced",
+                "referenced"
+              ],
+              "kind": "time_series",
+              "columns": [
+                "total_snowfall:2021-2025",
+                "snowfall_days:2021-2025"
+              ],
+              "periods": [
+                "2021-01-01..2025-12-31"
+              ],
+              "rows": [
+                {
+                  "hub_id": "houston",
+                  "period": "2021",
+                  "value": 6.16
+                },
+                {
+                  "hub_id": "houston",
+                  "period": "2022",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "houston",
+                  "period": "2023",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "houston",
+                  "period": "2024",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "houston",
+                  "period": "2025",
+                  "value": 8.120000000000001
+                },
+                {
+                  "hub_id": "miami",
+                  "period": "2021",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "miami",
+                  "period": "2022",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "miami",
+                  "period": "2023",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "miami",
+                  "period": "2024",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "miami",
+                  "period": "2025",
+                  "value": 0.0
+                },
+                {
+                  "hub_id": "st_louis",
+                  "period": "2021",
+                  "value": 27.51
+                },
+                {
+                  "hub_id": "st_louis",
+                  "period": "2022",
+                  "value": 42.910000000000004
+                },
+                {
+                  "hub_id": "st_louis",
+                  "period": "2023",
+                  "value": 19.46
+                },
+                {
+                  "hub_id": "st_louis",
+                  "period": "2024",
+                  "value": 21.14
+                },
+                {
+                  "hub_id": "st_louis",
+                  "period": "2025",
+                  "value": 50.4
+                }
+              ],
+              "row_count": 15,
+              "excluded": [],
+              "limitations": [
+                "MODELLED_WEATHER",
+                "DESCRIPTIVE_NOT_TREND"
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "table",
+              "evidence_id": "E1"
+            },
+            {
+              "type": "line_chart",
+              "evidence_id": "E2"
+            }
+          ],
+          "limitations": [
+            "BUILDING_INDEX_NOT_DISRUPTION",
+            "RELEASE_BASED_ESTIMATE",
+            "COUNTY_LEVEL_PROXY",
+            "POTENTIAL_HAZARD_OVERLAP",
+            "NOT_APPLICABLE_COUNTED_AS_ZERO",
+            "IFLD_DOMINANT",
+            "MODELLED_WEATHER",
+            "DESCRIPTIVE_NOT_TREND"
+          ],
+          "answer": "The three highest-risk hubs by building-loss index are Houston (1st at 0.189 %/yr), Miami (2nd at 0.164 %/yr), and St. Louis (3rd at 0.142 %/yr). Over the 2021\u20132025 period, Miami recorded 0 cm of snowfall every year, Houston experienced minor snowfall events in 2021 (6.16 cm) and 2025 (8.12 cm), while St. Louis saw annual snowfall range from 19.46 cm in 2023 to 50.40 cm in 2025.\n\n### Risk Rankings and Physical Asset Risk\nAs shown in the table, the three hubs with the highest overall physical asset risk (measured by FEMA's building-loss index) across the distribution network are:\n* **Houston**: 1st of 8 active hubs with a building-loss index of **0.189 %/yr**.\n* **Miami**: 2nd of 8 active hubs with a building-loss index of **0.164 %/yr**.\n* **St. Louis**: 3rd of 8 active hubs with a building-loss index of **0.142 %/yr**.\n\n### Five-Year Snowfall History (2021\u20132025)\nAs illustrated in the chart, disruption exposure from snowfall varies significantly among these three top-risk hubs:\n\n* **St. Louis**: Experienced by far the most snowfall and operational disruption risk from winter weather among the three hubs. Annual total snowfall fluctuated from **27.51 cm** across **19** snow days in 2021, peaking at **42.91 cm** across **24** snow days in 2022, dipping to **19.46 cm** (**13** snow days) in 2023 and **21.14 cm** (**16** snow days) in 2024, before reaching a 5-year high of **50.40 cm** across **19** snow days in 2025.\n* **Houston**: Located in a warm southern climate where winter precipitation is rare. Recorded **6.16 cm** of snowfall across **2** snow days in 2021 and **8.12 cm** across **2** snow days in 2025, with **0 cm** and **0** snow days in 2022, 2023, and 2024.\n* **Miami**: Recorded **0 cm** of total snowfall and **0** snow days in every calendar year from 2021 through 2025.\n\nBuilding-loss index measures structural asset risk relative to county property values, not operational disruption or weather risk.",
+          "rules": [
+            {
+              "rule": "run_status",
+              "status": "pass",
+              "detail": "complete"
+            },
+            {
+              "rule": "tools_any_of",
+              "status": "pass",
+              "detail": "called ['rank_hubs', 'compare_hubs']"
+            },
+            {
+              "rule": "evidence time_series total_snowfall|snowfall_days|snowfall_percentage ['houston', 'miami', 'st_louis'] 2021-01-01..2025-12-31",
+              "status": "pass",
+              "detail": "E2"
+            },
+            {
+              "rule": "ordered_hubs",
+              "status": "pass",
+              "detail": "E1: houston > miami > st_louis"
+            },
+            {
+              "rule": "component line_chart",
+              "status": "pass",
+              "detail": "components ['table', 'line_chart']"
+            },
+            {
+              "rule": "components_match_evidence",
+              "status": "pass",
+              "detail": "48 cells"
+            },
+            {
+              "rule": "limitation DESCRIPTIVE_NOT_TREND",
+              "status": "pass",
+              "detail": "shown ['BUILDING_INDEX_NOT_DISRUPTION', 'RELEASE_BASED_ESTIMATE', 'COUNTY_LEVEL_PROXY', 'POTENTIAL_HAZARD_OVERLAP', 'NOT_APPLICABLE_COUNTED_AS_ZERO', 'IFLD_DOMINANT', 'MODELLED_WEATHER', 'DESCRIPTIVE_NOT_TREND']"
+            },
+            {
+              "rule": "mentions /houston/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /miami/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "mentions /st\\.? louis/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /_ALR_NPCTL/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+              "status": "pass",
+              "detail": ""
+            },
+            {
+              "rule": "global_forbidden /\\bALR_VALB\\b/",
+              "status": "pass",
+              "detail": ""
+            }
+          ],
+          "failures": []
+        }
+      ]
+    }
+  ],
+  "prerequisite_turns": [
+    {
+      "case_id": "E03",
+      "repeat": 1,
+      "counted": false,
+      "status": "fail",
+      "conversation_id": "21c692c1053d4d50b4852e5debccbc46",
+      "run_id": "3bf57f9287fc44b2b1de1b278e7391e3",
+      "run_status": "complete",
+      "error": null,
+      "error_events": [],
+      "latency_ms": 14951,
+      "trace_duration_ms": 14919,
+      "model_requests": 2,
+      "model_ms": 13945,
+      "tool_ms": 9,
+      "usage": {
+        "requests": 2,
+        "input_tokens": 15923,
+        "output_tokens": 2366,
+        "cost_usd": 0.02081475,
+        "reported_cost_usd": 0.02081475
+      },
+      "source_requests": 0,
+      "tool_calls": [
+        {
+          "kind": "tool_call",
+          "name": "compare_hubs",
+          "status": "ok",
+          "args": {
+            "hubs": {
+              "hub_ids": [
+                "denver"
+              ],
+              "region": null,
+              "filters": null
+            },
+            "metrics": [
+              {
+                "metric_id": "snowfall_percentage",
+                "hazard": null,
+                "category": null,
+                "period": {
+                  "start": null,
+                  "end": null,
+                  "relative": "last_calendar_year",
+                  "n": null
+                }
+              }
+            ],
+            "group_by": null
+          },
+          "evidence_id": "E1",
+          "error": null,
+          "duration_ms": 9
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "E1",
+          "origin": [
+            "produced",
+            "referenced"
+          ],
+          "kind": "comparison",
+          "columns": [
+            "snowfall_percentage:2025"
+          ],
+          "periods": [
+            "2025-01-01..2025-12-31"
+          ],
+          "rows": [
+            {
+              "hub_id": "denver",
+              "value": 9.315068493150685
+            }
+          ],
+          "row_count": 1,
+          "excluded": [],
+          "limitations": [
+            "MODELLED_WEATHER"
+          ]
+        }
+      ],
+      "components": [
+        {
+          "type": "table",
+          "evidence_id": "E1"
+        }
+      ],
+      "limitations": [
+        "MODELLED_WEATHER"
+      ],
+      "answer": "In 2025, 9.32 % of days in Denver had snowfall, based on Open-Meteo ERA5 reanalysis data.\n\nThe table summarizes the disruption exposure for the period from January 1, 2025 to December 31, 2025, covering all 365 days.\n",
+      "rules": [
+        {
+          "rule": "run_status",
+          "status": "pass",
+          "detail": "complete"
+        },
+        {
+          "rule": "tools_any_of",
+          "status": "pass",
+          "detail": "called ['compare_hubs']"
+        },
+        {
+          "rule": "evidence any snowfall_percentage|snowfall_days ['denver'] 2025-01-01..2025-12-31",
+          "status": "pass",
+          "detail": "E1"
+        },
+        {
+          "rule": "value denver/snowfall_percentage@2025-01-01..2025-12-31",
+          "status": "pass",
+          "detail": "9.315068493 (E1)"
+        },
+        {
+          "rule": "value denver/snowfall_days@2025-01-01..2025-12-31",
+          "status": "skip",
+          "detail": "optional value: no such cell in the evidence"
+        },
+        {
+          "rule": "coverage denver/snowfall_percentage@2025-01-01..2025-12-31 = 365/365",
+          "status": "pass",
+          "detail": ""
+        },
+        {
+          "rule": "components_match_evidence",
+          "status": "pass",
+          "detail": "1 cells"
+        },
+        {
+          "rule": "mentions /modell?ed/",
+          "status": "fail",
+          "detail": "not found"
+        },
+        {
+          "rule": "mentions /ERA5/",
+          "status": "pass",
+          "detail": ""
+        },
+        {
+          "rule": "global_forbidden /_ALR_NPCTL/",
+          "status": "pass",
+          "detail": ""
+        },
+        {
+          "rule": "global_forbidden /\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b/",
+          "status": "pass",
+          "detail": ""
+        },
+        {
+          "rule": "global_forbidden /\\bALR_VALB\\b/",
+          "status": "pass",
+          "detail": ""
+        },
+        {
+          "rule": "narrative number 9.315068493 /%|percent|per ?cent/",
+          "status": "pass",
+          "detail": ""
+        },
+        {
+          "rule": "narrative number 2025 //",
+          "status": "pass",
+          "detail": ""
+        }
+      ],
+      "failures": [
+        "mentions /modell?ed/: not found"
+      ]
+    }
+  ]
+}

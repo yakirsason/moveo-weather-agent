@@ -13,6 +13,7 @@ limitation code does not exist yet is reported as `not_ready` (with the reason) 
 from __future__ import annotations
 
 import json
+import re
 import statistics
 import tempfile
 import time
@@ -682,7 +683,17 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 def write_report(report: Mapping[str, Any], reports_dir: Path) -> tuple[Path, Path]:
     reports_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.fromisoformat(report["generated_utc"]).strftime("%Y%m%dT%H%M%SZ")
-    json_path, md_path = reports_dir / f"evals-{stamp}.json", reports_dir / f"evals-{stamp}.md"
+    # Parallel runs can start in the same second: the model and thinking level keep their reports apart, and
+    # an existing file is never overwritten (a numeric suffix is added instead).
+    settings = report.get("settings") or {}
+    model = str(report.get("model_id") or settings.get("model_id") or "model").removeprefix("google:")
+    thinking = str(settings.get("thinking_level") or "default")
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", f"evals-{stamp}-{model}-{thinking}")
+    name, n = base, 1
+    while (reports_dir / f"{name}.json").exists() or (reports_dir / f"{name}.md").exists():
+        n += 1
+        name = f"{base}-{n}"
+    json_path, md_path = reports_dir / f"{name}.json", reports_dir / f"{name}.md"
     json_path.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown(report), encoding="utf-8")
     return json_path, md_path

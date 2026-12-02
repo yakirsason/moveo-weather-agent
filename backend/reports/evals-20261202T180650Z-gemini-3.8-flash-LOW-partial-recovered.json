@@ -1,0 +1,194 @@
+{
+  "config": "google:gemini-3.8-flash LOW",
+  "stopped_by_owner": true,
+  "note": "Run stopped by the owner (too slow); console output lost; recovered from the runner's temporary DB. Turns are not scored.",
+  "turns": [
+    {
+      "case": "E01",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 67.3,
+      "requests": 2,
+      "input_tokens": 18721,
+      "output_tokens": 1100,
+      "cost_usd": 0.01816575,
+      "error": null
+    },
+    {
+      "case": "E02",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 24.8,
+      "requests": 2,
+      "input_tokens": 16713,
+      "output_tokens": 694,
+      "cost_usd": 0.01513725,
+      "error": null
+    },
+    {
+      "case": "E03",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 18.4,
+      "requests": 2,
+      "input_tokens": 15652,
+      "output_tokens": 279,
+      "cost_usd": 0.01278525,
+      "error": null
+    },
+    {
+      "case": "E06",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 43.5,
+      "requests": 2,
+      "input_tokens": 17393,
+      "output_tokens": 301,
+      "cost_usd": 0.010055325,
+      "error": null
+    },
+    {
+      "case": "E04",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 15.3,
+      "requests": 2,
+      "input_tokens": 18558,
+      "output_tokens": 475,
+      "cost_usd": 0.01569975,
+      "error": null
+    },
+    {
+      "case": "E05",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 39.1,
+      "requests": 2,
+      "input_tokens": 26793,
+      "output_tokens": 723,
+      "cost_usd": 0.016728975,
+      "error": null
+    },
+    {
+      "case": "E07",
+      "status": "partial",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 90.6,
+      "requests": 3,
+      "input_tokens": 27287,
+      "output_tokens": 65,
+      "cost_usd": 0.020709,
+      "error": "DEADLINE"
+    },
+    {
+      "case": "E08",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 8.9,
+      "requests": 1,
+      "input_tokens": 13426,
+      "output_tokens": 485,
+      "cost_usd": 0.00423375,
+      "error": null
+    },
+    {
+      "case": "E09",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 27.1,
+      "requests": 3,
+      "input_tokens": 25049,
+      "output_tokens": 1233,
+      "cost_usd": 0.0234105,
+      "error": null
+    },
+    {
+      "case": "E10",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 20.0,
+      "requests": 2,
+      "input_tokens": 16256,
+      "output_tokens": 512,
+      "cost_usd": 0.014112,
+      "error": null
+    },
+    {
+      "case": "E11",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 38.4,
+      "requests": 2,
+      "input_tokens": 17419,
+      "output_tokens": 434,
+      "cost_usd": 0.010195575,
+      "error": null
+    },
+    {
+      "case": "E12",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 55.7,
+      "requests": 2,
+      "input_tokens": 15668,
+      "output_tokens": 2157,
+      "cost_usd": 0.01983975,
+      "error": null
+    },
+    {
+      "case": "E13",
+      "status": "failed",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 90.5,
+      "requests": 2,
+      "input_tokens": 15178,
+      "output_tokens": 91,
+      "cost_usd": 0.00803655,
+      "error": "DEADLINE"
+    },
+    {
+      "case": "E03",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 13.4,
+      "requests": 2,
+      "input_tokens": 15652,
+      "output_tokens": 278,
+      "cost_usd": 0.008655225,
+      "error": null
+    },
+    {
+      "case": "E14",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 43.4,
+      "requests": 2,
+      "input_tokens": 17440,
+      "output_tokens": 359,
+      "cost_usd": 0.010308075,
+      "error": null
+    },
+    {
+      "case": "E15",
+      "status": "complete",
+      "model_id": "google:gemini-3.8-flash",
+      "secs": 26.7,
+      "requests": 2,
+      "input_tokens": 16702,
+      "output_tokens": 588,
+      "cost_usd": 0.0147315,
+      "error": null
+    },
+    {
+      "case": "E16",
+      "status": "running",
+      "model_id": null,
+      "secs": null,
+      "requests": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "cost_usd": null,
+      "error": null
+    }
+  ]
+}

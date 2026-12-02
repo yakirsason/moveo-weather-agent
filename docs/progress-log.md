@@ -574,3 +574,24 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Code:** `config.py` defaults (`model_id`, `thinking_level=MEDIUM`), `MODEL_PRICES`, `.env.example`; tests updated (757 passed). The owner set `.env` accordingly; the effective settings have no process override.
 - **Runtime verification:** `/api/health` = `google:gemini-3.8-flash`; the provider returned `gemini-3.8-flash` in every model response; thinking active (`thoughts_tokens` 57 and 166 on a sample question). The level isn't echoed by the API: MEDIUM is what the app sends (`google_thinking_config`, unit-tested).
 - **Compat check:** 4/4 PASS, about $0.011, but 14–67 s per scenario (flash-lite 1.2–1.8 s) (`reports/compat-20261202T175453Z.json`).
+
+## 2026-12-02 Model comparison (owner): 8 configurations, raw results
+- **Runtime verified for every configuration** (the provider's model name matched the request, no alias redirect; the requested thinking level was sent; thinking tokens present). Isolated temp DB per run; process-level `MODEL_ID`/`THINKING_LEVEL`; `.env` and the application default (3.8-flash MEDIUM) unchanged.
+- **Raw results, 16 cases × 1 (before the independent audit):**
+
+| Config | Pass | Failed | Median / P95 / max (s) | Tokens in / out | Cost | 429 | Partial/failed |
+|---|---|---|---|---|---|---|---|
+| gemini-4-hydrogen (default thinking; before D64) | 14/16 | E13, E15 | 22.7 / 42.3 / 42.9 | 411,445 / 67,872 | $1.126 | 0 | 0 |
+| gemini-3.5-flash-lite (default) | 12/16 | E02, E04, E05, E10 | 3.4 / 7.4 / 10.1 | 477,909 / 7,581 | $0.162 | 0 | 1 |
+| gemini-3.5-flash-lite MEDIUM | 13/16 | E01, E02, E10 | 7.0 / 11.5 / 13.3 | 345,687 / 27,766 | $0.173 | 0 | 0 |
+| gemini-3.5-flash-lite HIGH | 11/16 | E03, E04, E07, E09, E15 | 9.2 / 18.9 / 21.4 | n/a (JSON lost) | $0.303 | 0 | n/a |
+| gemini-3.1-flash-lite HIGH | 14/16 | E02, E10 | 6.0 / 12.2 / 12.9 | 335,203 / 21,239 | $0.116 | 0 | 1 |
+| gemini-3.6-flash LOW | 13/16 | E03, E09, E15 | 10.5 / 22.9 / 24.2 | 397,253 / 24,473 | $0.390 | 0 | 0 |
+| gemini-3.6-flash MEDIUM | 14/16 | E03, E09 | 19.5 / 31.8 / 35.5 | 396,362 / 56,446 | $0.509 | 0 | 0 |
+| gemini-3.8-flash MEDIUM (app default) | 14/16 | E04, E07 | 65.0 / 91.6 / 91.8 | 454,675 / 62,296 | $0.575 | 0 | 2 |
+| gemini-3.8-flash LOW (stopped by the owner, disqualified) | unscored | — | 32.7 / — / 90.6 (15 cases) | 293,907 / 9,774 | $0.223 | 0 | 2 deadlines |
+
+- **Infrastructure incident:** parallel runs that started in the same second wrote the same report filename; the 3.5-flash-lite HIGH JSON was overwritten (console output kept). Fixed in `evals/runner.py` (filename includes model + thinking level, never overwrites; test `test_parallel_reports_in_the_same_second_never_overwrite_each_other`). Reports are kept under unique names.
+- **Prices added** to `config.MODEL_PRICES` for comparison runs: gemini-3.6-flash ($0.75/$3.75/$0.075), gemini-3.1-flash-lite ($0.25/$1.50/$0.025) (genai-prices, drift-tested).
+- **Spend for the five extra configs + verification:** about $1.70 of the $3 budget.
+- **Next:** independent audit of every failed case (evaluation defect / model limitation / agent instruction / product defect / infrastructure), then rechecks of the two strongest candidates under equal conditions. Nothing changed in prompts or rules.
