@@ -334,6 +334,12 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 |---|---|---|
 | D63 | **Eval matching rules follow the decisions approved after they were written:** E11 allows hazard shares that are present in the evidence (D50); E03/E06 require the percentage, while the snow-day count is checked only when it appears (D42 intent); E15 checks that Dallas and 29 appear together, not a fixed phrase. Prompts and golden values are unchanged. **The final acceptance evaluation runs all 16 cases once on `gemini-4-hydrogen`** (the product model; amends D62's "5–6 key cases"); development and regression runs stay on flash-lite | `backend/evals/product_cases.json` rules; final run with `--repeats 1` on hydrogen |
 
+### Proposed (awaiting owner)
+
+| ID | Proposal | Source |
+|---|---|---|
+| D64 | **Two eval rules conflict with approved behaviour; align them:** E13's forbidden "N days" pattern must not match the ERA5 publication-lag disclosure (forbid only a snow-day count for the requested 1930 period); E15's "29 next to Dallas" narrative check becomes optional when a component shows Dallas as not ranked with a reason containing 29 (QA-05: no restating component content). Then rerun only E13 and E15 on hydrogen (about $0.10) | Orchestrator (final acceptance) |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:
