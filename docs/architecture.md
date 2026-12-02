@@ -97,10 +97,14 @@ backend/
     agent.py              # Pydantic AI agent, tools, dynamic instructions, output validator, Hooks → run_events
     presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
     store.py              # SQLite schema + queries (stdlib sqlite3)
-    cli.py                # compat-check (M0 live Gemini check) · export-openapi · [later] warm-cache, run-evals
+    cli.py                # compat-check (M0 live Gemini check) · export-openapi · [M8] warm-cache, run-evals
+    warm_cache.py         # [M8] pre-fetch FEMA records + Open-Meteo year chunks into the source cache
   tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
   evals/
     product_cases.json    # final product evaluation (16 cases; goldens recomputed by evals/goldens.py)
+    scoring.py            # [M8] deterministic scorer: evidence rules first, narrative rules where required
+    runner.py             # [M8] run-evals: in-process API, fresh temp DB + copied warm cache, readiness
+                          # (not_ready until a needed tool/metric/component lands), reports/evals-<UTC>.*
 frontend/
   package.json            # react, vite, typescript, tailwind; `gen:api` runs openapi-typescript 7.13.0 via npx
                           # (pinned, with typescript 5.9.3: TS 7 has no JS API); [M6] charts

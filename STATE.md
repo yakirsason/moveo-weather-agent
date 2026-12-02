@@ -18,6 +18,7 @@
 
 ## Active work (one row per parallel track)
 - M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
+- M8a (`m8-eval-runner` worktree): `run-evals` runner + deterministic scorer + `warm-cache` committed, awaiting review. Live smoke E07+E09 PASS ($0.08). On current main 9/16 cases are ready; the rest are `not_ready` until M2/M6 land.
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
 
 ## Next 3 actions

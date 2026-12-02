@@ -344,3 +344,18 @@ def cache_put(
             " fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until",
             (key, source, request_json, payload_json, dataset_version, now_iso(), fresh_until),
         )
+
+
+def copy_source_cache(src_db: Path, dst_db: Path) -> int:
+    """[M8] Copy every source-cache row of `src_db` into `dst_db` (an initialised database); returns the
+    number of rows copied. Lets the evaluation runner start from a fresh database with a warm cache."""
+    with connect(dst_db) as conn:
+        conn.execute("ATTACH DATABASE ? AS src", (str(src_db),))
+        try:
+            return conn.execute(
+                "INSERT OR REPLACE INTO source_cache (key, source, request_json, payload_json,"
+                " dataset_version, fetched_at, fresh_until) SELECT key, source, request_json, payload_json,"
+                " dataset_version, fetched_at, fresh_until FROM src.source_cache"
+            ).rowcount
+        finally:
+            conn.execute("DETACH DATABASE src")
