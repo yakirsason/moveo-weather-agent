@@ -45,7 +45,7 @@ from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 
-from app import engine, grounding, metrics, presentation, scripted, store, usage, weather
+from app import engine, grounding, loading, metrics, presentation, scripted, store, usage
 from app.config import Settings
 from app.contracts import (
     AgentAnswer,
@@ -61,19 +61,16 @@ from app.contracts import (
     Matrix,
     MetricInfo,
     MetricRequest,
-    PeriodRange,
-    PeriodSpec,
     Region,
     RunError,
     RunStatus,
     SourceErrorCode,
-    SourceRef,
     SourceTelemetry,
     TraceCache,
 )
 from app.hubs import HubRegistry, UnknownHubError
-from app.periods import PeriodError, ResolvedPeriod, group_buckets, resolve_period
-from app.sources import SourceError
+from app.loading import Checked, Loaded
+from app.periods import PeriodError, ResolvedPeriod, group_buckets
 from app.sources.fema import FEMA_EXPECTED_VERSION, FemaClient
 from app.sources.http import Deadline, record_source_telemetry
 from app.sources.openmeteo import MODEL as WEATHER_MODEL
@@ -447,14 +444,6 @@ def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot
     return [deps.registry.snapshot(h.hub_id) for h in hubs]
 
 
-@dataclass(frozen=True)
-class Checked:
-    """A validated request: resolved hubs and every distinct weather period resolved against the clock."""
-
-    hubs: list[HubSnapshot]
-    periods: dict[str, ResolvedPeriod]  # engine.period_key(request) -> resolved period
-
-
 def _check_selection(deps: Deps, selector: HubSelector | None, requests: list[MetricRequest]) -> Checked:
     """Validate metric requests and filter metrics against the registry, resolve weather periods with the
     clock, then resolve the hubs. Raises `MetricValidationError` / `ModelRetry` with a corrective message."""
@@ -462,12 +451,12 @@ def _check_selection(deps: Deps, selector: HubSelector | None, requests: list[Me
     everything = [*requests, *(f.metric for f in filters)]
     for request in everything:
         metrics.validate(request)
-    resolved: dict[str, ResolvedPeriod] = {}
-    for request in everything:
-        if metrics.is_weather(request.metric_id):
-            key = engine.period_key(request)
-            if key not in resolved:
-                resolved[key] = _resolve_weather_period(deps, request.period)
+    try:  # D70: period resolution lives in app.loading (shared with the alert check)
+        resolved = loading.resolve_weather_periods(
+            everything, deps.today, max_years=deps.settings.max_weather_years
+        )
+    except loading.SelectionError as exc:
+        raise ModelRetry(str(exc)) from None
     columns = {
         (metrics.column_key(r), engine.period_key(r) if metrics.is_weather(r.metric_id) else "")
         for r in everything
@@ -528,17 +517,6 @@ async def _guarded(deps: Deps, name: str, args: dict[str, Any], check: Callable[
 
 
 @dataclass(frozen=True)
-class Loaded:
-    """Source inputs of one tool call: engine data, source references, readable warnings for the model and
-    the trace, and [M5b] which hubs' source requests failed (column source -> hub_id -> code)."""
-
-    data: engine.SourceData
-    sources: list[SourceRef]
-    warnings: list[str]
-    failed: dict[str, dict[str, SourceErrorCode]]
-
-
-@dataclass(frozen=True)
 class ToolResult:
     """What a tool's compute step produced: the matrix (before source-failure marking) and its warnings."""
 
@@ -554,54 +532,11 @@ async def _load_source_data(
     checked: Checked,
     deadline: Deadline | None = None,
 ) -> Loaded:
-    """Fetch what the requested metrics need, per source: one consolidated FEMA request; Open-Meteo year
-    chunks per hub for every distinct resolved period (cached). `deadline` is the run's remaining time
-    (sources/http.py fails fast past it). A source failure becomes `unavailable` cells marked with the typed
-    `SourceErrorCode` (`engine.apply_source_failures`) plus a readable warning, never invented values."""
-    needed = {metrics.REGISTRY[r.metric_id].source for r in requests}
-    sources: list[SourceRef] = []
-    warnings: list[str] = []
-    failed: dict[str, dict[str, SourceErrorCode]] = {}
-    fema: dict = {}
-    series: dict = {}
-    if metrics.FEMA_SOURCE in needed:
-        try:
-            fema, source = await deps.fema.counties((h.county_fips for h in hubs), deadline=deadline)
-            sources.append(source)
-            missing = [h.name for h in hubs if h.county_fips not in fema]
-            if missing:  # FEMA answered without these counties: no data, not a failed request
-                warnings.append(f"FEMA NRI returned no record for the county of: {', '.join(missing)}")
-        except SourceError as exc:  # whole-source outage: every FEMA cell becomes unavailable
-            failed[metrics.FEMA_SOURCE] = {h.hub_id: exc.code for h in hubs}
-            warnings.append(
-                metrics.source_failure_message(metrics.FEMA_SOURCE, exc.code, [h.name for h in hubs])
-            )
-    if metrics.WEATHER_SOURCE in needed:
-        if deps.weather is None:
-            raise RuntimeError("the weather source is not configured")
-        used = [checked.periods[engine.period_key(r)] for r in requests if metrics.is_weather(r.metric_id)]
-        data = await weather.fetch(
-            deps.weather,
-            _weather_targets(deps, hubs),
-            [p.range for p in used],
-            today=deps.today,
-            deadline=deadline,
-        )
-        series = data.series
-        sources.extend(data.sources)
-        if data.failures:
-            failed[metrics.WEATHER_SOURCE] = dict(data.failures)
-        for period in used:
-            warnings.extend(n for n in period.notes if n not in warnings)
-        warnings.extend(data.warnings)
-    periods = {key: p.range for key, p in checked.periods.items()}
-    requested = {
-        key: PeriodRange(start=p.start, end=p.requested_end)
-        for key, p in checked.periods.items()
-        if p.requested_end is not None
-    }
-    source_data = engine.SourceData(fema=fema, weather=series, periods=periods, requested=requested)
-    return Loaded(data=source_data, sources=sources, warnings=warnings, failed=failed)
+    """The tools' source loading (`loading.load_source_data`, D70: shared with the alert check)."""
+    clients = loading.SourceClients(
+        fema=deps.fema, weather=deps.weather, registry=deps.registry, today=deps.today
+    )
+    return await loading.load_source_data(clients, hubs, requests, checked, deadline)
 
 
 def _retry_left(ctx: RunContext[Deps]) -> bool:
@@ -633,20 +568,6 @@ def _request_payload(
 
 def _hub_keys(hubs: list[HubSnapshot]) -> list[tuple[str, int]]:
     return [(h.hub_id, h.revision) for h in hubs]
-
-
-def _resolve_weather_period(deps: Deps, spec: PeriodSpec | None) -> ResolvedPeriod:
-    """[M3] Resolve a weather period against the run's clock; unsupported periods become corrections."""
-    if spec is None:
-        raise ModelRetry(f"Weather metrics need a 'period'. {metrics.PERIOD_HELP}")
-    try:
-        return resolve_period(spec, deps.today, max_years=deps.settings.max_weather_years)
-    except PeriodError as exc:
-        raise ModelRetry(str(exc)) from None
-
-
-def _weather_targets(deps: Deps, hubs: list[HubSnapshot]) -> list[weather.WeatherTarget]:
-    return [weather.WeatherTarget(h, deps.registry.get(h.hub_id).timezone) for h in hubs]
 
 
 def _tool_status(matrix: Matrix, failed: dict[str, dict[str, SourceErrorCode]]) -> EventStatus:
