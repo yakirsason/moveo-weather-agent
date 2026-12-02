@@ -525,3 +525,11 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Owner raised the Gemini spending cap and approved D61** (normalized metric rankable at ≥95 % coverage or identical observed days).
 - **D62 (owner, cost):** development/evaluation on `google:gemini-3.5-flash-lite` via `MODEL_ID`; product default stays hydrogen, with a short hydrogen confirmation run before delivery. `config.MODEL_PRICES` gained the flash-lite price (drift test vs genai-prices passes).
 - **Compat check on flash-lite:** 4/4 PASS, $0.003, about 1.2–1.8 s per scenario (`backend/reports/compat-20261202T163932Z.json`).
+
+## 2026-12-02 M8 live evaluation on flash-lite (D62)
+- **`run-evals --repeats 2 --max-cost 1.0`** with `MODEL_ID=google:gemini-3.5-flash-lite` (report `backend/reports/evals-20261202T164232Z.{json,md}`): 4/16 cases pass both runs (E05, E12, E14, E16), 104 requests, **$0.35**, median latency about 4 s (vs about 25 s on hydrogen).
+- **Failure analysis (34 runs):**
+  - **Validator false positive (real defect, D36):** E13 (1930): the model wrote the availability start as "January 1, 1940"; the grounding check rejected the day number "1" twice, so the run failed. Reproduced in-process. Same class as QA-14.
+  - **Spec vs approved decisions:** E11 forbids any non-%/yr percentage, but D50 now shows hazard shares ("68.4 % of the index"), which are grounded. E03/E06 require a `snowfall_days` cell although the question asks for the percentage (D42 "intent" condition). E15 requires a fixed phrase around Dallas's "29".
+  - **Model quality (flash-lite):** a different metric chosen for E02 (no `building_loss_rate` cells); missing required mentions (E01, E10); empty premise check (E04#1); a county-level `$` EAL quoted in the investment answer (E07#2); repairs not recovered (E07#1, E08#1, E09#1). E09 passed when reproduced.
+- **Comparison:** on hydrogen, all 10 runs that reached the model passed (interim report `evals-20261202T161859Z`).
