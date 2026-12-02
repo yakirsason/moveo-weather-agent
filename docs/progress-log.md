@@ -193,3 +193,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Result:** PASS, 5/5 scenarios (overall ranking 18.7s, Midwest tornado 12.0s, hurricane investigation 15.7s, unsupported shutdown-probability premise 22.7s, South hub listing 7.8s; average 15.4s). No numerical defects; architecture and model choice remain approved.
 - **Findings:** QA-01–QA-09, recorded with milestone owners in `implementation-plan.md` §6.2 (M2: QA-01–03; M6: QA-04–07; M4: QA-08; M5: QA-09). Performance baseline: about 87% of latency is Gemini requests; no optimisation project now.
 - **Actions:** QA-01–03 forwarded to the running M2 agent and QA-02/04–07 to the running M6 agent (no restart); M4/M5 pick theirs up at start. Re-verified at milestone acceptance and in M8.
+
+## 2026-12-02 Wave 2 - M3 merged; owner decisions D31–D36
+- **M3 merged** (`a2b0543`, merge `fb81f52`): weather client + calendar-year cache (completeness rule), periods, weather metrics, grouping/time series at engine level; strict full check 6/6 PASS (335 tests) on the merged code. Gemini $0.012.
+- **Owner decisions:** D31, D32, D33 and D35 approved with clarifications; D34 revised (deterministic metric-aware comparability policy; partial results visible but not ranked when non-comparable); new D36 (numerical grounding enforced in output validation, regression test for the live self-derived rank). Recorded in `decisions.md`; integration acceptance in `implementation-plan.md`.
+- **Routing:** the M2 agent integrates M3 (merge main, weather in `compare_hubs`, E15 filters) and implements D31–D36 before M2 merges. M6/M7 continue uninterrupted; they were given M3's contracts and the availability check.
