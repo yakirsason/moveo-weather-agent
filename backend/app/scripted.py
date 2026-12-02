@@ -295,13 +295,14 @@ def _weather_answer(result: ToolResult) -> AgentAnswer:
             ["Show this as a table instead"],
         )
     hubs = ", ".join(dict.fromkeys(r.hub_name for r in view.rows))
+    shown_2024 = any("2024" in c.label for c in view.columns)
     single = len(view.rows) * len(view.columns) <= 4
     return _answer(
         f"Modelled ERA5 weather for {hubs} ({eid}); coverage is shown with each value.",
         [_component("metric_cards", eid)]
         if single
         else [_component("bar_chart", eid), _component("table", eid)],
-        ["And in 2024?", "Show the last five years"],
+        [s for s in ("And in 2024?", "Show the last five years") if not shown_2024 or "2024" not in s],
     )
 
 
@@ -541,4 +542,9 @@ def next_step(turn: ScriptTurn) -> ScriptStep:
     """The scripted model's next response. After a rejected call it answers instead of retrying forever."""
     if turn.retries > 1 or (turn.retries and not _results(turn.current)):
         return _no_result_answer()
-    return _plan(turn)
+    step = _plan(turn)
+    if isinstance(step, AgentAnswer):  # never suggest the question that was just asked
+        asked = turn.prompt.strip().lower().rstrip("?.!")
+        kept = [s for s in step.suggestions if s.strip().lower().rstrip("?.!") != asked]
+        step = step.model_copy(update={"suggestions": kept})
+    return step

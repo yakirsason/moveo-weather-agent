@@ -50,6 +50,13 @@ export function formatNumber(value: number, spec: NumberSpec): string {
   return formatterFor(spec).format(value)
 }
 
+const tickFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 })
+
+/** Chart axis ticks are scale marks, not evidence values: compact, without padded zeros. */
+export function formatTick(value: number): string {
+  return tickFormat.format(value)
+}
+
 /** Display text of an evidence cell. Missing data is never shown as 0 (D10). */
 export function formatCell(cell: Cell | undefined | null, spec: NumberSpec): string {
   if (!cell) return '—'

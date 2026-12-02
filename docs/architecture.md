@@ -313,9 +313,11 @@ Component = {type: "table"|"bar_chart"|"line_chart"|"metric_cards"|"breakdown", 
              columns?: [col_key], top_n?: int, sort?: {column, order}, hub_ids?: [id], title?: str}
 ```
 
+Implemented (M6) as **one** component model (`contracts.TableComponent`, name kept from M1 so the schema stays additive) whose `type` is the enum above; every type takes the same view options.
+
 **The output validator** (`@agent.output_validator`) checks:
 - evidence IDs and their conversation scope;
-- that component types are compatible: `line_chart` needs `time_series`; `breakdown` needs `hub_breakdown`;
+- that component types are compatible: `line_chart` needs `time_series`; `breakdown` needs `hub_breakdown`; charts and cards need metric columns; `metric_cards` shows at most 12 values (`presentation.component_problem`, called by the validator);
 - that referenced columns exist;
 - size limits.
 
@@ -338,6 +340,24 @@ RunView = {
 }
 ```
 
+**Resolved component (M6, `contracts.ResolvedTable`, one shape for every type; built by `presentation.resolve_component`):**
+
+```text
+ResolvedTable = {type, title, subtitle?, evidence_id, matrix_kind, axis_label,
+                 columns: [{key, label, unit, decimals, significant_digits?, dimension?, period?}],
+                 rows: [{hub_id, hub_name, rank?, tied_with, dominant_hazard?, dominant_share?, hazard?, period_label?,
+                         cells: {col_key: Cell}}],                 # the resolved view: what the table and CSV show
+                 excluded: [{hub_id, reason}], hub_names: {hub_id: name},
+                 series: [{key, label, column_key, hub_id?, points: [{label, cell}]}],   # bar_chart, line_chart, breakdown
+                 cards: [{hub_id, hub_name, column_key, label, unit, decimals, hazard?, period_label?, cell}],  # metric_cards
+                 notes: [str], csv_url}
+```
+- Every value is a `Cell` copied from the stored `Matrix`; the view only selects, orders and cuts rows and columns.
+- Chart points are placed by hub (ranking, comparison), period (`time_series`, one series per hub) or hazard (`hub_breakdown`). One axis per chart: columns whose unit or dimension differs from the first are not plotted (listed in `notes`), so Physical Asset Risk and Disruption Exposure are never merged. Missing values are gaps, never 0.
+- Display precision (QA-07): `significant_digits` is set per unit (`%/yr`: 3, so small hazard-loss rates keep their differences); other units use the metric's `decimals`. The UI's single shared formatter applies it everywhere.
+- Caveats that restate a limitation already shown are dropped (QA-05, `presentation.dedupe_caveats`); the Limitations section is the canonical place for methodological limitations.
+- `RunView.suggestions` carries `AgentAnswer.suggestions` (chips).
+
 ### 5.6 Partial results and errors
 
 | Failure | Behaviour |
@@ -351,6 +371,8 @@ RunView = {
 `matrix_csv(evidence, view)` writes the **same resolved rows and columns** the component shows, using the same view options. Values are full precision with unit and status columns. The UI formats the same values with one shared formatter.
 - **Test invariant:** formatting a CSV value gives exactly the displayed value.
 - A header comment line carries the evidence ID, dataset version, period and FEMA/Open-Meteo attribution.
+
+Implemented (M6): `GET /api/conversations/{id}/evidence/{eid}.csv?view=<component JSON>`; each component's `csv_url` carries its view. One line per (row, column): `rank, hub_id, hub_name, hazard, period, metric, unit, value, status, valid_days, expected_days, value_date`. `metric` is the readable label (D35); machine keys appear only in the `# Column <key>: <label> ...` header lines, alongside source, version, period and display precision. Values are `repr(float)` (shortest round-trip text). The parity test spans both languages: `backend/tests/test_presentation.py` writes/checks fixtures under `frontend/src/test/fixtures/`, and `frontend/src/test/csv-parity.test.ts` (`npm test`) formats CSV values and displayed cells with the shared formatter and requires identical text.
 
 ## 6. Persistence (SQLite, stdlib `sqlite3`; C2)
 
@@ -474,9 +496,9 @@ The visual style is professional, quiet and data-focused: neutral palette, one a
 
 ### 9.2 Chat workspace [P1]
 
-**Each assistant answer contains:**
+**Each assistant answer contains** (M6 order, QA-06: direct answer first, then evidence, then explanation):
 1. **Premise-check callout**, when present.
-2. **Narrative** (markdown).
+2. **Narrative** (markdown, rendered by a small dependency-free parser: headings, lists, emphasis, code; QA-04). Its first paragraph (with any heading above it) is shown before the components as the direct answer; the rest follows the components.
 3. **Components** in the order the agent chose:
    - `DataTable`: rank column, equal ranks shown, status badges (N/A, insufficient, unavailable), units in headers, excluded hubs listed under the table;
    - `MatrixChart`: Recharts bar or line, with units and the period in the subtitle;
@@ -537,5 +559,7 @@ A Hubs view with these functions:
 | Integration | Source clients (httpx `MockTransport` + recorded JSON, including the onboarding fixtures); store (cascade, isolation, reuse); agent ↔ tools via `FunctionModel` scripts (parallel, dependent, invalid arguments → retry, timeout → partial, view change with no tool call); API with `TestClient` + OpenAPI snapshot | `models.ALLOW_MODEL_REQUESTS=False`; live checks only with `-m live` |
 | AI evaluation | M0 minimal live compatibility check (Gemini: tool calling, structured output) and the final product evaluation (live tools, persistence, API) | `python -m app.cli compat-check` · `python -m app.cli run-evals` |
 | End-to-end | A small, focused browser suite over the acceptance journeys (D28) | Playwright in scripted-model mode (deterministic) + a short live run before delivery |
+
+**Scripted-model mode (M6):** `MODEL_ID=function:scripted` runs the real agent, tools, store and API with a deterministic keyword script (`app/scripted.py`, pure; adapted to a `FunctionModel` in `agent.py`) instead of Gemini. It calls the real tools, so every number still comes from the engine; its narrative contains no numbers. Test triggers: `[scripted-fail]` (provider failure before any tool → `failed`) and `[scripted-partial]` (failure after the first tool → `partial`). Frontend unit tests run with `npm test` (Node's built-in test runner with type stripping; no dependency).
 
 The cases and journeys are in [implementation-plan.md](implementation-plan.md) §5–§6.

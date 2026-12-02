@@ -46,9 +46,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
-/** The backend could not be reached at all (as opposed to an HTTP error response). */
+/** The backend could not be reached: a failed fetch, or a gateway status from the dev proxy or a reverse
+ * proxy in front of the API (as opposed to an error response from the API itself). */
 export function isNetworkError(err: unknown): boolean {
-  return err instanceof TypeError
+  return (
+    err instanceof TypeError || (err instanceof ApiError && [502, 503, 504].includes(err.status))
+  )
 }
 
 export const api = {

@@ -155,6 +155,7 @@ def test_j3_denver_snowfall_last_year_then_2024_then_five_years(scripted):
 
     y2024 = ask(client, cid, "And 2024?")
     assert y2024["status"] == "complete" and tool_events(y2024) == [("rank_hubs", "ok")]
+    assert "And in 2024?" not in y2024["suggestions"]  # never re-suggests the question just asked
     card24 = by_type(y2024, "metric_cards")[0]["cards"][0]
     assert card24["hub_id"] == "denver" and "2024" in card24["label"]
     stored = Matrix.model_validate_json(store.get_evidence(settings.db_path, cid, ["E2"])["E2"])

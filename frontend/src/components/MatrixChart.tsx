@@ -11,7 +11,7 @@ import {
   YAxis,
 } from 'recharts'
 import type { Cell, ResolvedColumn, ResolvedTable } from '../api/client'
-import { formatCell, formatCoverage, formatNumber, plotValue, SERIES_COLORS } from '../format'
+import { formatCell, formatCoverage, formatTick, plotValue, SERIES_COLORS } from '../format'
 
 type Datum = { label: string; [seriesKey: string]: number | string | null }
 
@@ -83,7 +83,7 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
       {...axisProps}
       axisLine={false}
       width={72}
-      tickFormatter={(v: number) => formatNumber(v, first)}
+      tickFormatter={(v: number) => formatTick(v)}
       label={{
         value: first.unit,
         angle: -90,

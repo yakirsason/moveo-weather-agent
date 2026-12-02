@@ -148,7 +148,12 @@ def _subtitle(matrix: Matrix, columns: list[Column]) -> str | None:
     if isinstance(matrix.context, TimeSeriesContext):
         parts.append(f"by {matrix.context.group_by.value}")
     sources = list(
-        dict.fromkeys(f"{c.source} {c.dataset_version}" if c.dataset_version else c.source for c in columns)
+        dict.fromkeys(
+            f"{c.source} {c.dataset_version}"
+            if c.dataset_version and c.dataset_version not in c.source
+            else c.source
+            for c in columns
+        )
     )
     if sources:
         parts.append(", ".join(sources))
