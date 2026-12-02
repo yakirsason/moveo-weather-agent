@@ -595,3 +595,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Prices added** to `config.MODEL_PRICES` for comparison runs: gemini-3.6-flash ($0.75/$3.75/$0.075), gemini-3.1-flash-lite ($0.25/$1.50/$0.025) (genai-prices, drift-tested).
 - **Spend for the five extra configs + verification:** about $1.70 of the $3 budget.
 - **Next:** independent audit of every failed case (evaluation defect / model limitation / agent instruction / product defect / infrastructure), then rechecks of the two strongest candidates under equal conditions. Nothing changed in prompts or rules.
+
+## 2026-12-02 Recheck of the two strongest candidates (16 × 2) + independent audit C1–C15
+- **Independent audit** (offline, $0; `docs/audit/eval-audit-2026-12-02.md` arrives with M8f): no product defects and no wrong numbers. Several failures are evaluation defects (prose-only rules vs QA-05; bold numbers; "reanalysis"; single-hazard category). The Sonnet 5.5 request-limit loop is confirmed (identical tool calls repeated 10–12×; only Sonnet). Fixes are in M8f (confirmed low-risk rules, general instructions, harness loop guard); disputed rule changes R3/R5/R1b/R6 are not implemented.
+- **Recheck, claude-haiku-5-5 HIGH, 2 runs per case:** 11/16 cases passed both runs (failures E01, E03, E09, E10, E15, the audit's rule/instruction categories); $0.073. The earlier single-run 16/16 was not stable.
+- **Recheck, gemini-3.6-flash MEDIUM:** **invalid**. From E09#2 on, Gemini returned HTTP 429 RESOURCE_EXHAUSTED (the project's monthly spending cap) on every call, so 15 runs never reached the model. Before the cap: 5/16; the completed runs follow the audit's patterns. $0.51.
+- **Blocked:** Gemini runs need the owner to raise the Google spending cap; Claude runs are unaffected.
