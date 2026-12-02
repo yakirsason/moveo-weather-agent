@@ -1,0 +1,23 @@
+{
+ "result": {
+  "geographies": {},
+  "input": {
+   "benchmark": {
+    "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+    "benchmarkName": "Public_AR_Current",
+    "id": "4",
+    "isDefault": true
+   },
+   "location": {
+    "x": -79.4163,
+    "y": 43.70011
+   },
+   "vintage": {
+    "id": "4",
+    "isDefault": true,
+    "vintageDescription": "Current Vintage - Current Benchmark",
+    "vintageName": "Current_Current"
+   }
+  }
+ }
+}
