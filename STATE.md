@@ -18,6 +18,7 @@
 
 ## Active work (one row per parallel track)
 - Orchestrator: live check of M4b on `main`.
+- M7b (`m7b-hub-restore`): restore archived hubs (D44) implemented and checked (full check 8/8, J7b E2E passing); awaiting orchestrator review and merge.
 
 ## Next 3 actions
 1. UI integration: realign the E2E specs to the M6b/M4b UI, un-fixme J5, apply the design tokens to the shell, chat, answer and sidebar, and QA-05 at answer level.

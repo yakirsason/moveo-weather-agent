@@ -194,6 +194,27 @@ export interface paths {
         patch: operations["update_hub_api_hubs__hub_id__patch"];
         trace?: never;
     };
+    "/api/hubs/{hub_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Hub
+         * @description Reactivate an archived hub under the same id as a new revision (D44). The stored location is
+         *     re-validated first (FEMA record, weather availability); earlier evidence is unchanged.
+         */
+        post: operations["restore_hub_api_hubs__hub_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1260,6 +1281,37 @@ export interface operations {
                 "application/json": components["schemas"]["UpdateHubRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hub"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_hub_api_hubs__hub_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hub_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

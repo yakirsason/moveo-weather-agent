@@ -2346,6 +2346,46 @@
         },
         "summary": "Update Hub"
       }
+    },
+    "/api/hubs/{hub_id}/restore": {
+      "post": {
+        "description": "Reactivate an archived hub under the same id as a new revision (D44). The stored location is\nre-validated first (FEMA record, weather availability); earlier evidence is unchanged.",
+        "operationId": "restore_hub_api_hubs__hub_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hub_id",
+            "required": true,
+            "schema": {
+              "title": "Hub Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hub"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Hub"
+      }
     }
   }
 }

@@ -732,6 +732,26 @@ def archive_hub(db_path: Path, hub_id: str) -> bool:
         return cursor.rowcount == 1
 
 
+def restore_hub(db_path: Path, row: HubRow, *, expected_revision: int) -> None:
+    """[M7b, D44] Reactivate an archived hub as `row` (revision n+1, same id and location) if it is still
+    archived at `expected_revision`. Statements: 1 update + 1 revision insert, in one transaction."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = conn.execute(
+                "UPDATE hubs SET status = 'active', revision = ?, resolution_json = ?, updated_at = ?"
+                " WHERE id = ? AND revision = ? AND status = 'archived'",
+                (row.revision, row.resolution_json, row.updated_at, row.id, expected_revision),
+            )
+            if cursor.rowcount != 1:
+                raise HubConflictError(f"hub {row.id!r} is not archived at revision {expected_revision}")
+            conn.execute(_INSERT_REVISION, _revision_values(row))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+
 def list_hub_revisions(db_path: Path, hub_id: str) -> list[HubRevisionRow]:
     with connect(db_path) as conn:
         rows = conn.execute(

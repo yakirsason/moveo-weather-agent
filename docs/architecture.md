@@ -123,7 +123,7 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 | Module | Responsible for | Not responsible for | Public interface | Tested by |
 |---|---|---|---|---|
 | `contracts.py` | Every schema; single source for LLM tool schemas, API, OpenAPI and TypeScript | Logic | Pydantic models | Schema snapshot |
-| `hubs.py` | Active hubs, region selection, snapshots; official state → region table; [P2] SQLite-backed registry, revisions, archive, onboarding resolver | Weather or risk numbers; outbound HTTP (through `sources/`) | `HubRegistry.list_active(region?)` / `list_all()` / `get(id)` / `snapshot(id)`; `HubResolver.resolve_candidates(q)` / `validate(candidate)`; `HubService.open/create/update/archive`; `WeatherAvailabilityCheck` (injected) | Unit + recorded geocoding fixtures |
+| `hubs.py` | Active hubs, region selection, snapshots; official state → region table; [P2] SQLite-backed registry, revisions, archive, onboarding resolver | Weather or risk numbers; outbound HTTP (through `sources/`) | `HubRegistry.list_active(region?)` / `list_all()` / `get(id)` / `snapshot(id)`; `HubResolver.resolve_candidates(q)` / `validate(candidate)`; `HubService.open/create/update/archive/restore`; `HubResolver.revalidate(hub)`; `WeatherAvailabilityCheck` (injected) | Unit + recorded geocoding fixtures |
 | `metrics.py` | Metric definitions and calc functions; validation of metric requests | HTTP, persistence | `REGISTRY`, `catalog_text()`, `validate(MetricRequest)` | Unit |
 | `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)` (M1: `build_ranking`, `build_hub_list`); filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
 | `sources/http.py` | Shared outbound HTTP: 10 s timeout; ≤2 retries on timeout/429/5xx (Retry-After honoured; a longer wait than `SOURCE_MAX_RETRY_WAIT_S` is not retried); retry on upstream errors reported inside HTTP 200 (callback, same attempt budget); [M5] optional run `Deadline` bounding every attempt and wait; `Semaphore(5)` held per attempt (not during waits); in-flight de-duplication; cache access; typed `SourceError.code` (§5.6); per-request telemetry collected by `record_source_telemetry()` | Source-specific parsing | `SourceHttp.post_json/get_json(url, …, retry_on_body, deadline=None, source=None)`, `dedupe(key, factory)`, `cache_get/put`, `record_cache(source, key, outcome)`; `Deadline.from_remaining(s)`; `record_source_telemetry() -> SourceTelemetry` | MockTransport + fake clock |
@@ -207,6 +207,7 @@ query (place | street address | lat,lon)
 - **Registry:** held in memory and reloaded with one query after each change (dev-workflow §6); the agent reads the same object, so active hubs reach its catalog without any agent change. `get()` excludes archived hubs, so the model cannot select them.
 - **Edit:** renaming changes only the display name (no re-validation). A location change creates **revision n+1** after re-validation. *D37 (approved):* a rename also stores revision n+1, because the evidence reuse key carries `(hub_id, revision)`; without the bump a renamed hub could be reused under its old name. Every revision is kept in `hub_revisions`.
 - **Remove:** archives the hub (the last active hub cannot be archived; archived ids are never reused). Evidence keeps its hub snapshot (id, revision, name, coordinates, FIPS), so past answers stay accurate.
+- **Restore (M7b, D44):** reactivates an archived hub under the **same id** as **revision n+1** (D37 rules), so the evidence reuse key never mixes the archived and restored states. Before reactivating, `HubResolver.revalidate` re-checks the stored location (FEMA record + weather availability in the stored timezone, concurrently; county, region and timezone are not re-resolved); a failed check refuses the restore (422). It is also refused (409) while another active hub occupies the same county: unlike onboarding, where a duplicate county is a warning the user sees before activating, a restore is a one-click action with no review step, so it never silently creates a second hub with identical FEMA values. Restoring an active hub changes nothing. Earlier evidence, snapshots and revisions are unchanged.
 - **The LLM never supplies** coordinates or FIPS; tools accept only hub IDs.
 
 ### 4.4 Decision support and proactive insight (P5, P8)
@@ -234,7 +235,7 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 | `POST /api/conversations/{id}/messages` | Ask; returns a completed `RunView` (synchronous, ≤ deadline) | P1 |
 | `PATCH /api/conversations/{id}` · `DELETE /api/conversations/{id}` | Rename (`RenameConversationRequest {title}` → `Conversation`; not counted as activity) · delete (204; cascades to its runs and run_events incl. evidence; `source_cache`, hubs and other conversations untouched). Unknown ids → 404 | P2 |
 | `GET /api/conversations/{id}/evidence/{eid}.csv` | CSV of a `Matrix` (same view options as the component) | P2 |
-| `POST /api/hubs/resolve` · `POST /api/hubs/validate` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` | Onboarding candidates · validation report (stores nothing) · create (re-validated) · rename or relocate · archive. Errors: 422 rejected location or bad query, 404 unknown hub, 409 archived hub / last active hub, 503 search source unavailable | P2 |
+| `POST /api/hubs/resolve` · `POST /api/hubs/validate` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` · `POST /api/hubs/{id}/restore` | Onboarding candidates · validation report (stores nothing) · create (re-validated) · rename or relocate · archive · restore (M7b, D44: same id, revision n+1, stored location re-validated; → `Hub`). Errors: 422 rejected location or bad query, 404 unknown hub, 409 archived hub / last active hub / restore into a county occupied by another active hub, 503 search source unavailable | P2 |
 | `GET /api/runs/{id}` | Run status + events so far (polling for live progress, C8) | P2 |
 
 Errors use HTTP 4xx only for bad API input. Agent and run failures are reported inside `RunView` (§5.6).
@@ -588,6 +589,7 @@ A Hubs view with these functions:
 - rename;
 - relocate (re-resolve → new revision);
 - archive;
+- restore an archived hub from the "Show archived" list (M7b, D44): inline confirmation like Archive, a status line on success or refusal, the restored row highlighted;
 - attribution under the search results: "Location search by Open-Meteo.com (CC BY 4.0); location data based on GeoNames (CC BY 4.0)" with a link, and the Census Geocoder non-endorsement notice when Census data is used.
 
 ### 9.5 States

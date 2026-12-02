@@ -5,8 +5,9 @@
   without any agent change, and agent tool calls never touch the database for hub lookups.
 - `HubResolver`: candidate search (places, street addresses, coordinates) and validation (country, Census
   county FIPS, region from the official state table, timezone, FEMA record, weather availability).
-- `HubService`: create, rename, relocate and archive. Every change is a new revision; archiving keeps the
-  record. Evidence embeds hub snapshots (id, revision, name, coordinates, FIPS), so it never changes.
+- `HubService`: create, rename, relocate, archive and restore. Every change is a new revision (restore too,
+  D37/D44); archiving keeps the record. Evidence embeds hub snapshots (id, revision, name, coordinates,
+  FIPS), so it never changes.
 
 Design: docs/architecture.md §4.3. The LLM never supplies coordinates or FIPS: tools accept hub ids only.
 """
@@ -509,6 +510,26 @@ class HubResolver:
             ok=ok, checks=checks, proposed=proposed, attribution=[CENSUS_SOURCE, WEATHER_SOURCE]
         )
 
+    async def revalidate(self, hub: Hub) -> HubValidation:
+        """Re-check a stored location before an archived hub is restored (D44): its FEMA record and the
+        weather availability in its stored timezone, concurrently. County, region and timezone were derived
+        by the server when the location was validated and are not re-resolved."""
+        fema_result, weather_result = await asyncio.gather(
+            self._fema_record(hub.county_fips), self._weather_probe(hub.lat, hub.lon, hub.timezone)
+        )
+        checks = [
+            ValidationCheck(
+                check=ValidationCheckName.FEMA_RECORD, status=fema_result[0], detail=fema_result[1]
+            ),
+            ValidationCheck(
+                check=ValidationCheckName.WEATHER_AVAILABILITY,
+                status=weather_result[0],
+                detail=weather_result[1],
+            ),
+        ]
+        ok = all(c.status != ValidationStatus.FAILED for c in checks)
+        return HubValidation(ok=ok, checks=checks, attribution=[WEATHER_SOURCE])
+
     async def _timezone(
         self, candidate: HubCandidate, county: CountyResult, state: StateInfo
     ) -> tuple[str | None, str]:
@@ -782,3 +803,48 @@ class HubService:
                 raise HubStateError("The last active hub cannot be archived.")
             await self._write(store.archive_hub, self.db_path, hub_id)
             return self.registry.get(hub_id, include_archived=True)
+
+    async def restore(self, hub_id: str) -> Hub:
+        """Reactivate an archived hub under the same id as revision n+1 (D44, D37 rules), so evidence reuse
+        never mixes the archived and restored states. Idempotent for an active hub. Refused (HubStateError,
+        409) while another active hub occupies the same county, and (HubRejectedError, 422) when the stored
+        location no longer passes the FEMA record or weather availability check. Earlier evidence and
+        revisions are unchanged."""
+        async with self._lock:
+            current = self._existing(hub_id)
+            if current.status == "active":
+                return current
+            same_county = [h for h in self.registry.list_active() if h.county_fips == current.county_fips]
+            if same_county:
+                names = ", ".join(f"{h.name} ({h.hub_id})" for h in same_county)
+                raise HubStateError(
+                    f"{names} is active in the same county ({current.county_name}, {current.state}, "
+                    f"FIPS {current.county_fips}). Archive or relocate that hub first."
+                )
+            validation = await self.resolver.revalidate(current)
+            if not validation.ok:
+                raise HubRejectedError(validation)
+            meta = self._meta[hub_id]
+            resolution = json.dumps(
+                {
+                    "restored_from_revision": current.revision,
+                    "checks": [c.model_dump(mode="json") for c in validation.checks],
+                    "validated_at": store.now_iso(),
+                }
+            )
+            row = _row(
+                hub_id,
+                current.revision + 1,
+                current.name,
+                current,
+                status="active",
+                resolution_json=resolution,
+                created_at=meta.created_at,
+                updated_at=store.now_iso(),
+            )
+            try:
+                await self._write(store.restore_hub, self.db_path, row, expected_revision=current.revision)
+            except store.HubConflictError as exc:
+                await anyio.to_thread.run_sync(self._reload)
+                raise HubStateError(str(exc)) from None
+            return self.registry.get(hub_id)
