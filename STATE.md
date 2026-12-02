@@ -19,7 +19,7 @@
 ## Active work (one row per parallel track)
 - M4b (`m4b-conversations-reuse` worktree): history replay, evidence index, view options, QA-08/10/12, conversation sidebar UI.
 - M8b (`m8b-e2e` worktree): Playwright E2E suite in scripted mode (system Chrome) + D42 eval tool rules.
-- M6b (`m6b-design-system` worktree): design tokens + data components, welcome and hubs screens, per owner design direction and the design skills.
+- M6b (`m6b-design-system` worktree): **done, awaiting review/merge** — design tokens (`index.css` `@theme static`), data components, welcome and hubs screens, D44 bar value labels, coordinator QA items; shell/AnswerView/ChatView recommendations and the breakdown-context blocker in the M6b progress-log entry.
 - Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 
 ## Next 3 actions

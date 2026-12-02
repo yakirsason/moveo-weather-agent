@@ -1,45 +1,51 @@
 import type { ResolvedTable } from '../api/client'
-import { plotValue, SERIES_COLORS } from '../format'
+import { columnText } from '../display'
+import { plotValue } from '../format'
 import { CellText } from './StatusBadge'
 
-/** Hazard breakdown of one hub as horizontal bars. Bar length is only a visual scale relative to the
- * largest value shown; every printed number is an evidence cell through the shared formatter. */
+/** Hazard breakdown of one hub as a ranked list with horizontal bars in the accent. Bar length is only a
+ * visual scale relative to the largest value shown; every printed number is an evidence cell through the
+ * shared formatter. Missing values get no bar and show their status chip instead of a 0. */
 export function Breakdown({ component }: { component: ResolvedTable }) {
   const columns = new Map(component.columns.map((c) => [c.key, c]))
   const series = component.series ?? []
   if (series.length === 0) {
-    return <p className="px-4 py-6 text-sm text-slate-500">No numeric values to show.</p>
+    return <p className="px-4 py-6 text-body text-muted">No numeric values to show.</p>
   }
   return (
-    <div className="space-y-4 px-4 py-3">
-      {series.map((s, si) => {
+    <div className="space-y-5 px-4 pt-1 pb-3">
+      {series.map((s) => {
         const col = columns.get(s.column_key)
         if (!col) return null
         const max = Math.max(0, ...s.points.map((p) => plotValue(p.cell) ?? 0))
         return (
           <div key={s.key}>
-            {series.length > 1 && <p className="mb-1 text-xs text-slate-500">{s.label}</p>}
-            <ul className="space-y-1.5">
+            <div className="mb-1.5 flex items-baseline justify-between gap-4 text-caption text-muted">
+              <span>{series.length > 1 ? columnText(col) : 'Hazard'}</span>
+              <span>{col.unit}</span>
+            </div>
+            <ul className="divide-y divide-line/70">
               {s.points.map((p) => {
                 const v = plotValue(p.cell)
                 const width = v != null && max > 0 ? `${(v / max) * 100}%` : '0%'
                 return (
                   <li
                     key={p.label}
-                    className="grid grid-cols-[9rem_1fr_7rem] items-center gap-3 text-sm"
+                    className="grid grid-cols-[minmax(7rem,10rem)_1fr_minmax(6rem,auto)] items-center gap-4 py-1.5 text-body"
                   >
-                    <span className="truncate text-slate-700">{p.label}</span>
-                    <span className="h-3 rounded bg-slate-100">
-                      <span
-                        className="block h-3 rounded"
-                        style={{ width, background: SERIES_COLORS[si % SERIES_COLORS.length] }}
-                      />
+                    <span className="truncate text-ink" title={p.label}>
+                      {p.label}
                     </span>
-                    <span className="text-right tabular-nums text-slate-800">
-                      <CellText cell={p.cell} spec={col} />
-                      {p.cell.value != null && (
-                        <span className="ml-1 text-xs text-slate-400">{col.unit}</span>
+                    <span className="h-2 rounded-full bg-subtle" aria-hidden="true">
+                      {v != null && v > 0 && (
+                        <span
+                          className="block h-2 min-w-0.5 rounded-full bg-accent"
+                          style={{ width }}
+                        />
                       )}
+                    </span>
+                    <span className="text-right whitespace-nowrap tabular-nums text-ink">
+                      <CellText cell={p.cell} spec={col} />
                     </span>
                   </li>
                 )

@@ -5,12 +5,16 @@ function renderInline(content: Inline[]): ReactNode[] {
   return content.map((node, i) => {
     switch (node.kind) {
       case 'strong':
-        return <strong key={i}>{renderInline(node.children)}</strong>
+        return (
+          <strong key={i} className="font-semibold text-ink">
+            {renderInline(node.children)}
+          </strong>
+        )
       case 'em':
         return <em key={i}>{renderInline(node.children)}</em>
       case 'code':
         return (
-          <code key={i} className="rounded bg-slate-100 px-1 text-[0.9em]">
+          <code key={i} className="rounded-chip bg-subtle px-1 py-px font-mono text-[0.85em]">
             {node.text}
           </code>
         )
@@ -21,31 +25,36 @@ function renderInline(content: Inline[]): ReactNode[] {
 }
 
 const HEADING_CLASS = [
-  'text-base font-semibold',
-  'text-base font-semibold',
-  'text-sm font-semibold',
+  'text-title font-semibold text-ink',
+  'text-prose font-semibold text-ink pt-1',
+  'text-body font-semibold text-ink pt-1',
 ]
 
+/** Analyst prose: 15 px with a readable measure (about 72 characters), headings by weight, not size jumps. */
 export function MarkdownBlocks({ blocks }: { blocks: Block[] }) {
   return (
-    <div className="space-y-3 leading-relaxed">
+    <div className="max-w-[72ch] space-y-3 text-prose">
       {blocks.map((block, i) => {
         if (block.kind === 'heading') {
           const cls = HEADING_CLASS[Math.min(block.level, 3) - 1]
           return (
-            <p key={i} role="heading" aria-level={block.level} className={`${cls} text-slate-900`}>
+            <p key={i} role="heading" aria-level={block.level} className={cls}>
               {renderInline(block.content)}
             </p>
           )
         }
         if (block.kind === 'list') {
-          const items = block.items.map((item, j) => <li key={j}>{renderInline(item)}</li>)
+          const items = block.items.map((item, j) => (
+            <li key={j} className="pl-1">
+              {renderInline(item)}
+            </li>
+          ))
           return block.ordered ? (
-            <ol key={i} className="list-decimal space-y-1 pl-5">
+            <ol key={i} className="list-decimal space-y-1.5 pl-5 marker:text-muted">
               {items}
             </ol>
           ) : (
-            <ul key={i} className="list-disc space-y-1 pl-5">
+            <ul key={i} className="list-disc space-y-1.5 pl-5 marker:text-faint">
               {items}
             </ul>
           )

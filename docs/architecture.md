@@ -533,6 +533,12 @@ sequenceDiagram
 
 The visual style is professional, quiet and data-focused: neutral palette, one accent colour, and status colours only for status. No dashboard wall.
 
+**Design tokens (M6b).** Defined once in `frontend/src/index.css` (Tailwind 4 `@theme static`, so every token is also a CSS variable for Recharts) and used as utilities (`bg-surface`, `text-muted`, `border-line`, `text-accent`, `rounded-panel`, `text-figure`). Light theme only.
+- **Colour:** slate neutrals (`page`, `surface`, `subtle`, `line`, `line-strong`, `ink`, `ink-2`, `muted`, `faint`), aligned with the shell's `slate-*` classes; one accent, a deep "isobar" blue (`accent` `#1d5c9c`, also single-series data marks); status colours `warn` (partial coverage, insufficient data), `danger` (unavailable, failed, errors) and `ok` (passed checks), each with a `-soft` fill; eight categorical `series-*` slots with no warm hue, because warm means risk or a problem. Every status also has words or a glyph (◐ partial coverage, ✓/✗/! checks); colour is never the only signal.
+- **Type:** system stack only (Segoe UI Variable on Windows); scale `caption` 12 · `meta` 13 · `body` 14 · `prose` 15 (answer text, max 72ch) · `title` 18 · `figure` 28; tabular figures wherever numbers line up.
+- **Shape:** radius `chip` 4 · `control` 6 · `panel` 10; panels sit on hairlines (`shadow-panel`), only tooltips float (`shadow-pop`, dark `tip` surface). Spacing is Tailwind's 4 px scale.
+- **Display rules:** numbers only through `format.ts`; label and period wording through `display.ts` (readable periods such as "1 Jan – 1 Dec 2026", the period named in a label only when columns differ in period, round axis ticks); bars over categories are horizontal, bars over periods vertical; short bar sets carry direct value labels (D44).
+
 ### 9.1 Welcome screen (P2 decision, [P1])
 - A headline ("AI Weather Risk Analyst") and one line on what it does.
 - **Network overview**, computed from `GET /api/hubs` and `/api/health`: hub count, a list grouped by Census region, data sources and versions (FEMA NRI v1.20; Open-Meteo ERA5 1940–present). There is no map, and **no LLM call on load**.
