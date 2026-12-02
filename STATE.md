@@ -17,13 +17,7 @@
 | M9 Delivery | **deployed for cloud QA; submission needs owner approval** | `main` | Render (Frankfurt, Starter 0.5c-512mb, 1 GB disk, auto-deploy off): https://weather-risk-analyst-hr6l.onrender.com, deploy `dep-dc88jbe7bikc738pnnb0` @ 9e80c6c; access token required; gemini-3.6-flash LOW |
 
 ## Active work (one row per parallel track)
-- M8: 9-config evaluation, 2 runs per case (budget $8 incl. holdout), then the holdout set H01–H16 on the strongest.
-- Final review (read-only): architecture, code, security, assignment compliance.
-- M9a (`m9a-deploy`): container + static serving + deploy guide; no deployment without owner approval.
-- M9b (`m9b-docs`): README, design.md, submission checklist, evaluation summary placeholders, demo script.
-- UI/UX final review (read-only, scripted instance).
-- Bonus assessment (plan only): Voice, Alerts, Streaming.
-- M9c (`m9c-security`): D71 default `gemini-3.6-flash` LOW, D72 security hardening and `render.yaml` (Render Blueprint, frankfurt); checks and E2E green; awaiting review and merge (not deployed).
+- Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
