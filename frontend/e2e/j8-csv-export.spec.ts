@@ -2,9 +2,18 @@
 // the app's shared formatter (the precision the CSV header states) gives exactly the displayed text, and the
 // header carries the evidence id, dataset version, period and attribution.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import type { Cell } from '../src/api/client.ts'
+import type { Cell, ResolvedTable } from '../src/api/client.ts'
+import { metricLabel } from '../src/display.ts'
 import { formatCell, type NumberSpec } from '../src/format.ts'
-import { ask, clickPrompt, columnByHub, openAnalyst, readTable, tableFigure } from './support.ts'
+import {
+  ask,
+  clickPrompt,
+  columnByHub,
+  openAnalyst,
+  readTable,
+  tableFigure,
+  type Run,
+} from './support.ts'
 
 type Csv = { comments: string[]; rows: Record<string, string>[] }
 
@@ -63,12 +72,23 @@ async function exportCsv(page: Page, answer: Locator): Promise<{ href: string; c
   return { href, csv: parseCsv(text) }
 }
 
-/** Every exported value, formatted with the shared formatter, equals the text shown in the table. */
-async function expectParity(answer: Locator, csv: Csv): Promise<void> {
+/** The table component of a run (the one the CSV link belongs to). */
+function tableOf(run: Run): ResolvedTable {
+  const table = run.components.find((c) => c.type === 'table')
+  expect(table, 'the answer has a table').toBeTruthy()
+  return table!
+}
+
+/** Every exported value, formatted with the shared formatter, equals the text shown in the table. The CSV
+ * names a column by its full label ("Freezing days — 2025"); the table header shows the metric name (the
+ * period is stated in the subtitle when all columns share it), resolved with the app's own `metricLabel`. */
+async function expectParity(answer: Locator, component: ResolvedTable, csv: Csv): Promise<void> {
   const table = await readTable(tableFigure(answer).getByRole('table'))
   expect(csv.rows).toHaveLength(table.rows.length)
   for (const row of csv.rows) {
-    const shown = columnByHub(table, row.metric).get(row.hub_name)
+    const column = component.columns.find((c) => c.label === row.metric)
+    expect(column, `the table has the CSV column ${row.metric}`).toBeTruthy()
+    const shown = columnByHub(table, metricLabel(column!)).get(row.hub_name)
     const cell = { value: row.value === '' ? null : Number(row.value), status: row.status } as Cell
     expect(formatCell(cell, displaySpec(csv, row.metric)), row.hub_name).toBe(shown)
   }
@@ -97,7 +117,7 @@ test('J8: CSV of the building-loss ranking equals the displayed values; header h
   ).toBe(true)
   const shown = ranking.run.components.find((c) => c.type === 'table')
   expect(csv.rows.map((r) => r.hub_name)).toEqual(shown?.rows.map((r) => r.hub_name))
-  await expectParity(ranking.answer, csv)
+  await expectParity(ranking.answer, tableOf(ranking.run), csv)
 })
 
 test('J8: CSV of a weather ranking carries the period and the Open-Meteo attribution', async ({
@@ -117,5 +137,5 @@ test('J8: CSV of a weather ranking carries the period and the Open-Meteo attribu
   const dallas = csv.rows.find((r) => r.hub_name === 'Dallas, TX')
   expect(Number(dallas?.value)).toBe(29) // recorded ERA5 2025 (E15 golden)
   expect(csv.rows.find((r) => r.hub_name === 'Miami, FL')?.status).toBe('zero') // a real 0, shown as 0
-  await expectParity(weather.answer, csv)
+  await expectParity(weather.answer, tableOf(weather.run), csv)
 })

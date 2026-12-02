@@ -19,8 +19,8 @@ function Pending({ startedAt }: { startedAt: number }) {
   }, [])
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
   return (
-    <p className="flex items-center gap-2 text-sm text-slate-500" role="status" aria-live="polite">
-      <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+    <p className="flex items-center gap-2 text-meta text-muted" role="status" aria-live="polite">
+      <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent" />
       Analyzing… {seconds} s
     </p>
   )
@@ -153,13 +153,13 @@ export function ChatView({
 
   if (loading.state !== 'idle') {
     return loading.state === 'loading' ? (
-      <p className="text-sm text-slate-500" role="status" aria-busy="true">
+      <p className="text-body text-muted" role="status" aria-busy="true">
         Loading conversation…
       </p>
     ) : (
       <div
         role="alert"
-        className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        className="rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-body text-danger"
       >
         <p>Could not open this conversation: {loading.message}</p>
         <button
@@ -168,7 +168,7 @@ export function ChatView({
             setLoading({ state: 'loading' })
             setAttempt((a) => a + 1)
           }}
-          className="mt-2 rounded-md border border-red-300 bg-white px-3 py-1 hover:bg-red-100"
+          className="mt-2 rounded-control border border-danger/30 bg-surface px-3 py-1 text-meta hover:bg-danger-soft"
         >
           Retry
         </button>
@@ -185,11 +185,11 @@ export function ChatView({
           ref={t.id === lastId ? latest : undefined}
           className="scroll-mt-16 space-y-3 md:scroll-mt-6"
         >
-          <p className="ml-auto w-fit max-w-[80%] rounded-lg bg-slate-800 px-4 py-2 text-white">
+          <p className="ml-auto w-fit max-w-[80%] rounded-panel bg-subtle px-4 py-2 text-prose text-ink">
             {t.text}
           </p>
           {t.run && t.run.status === 'running' && (
-            <p className="text-sm text-slate-500" role="status">
+            <p className="text-meta text-muted" role="status">
               This question was still running when the conversation was opened. Reopen it later to
               see the answer.
             </p>
@@ -200,7 +200,7 @@ export function ChatView({
           {t.error && (
             <div
               role="alert"
-              className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+              className="rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-body text-danger"
             >
               <p>
                 {t.error.network ? 'Network error: ' : 'Request failed: '}
@@ -210,7 +210,7 @@ export function ChatView({
                 type="button"
                 disabled={pending}
                 onClick={() => retry(t)}
-                className="mt-2 rounded-md border border-red-300 bg-white px-3 py-1 hover:bg-red-100 disabled:opacity-50"
+                className="mt-2 rounded-control border border-danger/30 bg-surface px-3 py-1 text-meta hover:bg-danger-soft disabled:opacity-50"
               >
                 Retry
               </button>
@@ -221,7 +221,7 @@ export function ChatView({
       ))}
       <form
         onSubmit={onSubmit}
-        className="sticky bottom-0 -mx-2 flex gap-2 bg-slate-50/95 px-2 py-3 backdrop-blur"
+        className="sticky bottom-0 -mx-2 flex gap-2 bg-page/95 px-2 py-3 backdrop-blur"
       >
         <input
           value={draft}
@@ -232,12 +232,12 @@ export function ChatView({
             pending ? 'Waiting for the analysis…' : 'Ask about weather risk across your hubs…'
           }
           aria-label="Question"
-          className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 shadow-sm outline-none focus:border-slate-500 disabled:bg-slate-100"
+          className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-4 py-2 text-body text-ink shadow-panel outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:bg-subtle"
         />
         <button
           type="submit"
           disabled={pending || !draft.trim()}
-          className="rounded-lg bg-slate-800 px-4 py-2 text-white disabled:opacity-40"
+          className="rounded-control bg-accent px-4 py-2 text-body font-medium text-on-accent enabled:hover:bg-accent-strong disabled:opacity-40"
         >
           Ask
         </button>

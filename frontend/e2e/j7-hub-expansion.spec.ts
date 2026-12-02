@@ -3,7 +3,7 @@
 // activate -> the analyst compares Memphis with Dallas through the same tools. The hub is archived afterwards
 // so the shared E2E database is back to the 8 seed hubs.
 import { expect, test } from '@playwright/test'
-import { ask, chart, openAnalyst, toolCalls } from './support.ts'
+import { ask, chart, nav, openAnalyst, showView, toolCalls } from './support.ts'
 
 let addedHubId: string | null = null
 
@@ -13,7 +13,7 @@ test.afterAll(async ({ request }) => {
 
 test('J7: add Memphis, validate it, activate it and compare it with Dallas', async ({ page }) => {
   await openAnalyst(page)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Hubs' }).click()
+  await showView(page, 'Hubs')
   await expect(page.getByRole('heading', { name: 'Distribution hubs' })).toBeVisible()
   await page.getByRole('button', { name: 'Add hub' }).click()
 
@@ -45,12 +45,9 @@ test('J7: add Memphis, validate it, activate it and compare it with Dallas', asy
   await expect(page.getByRole('table').getByText(hub.name, { exact: true })).toBeVisible()
 
   // The new hub is in the analyst's catalog automatically (no coordinates from the model).
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('button', { name: 'Analyst' })
-    .click()
-  await page.getByRole('button', { name: 'New analysis' }).click()
-  await expect(page.getByText('9 active hubs across 3 Census regions')).toBeVisible()
+  await showView(page, 'Analyst')
+  await nav(page).getByRole('button', { name: 'New analysis' }).click()
+  await expect(page.getByText('9 active hubs in 3 Census regions')).toBeVisible()
   const compare = await ask(page, 'How does Memphis compare with Dallas?')
   expect(compare.run.status).toBe('complete')
   expect(toolCalls(compare.run)).toEqual(['compare_hubs'])

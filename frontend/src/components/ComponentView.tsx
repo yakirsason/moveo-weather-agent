@@ -37,8 +37,16 @@ function coverageNote(component: ResolvedTable): ReactNode {
   return <p className="text-muted">Full coverage: every value has data for {days} of its period.</p>
 }
 
-/** One resolved component (chosen by the agent, resolved from evidence by the backend). */
-export function ComponentView({ component }: { component: ResolvedTable }) {
+/** One resolved component (chosen by the agent, resolved from evidence by the backend). `showExcluded`
+ * false drops the compact "Not ranked" line of a chart or cards when the answer's table of the same evidence
+ * already lists those hubs with their reasons (QA-05). A table always lists its exclusions. */
+export function ComponentView({
+  component,
+  showExcluded = true,
+}: {
+  component: ResolvedTable
+  showExcluded?: boolean
+}) {
   let body: ReactNode
   switch (component.type) {
     case 'bar_chart':
@@ -61,7 +69,7 @@ export function ComponentView({ component }: { component: ResolvedTable }) {
   const notes = component.notes ?? []
   // A table lists excluded hubs as "Not ranked" rows with their reasons; other components name them once
   // in one compact line, with the reason on hover, so a chart beside its table does not repeat the list.
-  const excluded = component.type === 'table' ? [] : (component.excluded ?? [])
+  const excluded = component.type === 'table' || !showExcluded ? [] : (component.excluded ?? [])
   const names = new Map(Object.entries(component.hub_names ?? {}))
   // The unit is said where the values are (axis caption, column header, card), not again in the subtitle.
   const units = [...new Set(component.columns.map((c) => c.unit))].join(', ')
