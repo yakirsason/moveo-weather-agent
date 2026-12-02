@@ -511,3 +511,12 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M5b** (`923d01c`, `26086a1`, `289c0c3`, merge `093945d`): Analysis Trace wiring (arguments, tokens, source requests, cache/reuse), truthful tool status (QA-11), source issues vs missing data (QA-17), degraded answers with readable run errors, usage/cost for every run (hidden in "Usage details", D44), D50 breakdown ranks and shares, D51 readable period labels, QA-05/18 backend, the flaky dedupe test made deterministic (+ 50× stress). D41: no `ErrorCode.SOURCE` needed.
 - **Process note:** `923d01c` was committed with hooks bypassed (agent error; forbidden). The orchestrator re-verified the final merged tree: strict full check 8/8 (719 tests) and `npm run e2e` 10/10. Hooks are configured correctly.
 - **Owner approved D57–D60.**
+
+## 2026-12-02 M8 full live evaluation (interrupted) + D43 review + E2E
+- **Live check of M5b on `main`** (4 questions, about $0.18): trace with arguments, cache hits and durations; D50 breakdown ranks/shares; readable CSV with `# Hub` lines and no scientific notation; no inline-code numbers; repeat question served from cache.
+- **`warm-cache`:** 27 Open-Meteo year chunks fetched, 13 cached, 0 failed (7 HTTP requests).
+- **`run-evals --repeats 2 --max-cost 2.0`** (report `backend/reports/evals-20261202T161859Z.{json,md}`): **every run that reached the model passed (10/10:** E01×2, E02×2, E03×2, E06×2, E04#1, E05#1). From E04#2 on, Gemini returned HTTP 429 RESOURCE_EXHAUSTED: the Google project's monthly spending cap. The remaining 24 runs failed on that alone (degraded handling worked: in-flight runs ended `partial` with their evidence kept, new runs `failed` with a readable message). Spend $0.76 (25 requests, about $0.03 per request; the estimate of $0.02 per call was low). Model share of latency 0.895.
+- **D43 review on real ERA5 data:** last 30 days 80 %, last 90 days 93 % coverage for every hub (the same days missing for all, publication delay), so nothing is rankable at 95 %; last 365 days 98.4 % and year to date 98.2 % are fine. D61 proposed.
+- **E2E on `main`:** 10/10 passed (one webServer start failure on the first attempt, passed on the immediate rerun).
+- **Environment note:** intermittent `ConnectError` to Open-Meteo from this machine (QA scenario 5, warm-cache, the D43 script); retries and `warm-cache` mitigate it.
+- **Blocked:** the rest of the live evaluation waits for the owner (spending cap).

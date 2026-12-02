@@ -307,6 +307,12 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D59 | **CSV and period details (QA-18/D39/D51):** data rows drop `hub_id` (the `hub_name` column stays); machine hub ids move to `# Hub <id>: <name>` header lines next to the `# Column` lines; statuses are readable words; monthly buckets read "Mar 2025" like the UI (column keys keep their machine token) | M5b agent |
 | D60 | **A tiny positive share reads "<1%"** in the shared formatter (`formatShare`), never "0%" (a real 0 stays "0%"); applies to breakdown shares and the ranking's main-driver share | M5b agent |
 
+### Proposed (awaiting owner)
+
+| ID | Proposal | Source |
+|---|---|---|
+| D61 | **D43 revision (the owner's reservation confirmed on real data):** for the "last 30 days" and "last 90 days" periods, every hub has only 80 % / 93 % ERA5 coverage on 2026-12-02 (the same ~6 days missing for all hubs because of the publication delay), so `snowfall_percentage` at ≥95 % ranks nothing. A year or year to date is 98 % and ranks normally. Proposal: a normalized metric is rankable when coverage ≥ 95 % **or** every compared hub has exactly the same observed days (equal coverage, as for cumulative metrics), with the coverage still shown and disclosed. No imputation | Orchestrator (M8 D43 review) |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:

@@ -17,7 +17,7 @@
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- Orchestrator: live check of M5b on `main`, then the M8 full evaluation.
+- M8 full live evaluation: interrupted by the Gemini spending cap after 10 runs (all 10 passed).
 
 ## Next 3 actions
 1. Live check of M5b on `main`.
@@ -25,7 +25,8 @@
 3. Owner review. M9 on hold until the owner's full approval.
 
 ## Blockers / waiting on owner
-- None (D57–D60 approved 2026-12-02).
+- **Gemini project spending cap reached** (HTTP 429 RESOURCE_EXHAUSTED: "temporarily rate-limited to prevent exceeding its monthly spending cap"). The owner raises the cap or waits; Claude doesn't touch the Google account. The full live evaluation resumes after.
+- D61 (D43 revision), proposed.
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
