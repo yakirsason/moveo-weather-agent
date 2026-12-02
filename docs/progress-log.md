@@ -475,3 +475,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - Deviations from plan: J5's "Compare that with Chicago" needs a real model (the scripted model handles comparisons only with two named hubs); the scripted J5 uses a presentation follow-up that can only reference earlier evidence. The live wording stays with the live evaluation.
 - Follow-ups / blockers: none in M8c scope. Sources/Limitations/Trace internals untouched (M5b).
 - Commits: e749861, merge d45c35e, and the M8c finish commit.
+
+## 2026-12-02 M7b merged; D56 approved
+- **M7b** (`c928c6a`, merge `59df6db`): restore of archived hubs (same id, revision n+1, re-validation of FEMA + weather, 409 on an occupied county, evidence unchanged), Hubs UI restore with inline confirmation, `j7b` E2E spec. Strict full check 8/8, 699 tests.
+- **Merge incident:** the worktree pre-commit hook hit a flaky test (`test_deduplicated_callers_share_one_retry_sequence`, 6 attempts vs 3); the merge was completed and verified before `main` moved. The flaky test is assigned to M5b (deterministic fix + stress test). The `main` checkout needed `npm ci` for M8b's Playwright types.
+- **Owner approved D56:** restore into an occupied county stays refused (409).
