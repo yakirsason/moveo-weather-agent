@@ -14,6 +14,7 @@ import json
 import math
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
@@ -414,6 +415,51 @@ def _source_text(column: Column) -> str:
     return column.source if version in column.source else f"{column.source} {version}"
 
 
+# --------------------------------------------------------------------------- untrusted text (M9, D72)
+# Hub names are user-entered. Wherever they leave the app as text (model instructions, CSV), they are made
+# single-line and, in CSV data cells, neutralised against spreadsheet formula execution (OWASP CSV injection).
+
+
+def single_line(text: str, max_len: int | None = None) -> str:
+    """`text` as one printable line: control and format characters and line/paragraph separators become
+    spaces, runs of whitespace collapse to one space, and the result is cut to `max_len` characters (an
+    ellipsis marks the cut)."""
+    cleaned = "".join(" " if _unsafe_char(ch) else ch for ch in text)
+    cleaned = " ".join(cleaned.split())
+    if max_len is not None and len(cleaned) > max_len:
+        cleaned = cleaned[: max_len - 1].rstrip() + "…"
+    return cleaned
+
+
+def _unsafe_char(ch: str) -> bool:
+    category = unicodedata.category(ch)
+    return category[0] == "C" or category in ("Zl", "Zp")
+
+
+FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_text(text: str) -> str:
+    """A CSV text cell that a spreadsheet never executes: a leading `= + - @`, tab or CR gets a `'` prefix,
+    and line breaks become spaces (a quoted multi-line cell would otherwise start a line that simple readers
+    take for a `#` comment or a new row). Only for text fields; numeric cells are written unchanged (a
+    negative number stays a number)."""
+    prefix = "'" if text.startswith(FORMULA_TRIGGERS) else ""
+    return prefix + _LINE_BREAKS.sub(" ", text)
+
+
+_LINE_BREAKS = re.compile(r"\r\n|[\r\n\v\f\x1c-\x1e\x85  ]")
+
+
+_COMMA_FORMULA = re.compile(r',(\s*"?\s*)([=+\-@])')  # also `,"=..."`: the reader unquotes the cell
+
+
+def csv_comment_text(text: str) -> str:
+    """Untrusted text inside a `#` comment line: one line, and no comma-separated part that a spreadsheet
+    would read as a formula cell (comment lines are written raw, so a comma starts a new cell)."""
+    return _COMMA_FORMULA.sub(r",\1'\2", single_line(text))
+
+
 def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
     """The same resolved rows and columns the component shows, one line per (row, column), at full
     precision with unit and status columns. Data rows carry readable labels only (hub names, hazard names,
@@ -433,7 +479,7 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
             f" | displayed with {display}\n"
         )
     for hub_id in dict.fromkeys([*(r.hub_id for r in rows), *(e.hub_id for e in excluded)]):
-        out.write(f"# Hub {hub_id}: {names.get(hub_id, hub_id)}\n")
+        out.write(f"# Hub {hub_id}: {csv_comment_text(names.get(hub_id, hub_id))}\n")
     for s in matrix.sources:
         accessed = s.accessed_at.isoformat() if s.accessed_at else "n/a"
         out.write(
@@ -441,10 +487,12 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
         )
         out.write(f"# Attribution: {s.attribution_text}\n")
     for e in excluded:
-        out.write(f"# Excluded {names.get(e.hub_id, e.hub_id)}: {e.reason}\n")
+        name = csv_comment_text(names.get(e.hub_id, e.hub_id))
+        out.write(f"# Excluded {name}: {csv_comment_text(e.reason)}\n")
     breakdown = resolved_breakdown(matrix)
     if breakdown is not None:
-        out.write(_breakdown_header(breakdown, names.get(breakdown.hub_id, breakdown.hub_id)))
+        name = csv_comment_text(names.get(breakdown.hub_id, breakdown.hub_id))
+        out.write(_breakdown_header(breakdown, name))
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(CSV_FIELDS)
     for r in rows:
@@ -459,13 +507,13 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
             writer.writerow(
                 (
                     "" if r.rank is None else r.rank,
-                    r.hub_name,
-                    metrics.HAZARD_LABELS[r.hazard] if r.hazard else "",
-                    r.period_label or "",
-                    c.label,  # D35: readable label; the machine key is in the "# Column" header line
-                    c.unit,
+                    csv_text(r.hub_name),  # text cells: formula-safe (D72); numbers unchanged
+                    csv_text(metrics.HAZARD_LABELS[r.hazard]) if r.hazard else "",
+                    csv_text(r.period_label or ""),
+                    csv_text(c.label),  # D35: readable label; the machine key is in the "# Column" line
+                    csv_text(c.unit),
                     _csv_value(cell.value),
-                    csv_status(cell.status.value, cell.source_error),
+                    csv_text(csv_status(cell.status.value, cell.source_error)),
                     "" if cell.coverage is None else cell.coverage.valid_days,
                     "" if cell.coverage is None else cell.coverage.expected_days,
                     "" if cell.value_date is None else cell.value_date.isoformat(),

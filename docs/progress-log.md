@@ -610,10 +610,57 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Recheck, gemini-3.6-flash MEDIUM:** **invalid**. From E09#2 on, Gemini returned HTTP 429 RESOURCE_EXHAUSTED (the project's monthly spending cap) on every call, so 15 runs never reached the model. Before the cap: 5/16; the completed runs follow the audit's patterns. $0.51.
 - **Blocked:** Gemini runs need the owner to raise the Google spending cap; Claude runs are unaffected.
 
+## 2026-12-02 M9a: cloud deployment prepared (not deployed)
+- **Scope:** preparation only (D30); no account, service, secret, registry or push. Branch `m9a-deploy`.
+- **Single container:** `app/web.py` serves `STATIC_DIR` (the built `frontend/dist`) at `/` with SPA fallback (client routes → `index.html`; unknown `/api/...` and missing files with an extension stay 404; path traversal blocked; route outside the OpenAPI schema, so `test_openapi_sync` is unchanged). `RequestGuard` (pure ASGI): bodies over `MAX_REQUEST_BYTES` (64 KiB) → 413, no Content-Length → 411; optional `ACCESS_TOKEN` gate (HTTP Basic password or Bearer; `/api/health` open), **off by default**. `API_DOCS` switch. All new settings unset in development: the dev workflow is unchanged.
+- **Image:** multi-stage `Dockerfile` (`node:22.23.5-bookworm-slim` build → `python:3.13.18-slim-trixie`, runtime deps from the pyproject pins, non-root uid 10001, `uvicorn` on `$PORT`, `DB_PATH=/data/app.db`, `API_DOCS=false`, HEALTHCHECK on `/api/health`); allow-list `.dockerignore` (only `backend/app`, `backend/pyproject.toml`, `frontend/` without `node_modules`/`dist`; no `.env`, DB, reports, research, `.claude/`).
+- **Local smoke test (Docker 29.8, port 8095, `MODEL_ID=function:scripted`, $0):** build OK; `/api/health` 200 (`function:scripted`, no key); `/` and `/conversations/x` 200 HTML; `/openapi.json` and `/api/nope` 404; "Rank the hubs most at risk" → `complete` in 1.4 s, `rank_hubs` on live FEMA, Houston/Miami/St. Louis first; evidence CSV 200; 70 KB body → 413. With `ACCESS_TOKEN`: health 200, `/` 401 without / 200 with the token; a conversation survived a container restart on a named volume; Docker health `healthy`. Runs as uid 10001; no `.env` in the image.
+- **Docs:** `docs/deploy.md` (Render / Fly.io / Cloud Run, env vars, secrets, volume, health path, cost and rate-limit notes, pre-deploy checklist, owner actions); architecture §10 row; dev-workflow §7 pointer; `.env.example`.
+- **Tests:** `tests/test_deploy.py` (16 tests). `python scripts/check.py`: all checks passed (full mode).
+- **Owner decisions needed to deploy:** approval and platform; account/billing; `GOOGLE_API_KEY` + `ACCESS_TOKEN` as platform secrets; Google spending cap; Open-Meteo non-commercial terms for a public URL.
+
+## 2026-12-02 M9b - README, design document and submission materials (branch `m9b-docs`)
+- **Done:** README rewritten for evaluators (what it does, quick start for Windows/macOS/Linux, scripted no-key mode, `warm-cache`, tests, evaluations, model configuration with a model-selection **placeholder**, architecture, data sources and attribution, assumptions and scope, repository map). New `docs/design.md` (about 2 pages: core principle, two dimensions, components, lifecycle, SQLite and why, evidence reuse, reliability, testing, repository structure). New `docs/submission/`: `checklist.md` (brief → where → status), `evaluation-summary.md` (method, results so far cited per report; placeholders for the final comparison, holdout and model decision), `eval-reports-index.md` (every report by round from the JSON summaries; round 3 listed from the main checkout, not yet committed), `ai-session-export.md` (owner steps and expected `docs/ai-session/` layout). New `docs/demo-script.md` (exact prompts, expected values, fallbacks).
+- **Architecture drift fixed** (final-review findings): model (D66 default, final choice pending), `pydantic-ai-slim[google,anthropic]` pin (Anthropic evaluation only, D67), versioned `MIGRATIONS` with `PRAGMA user_version`, no fallback model.
+- **Verified on the fresh worktree:** `pip install -e "backend[dev]"` and `npm ci` from scratch; `python scripts/check.py` 8/8 (801 passed); `warm-cache` (first run 5 Houston chunks failed on `ConnectError`, rerun fetched only those, exit 0); `run-evals --dry-run` 16/16 ready; scripted backend on 8096 + Vite on 5266 (health, hubs, proxy); all demo prompts through the API in one conversation, complete, values equal to the goldens, presentation change with no tool call, CSV header; `npm run e2e` with ports 8096/5266: 10/10. Paid commands (`compat-check`, `run-evals`) not run. Servers stopped.
+- **Findings for the owner:** D54's `scripts/check.py --e2e` flag is not implemented (README does not claim it); architecture §5.1's `GET /api/runs/{id}` does not exist; round 3 has no report for the default model (`gemini-3.8-flash` MEDIUM), whose round-1 median latency was 56.5 s with two 90 s deadlines.
+- **Placeholders left:** README model selection, deployment URL, voice and alert bonuses; evaluation-summary §4–§6; `docs/ai-session/` (owner action).
+- **Gemini:** $0.
+
 ## 2026-12-02 Submission push: parallel tracks
 - **Owner:** about 12 hours to submission. Parallel independent agents; evaluation and holdout continue; significant product changes and the final submission need owner approval.
 - **M8f merged** (`14e7975`, `c36f972`, merge `27b439c`): D68 confirmed scorer/rule fixes (S1, S2, S3, R1, R2, R4, `--cases-file`) and D69 general instructions (I1–I5) + the repeated-call guard (P3) + the fetch-promise retry (P4). Orchestrator also replaced the threshold example in the agent instructions (it echoed E15's wording) with a neutral one. 801 tests, 8/8; E2E 10/10.
 - **Started:** 9-config evaluation (2 runs per case, caps $5.76 of the $8 budget); final review; M9a deploy preparation; M9b docs; UI/UX review; bonus assessment. Holdout H01–H16 ready (independent author, verified, outside the repo).
+
+## 2026-12-02 M9c: security hardening and Render Blueprint (branch `m9c-security`)
+- **Scope (owner-approved, frozen):** the D71 default model switch, the D72 security fixes and `render.yaml`. No new features or dependencies; nothing deployed or pushed.
+- **D71:** default `google:gemini-3.6-flash` with `THINKING_LEVEL=LOW` in `config.py`, `.env.example` and `render.yaml`. Tests that assert defaults were updated, and so were the default-model lines in README, design.md and architecture.md.
+- **D72:**
+  - hub names are validated on create/rename and quoted as data in the instructions (the scripted model parses the new line format);
+  - CSV formula escaping and single-line comment lines;
+  - a startup sweep of interrupted runs;
+  - a `REQUIRE_ACCESS_TOKEN` fail-closed gate with `HealthResponse.access` (additive; OpenAPI and `schema.d.ts` regenerated; architecture §5.1);
+  - refusal of cross-site state-changing requests in `RequestGuard`;
+  - `.gitattributes` LF rules; `render.yaml` (region `frankfurt`, per the owner's later instruction); the Render Blueprint flow in `docs/deploy.md`.
+- **Render spec check (render.com/docs/blueprint-spec):**
+  - `plan: starter` is not a documented plan ID, so the file uses `0.5c-512mb` (0.5 CPU / 512 MB, the Starter-size paid instance).
+  - `autoDeploy` is documented as deprecated and replaced by `autoDeployTrigger`. The file sets both; `autoDeployTrigger: "off"` takes precedence.
+- **Tests:** `tests/test_security_hardening.py` (22 tests) and one `render.yaml` test in `tests/test_deploy.py`. `python scripts/check.py` (full): all checks passed. `npm run e2e` (8131/5301): 10/10.
+- **Docker smoke (port 8130, `MODEL_ID=function:scripted`, $0):**
+  - `REQUIRE_ACCESS_TOKEN=true` without a token: health 200 with `access: token_not_configured`; `/`, `/api/hubs`, `/api/conversations`, `/docs` and a POST all return 503;
+  - with a token: 401 without it or with a wrong one; 200 with Bearer or Basic;
+  - restore: cross-site 403, an `Origin` from another host 403, `text/plain` 415, same-origin 200;
+  - a run left `running` became `failed` ("interrupted", retryable) after `docker restart`;
+  - a hub renamed to `=HYPERLINK(...)` was exported as `'=HYPERLINK(...)`; a name with a newline got 422.
+- **Gemini:** $0.
+
+## 2026-12-02 First cloud deployment (Render)
+- **Owner approved** the paid Render deployment (Starter instance, 1 GB disk, Frankfurt, auto-deploy off) and entered `GOOGLE_API_KEY` and `ACCESS_TOKEN` in the dashboard (Claude never handled secret values).
+- **Blueprint** `exs-dc88eo1ksfps738ughv0` (auto-sync off) created service `srv-dc88g4lg1s2s739329b0`. The first plan failed (`autoDeploy` + `autoDeployTrigger` both set): fixed in `9e80c6c`.
+- **First deploy** (blueprint sync) ran before the secrets were applied: health showed `access: token_not_configured` and every route returned 503 (fail-closed, D72, worked). A manual deploy `dep-dc88jbe7bikc738pnnb0` applied the secrets.
+- **Live checks:** health shows `model_id: google:gemini-3.6-flash`, `api_key_configured: true`, `access: token_required`. Without or with a wrong token: `/`, `/api/hubs`, `/api/conversations`, `/openapi.json`, `/docs` return 401 (Basic auth challenge). A cross-site POST without the token returns 401.
+- **URL:** https://weather-risk-analyst-hr6l.onrender.com (sign in with any username and the `ACCESS_TOKEN` as the password).
+- **Next:** owner cloud Product QA; Voice (M10) and Alerts (M11) merge after the deployed build is verified, then a manual redeploy on owner approval.
 
 ## 2026-12-02 M10: Voice input V1 (D70)
 - **Scope (bonus plan §1 V1):** frontend only; no backend, contract or dependency change; $0 (scripted mode, no model calls).

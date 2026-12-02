@@ -18,6 +18,7 @@ import asyncio
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -601,6 +602,30 @@ class HubRejectedError(ValueError):
         self.validation = validation
 
 
+class InvalidHubNameError(ValueError):
+    """The display name is empty, too long, or not a single line of printable text (422)."""
+
+
+HUB_NAME_MAX_CHARS = 80
+
+
+def check_hub_name(name: str) -> str:
+    """[M9, D72] The display name of a created or renamed hub, stripped. Names reach the model instructions
+    and CSV exports, so they must be one line of printable characters: no line breaks, tabs, control or
+    invisible format characters (e.g. bidi overrides)."""
+    cleaned = name.strip()
+    if not cleaned:
+        raise InvalidHubNameError("The hub name is empty.")
+    if len(cleaned) > HUB_NAME_MAX_CHARS:
+        raise InvalidHubNameError(f"The hub name is longer than {HUB_NAME_MAX_CHARS} characters.")
+    if any(unicodedata.category(ch)[0] == "C" or unicodedata.category(ch) in ("Zl", "Zp") for ch in cleaned):
+        raise InvalidHubNameError(
+            "The hub name must be a single line of printable text (no line breaks, tabs or control "
+            "characters)."
+        )
+    return cleaned
+
+
 class HubStateError(RuntimeError):
     """The change is not allowed in the hub's current state (archived, last active hub, concurrent edit)."""
 
@@ -731,12 +756,14 @@ class HubService:
         )
 
     async def create(self, request: CreateHubRequest) -> Hub:
+        if request.name is not None:
+            check_hub_name(request.name)  # before any source call
         async with self._lock:
             validation = await self.validate(request.candidate)
             if not validation.ok or validation.proposed is None:
                 raise HubRejectedError(validation)
             loc = validation.proposed
-            name = (request.name or loc.name).strip()
+            name = check_hub_name(request.name or loc.name)
             hub_id = self._new_id(name)
             ts = store.now_iso()
             row = _row(
@@ -755,6 +782,7 @@ class HubService:
 
     async def update(self, hub_id: str, request: UpdateHubRequest) -> Hub:
         """Rename and/or relocate. Each effective change stores revision n+1 (evidence keeps revision n)."""
+        new_name = check_hub_name(request.name) if request.name is not None else None
         async with self._lock:
             current = self._existing(hub_id)
             if current.status != "active":
@@ -768,7 +796,7 @@ class HubService:
                     raise HubRejectedError(validation)
                 loc = validation.proposed
                 resolution = self._resolution(request.candidate, validation)
-            name = (request.name or current.name).strip()
+            name = new_name or current.name
             moved = request.candidate is not None and (
                 (loc.lat, loc.lon, loc.county_fips, loc.timezone)
                 != (current.lat, current.lon, current.county_fips, current.timezone)

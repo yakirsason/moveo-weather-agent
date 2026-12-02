@@ -154,9 +154,11 @@ test('J9: Escape stops listening and keeps what was heard', async ({ page }) => 
     'Listening… Review the text, then press Ask. Esc stops.',
   )
   await expect(mic).toHaveAccessibleDescription(DISCLOSURE)
+  // Wait for the fake recognizer's result before stopping (as in the first session), so Escape never races it.
+  await expect(box).toHaveValue('Compare Miami Compare Miami') // appended after the existing draft
   await page.keyboard.press('Escape')
   await expect(mic).toHaveAttribute('aria-pressed', 'false')
-  await expect(box).toHaveValue('Compare Miami Compare Miami') // appended after the existing draft
+  await expect(box).toHaveValue('Compare Miami Compare Miami') // kept after stopping
   expect(posts).toEqual([])
 })
 

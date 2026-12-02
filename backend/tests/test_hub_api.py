@@ -124,7 +124,7 @@ def test_j7_add_memphis_then_compare_with_dallas(env):
     cid = client.post("/api/conversations", json={}).json()["id"]
     run = ask(client, cid, "How does Memphis compare with Dallas?")
     assert run["status"] == "complete", run
-    assert "memphis: Memphis, TN (Shelby County, TN; South)" in seen_instructions[0]
+    assert 'memphis: name="Memphis, TN" (Shelby County, TN; South)' in seen_instructions[0]
     (table,) = run["components"]
     assert {r["hub_id"] for r in table["rows"]} == {"memphis", "dallas"}
     memphis_row = next(r for r in table["rows"] if r["hub_id"] == "memphis")

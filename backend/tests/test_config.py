@@ -34,16 +34,16 @@ def test_process_env_overrides_file_and_defaults(tmp_path):
 
 def test_defaults_without_env_file(tmp_path):
     s = load_settings({}, env_file=tmp_path / "missing.env")
-    assert s.model_id == "google:gemini-3.8-flash"
+    assert s.model_id == "google:gemini-3.6-flash"  # D71
     assert not s.api_key_configured
-    assert s.thinking_level == "MEDIUM"  # D66
+    assert s.thinking_level == "LOW"  # D71
 
 
 def test_empty_values_mean_not_set(tmp_path):
     s = load_settings(
         {"GOOGLE_API_KEY": "", "THINKING_LEVEL": "  ", "TODAY_OVERRIDE": ""}, env_file=tmp_path / "x"
     )
-    assert not s.api_key_configured and s.thinking_level == "MEDIUM" and s.today_override is None  # default
+    assert not s.api_key_configured and s.thinking_level == "LOW" and s.today_override is None  # default
 
 
 def test_legacy_gemini_key_name_and_parsing(tmp_path):
