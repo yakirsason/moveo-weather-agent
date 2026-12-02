@@ -1,0 +1,2 @@
+# Raw API evidence must stay byte-for-byte unmodified (no line-ending conversion)
+research/**/evidence/** -text
