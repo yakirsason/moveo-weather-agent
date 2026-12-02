@@ -124,15 +124,15 @@ Reports are written to `backend/reports/evals-<UTC>-<model>-<thinking>.{json,md}
 
 | Setting | Default | Where |
 |---|---|---|
-| `MODEL_ID` | `google:gemini-3.8-flash` (decision D66) | `backend/.env` or the process environment |
-| `THINKING_LEVEL` | `MEDIUM` (`MINIMAL`, `LOW`, `MEDIUM`, `HIGH`, or empty for the model default) | same |
+| `MODEL_ID` | `google:gemini-3.6-flash` (decision D71) | `backend/.env` or the process environment |
+| `THINKING_LEVEL` | `LOW` (`MINIMAL`, `LOW`, `MEDIUM`, `HIGH`, or empty for the model default) | same |
 | Limits | 10 model requests, 24 tool calls, 90 s per question; 2 SDK retries; no model routing or fallback | same (`.env.example` lists every setting) |
 
 `MODEL_ID=anthropic:<model>` (for example `anthropic:claude-haiku-5-5`) is supported **for evaluation runs only** (D67). `MODEL_ID=function:scripted` is the no-key scripted mode.
 
 ### Model selection (placeholder)
 
-> **PLACEHOLDER: to be completed after the running model-comparison evaluation and the owner's review.** The final model choice is pending. Until then the application default stays `google:gemini-3.8-flash` with MEDIUM thinking. This section will state the chosen model, why, and its evaluation result, linking to [docs/submission/evaluation-summary.md](docs/submission/evaluation-summary.md).
+> **PLACEHOLDER: to be completed after the running model-comparison evaluation and the owner's review.** Decided (D71, owner, 2026-12-02): the application default is `google:gemini-3.6-flash` with LOW thinking (compat check 4/4; evaluation round 3 32/32; holdout 30/32; live UI check 6/6 complete, median about 13 s). This section will state the chosen model, why, and its evaluation result, linking to [docs/submission/evaluation-summary.md](docs/submission/evaluation-summary.md).
 
 ## Architecture at a glance
 

@@ -631,3 +631,25 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Owner:** about 12 hours to submission. Parallel independent agents; evaluation and holdout continue; significant product changes and the final submission need owner approval.
 - **M8f merged** (`14e7975`, `c36f972`, merge `27b439c`): D68 confirmed scorer/rule fixes (S1, S2, S3, R1, R2, R4, `--cases-file`) and D69 general instructions (I1–I5) + the repeated-call guard (P3) + the fetch-promise retry (P4). Orchestrator also replaced the threshold example in the agent instructions (it echoed E15's wording) with a neutral one. 801 tests, 8/8; E2E 10/10.
 - **Started:** 9-config evaluation (2 runs per case, caps $5.76 of the $8 budget); final review; M9a deploy preparation; M9b docs; UI/UX review; bonus assessment. Holdout H01–H16 ready (independent author, verified, outside the repo).
+
+## 2026-12-02 M9c: security hardening and Render Blueprint (branch `m9c-security`)
+- **Scope (owner-approved, frozen):** the D71 default model switch, the D72 security fixes and `render.yaml`. No new features or dependencies; nothing deployed or pushed.
+- **D71:** default `google:gemini-3.6-flash` with `THINKING_LEVEL=LOW` in `config.py`, `.env.example` and `render.yaml`. Tests that assert defaults were updated, and so were the default-model lines in README, design.md and architecture.md.
+- **D72:**
+  - hub names are validated on create/rename and quoted as data in the instructions (the scripted model parses the new line format);
+  - CSV formula escaping and single-line comment lines;
+  - a startup sweep of interrupted runs;
+  - a `REQUIRE_ACCESS_TOKEN` fail-closed gate with `HealthResponse.access` (additive; OpenAPI and `schema.d.ts` regenerated; architecture §5.1);
+  - refusal of cross-site state-changing requests in `RequestGuard`;
+  - `.gitattributes` LF rules; `render.yaml` (region `frankfurt`, per the owner's later instruction); the Render Blueprint flow in `docs/deploy.md`.
+- **Render spec check (render.com/docs/blueprint-spec):**
+  - `plan: starter` is not a documented plan ID, so the file uses `0.5c-512mb` (0.5 CPU / 512 MB, the Starter-size paid instance).
+  - `autoDeploy` is documented as deprecated and replaced by `autoDeployTrigger`. The file sets both; `autoDeployTrigger: "off"` takes precedence.
+- **Tests:** `tests/test_security_hardening.py` (22 tests) and one `render.yaml` test in `tests/test_deploy.py`. `python scripts/check.py` (full): all checks passed. `npm run e2e` (8131/5301): 10/10.
+- **Docker smoke (port 8130, `MODEL_ID=function:scripted`, $0):**
+  - `REQUIRE_ACCESS_TOKEN=true` without a token: health 200 with `access: token_not_configured`; `/`, `/api/hubs`, `/api/conversations`, `/docs` and a POST all return 503;
+  - with a token: 401 without it or with a wrong one; 200 with Bearer or Basic;
+  - restore: cross-site 403, an `Origin` from another host 403, `text/plain` 415, same-origin 200;
+  - a run left `running` became `failed` ("interrupted", retryable) after `docker restart`;
+  - a hub renamed to `=HYPERLINK(...)` was exported as `'=HYPERLINK(...)`; a name with a newline got 422.
+- **Gemini:** $0.

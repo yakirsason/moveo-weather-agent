@@ -19,16 +19,17 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR / ".env"
 
 ThinkingLevel = Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"]
+AccessMode = Literal["open", "token_required", "token_not_configured"]  # contracts.HealthResponse.access
 
 
 class Settings(BaseModel):
     """All runtime configuration. Every limit is configurable (D21, A6)."""
 
-    model_id: str = "google:gemini-3.8-flash"  # D66: owner default
+    model_id: str = "google:gemini-3.6-flash"  # D71 (was D66 3.8-flash MEDIUM): owner default
     google_api_key: SecretStr | None = None
     # D67: evaluation-only second provider; never printed or traced (see redacted())
     anthropic_api_key: SecretStr | None = None
-    thinking_level: ThinkingLevel | None = "MEDIUM"  # D66 (None = model default)
+    thinking_level: ThinkingLevel | None = "LOW"  # D71 (None = model default)
     model_max_retries: int = Field(2, ge=0)
     request_limit: int = Field(10, ge=1)
     tool_calls_limit: int = Field(24, ge=1)
@@ -51,6 +52,9 @@ class Settings(BaseModel):
     # Optional access gate: when set, every route except /api/health needs HTTP Basic auth with this value as
     # the password (any user name). Off by default; recommended before any public URL (paid model calls).
     access_token: SecretStr | None = None
+    # [M9, D72] Fail closed: when true and ACCESS_TOKEN is unset or empty, every route except /api/health
+    # returns 503 (a deployment never opens up because a secret is missing). Off by default (local dev).
+    require_access_token: bool = False
     api_docs: bool = True  # /docs, /redoc and /openapi.json (the container turns them off)
     max_request_bytes: int = Field(64 * 1024, ge=1024)  # larger request bodies get 413
 
@@ -64,6 +68,14 @@ class Settings(BaseModel):
         """Whether the key of the configured model's provider is set (D67: Anthropic for evaluation runs)."""
         key = self.anthropic_api_key if self.provider == "anthropic" else self.google_api_key
         return key is not None and bool(key.get_secret_value())
+
+    @property
+    def access_mode(self) -> AccessMode:
+        """The access gate as /api/health reports it (never the token): open, token_required, or
+        token_not_configured (REQUIRE_ACCESS_TOKEN without a token: every other route returns 503)."""
+        if self.access_token is not None and self.access_token.get_secret_value():
+            return "token_required"
+        return "token_not_configured" if self.require_access_token else "open"
 
     def redacted(self) -> dict:
         """Safe-to-print view: keys are reported only as configured / not configured."""
@@ -158,6 +170,7 @@ _ENV_FIELDS = {
     "TODAY_OVERRIDE": "today_override",
     "STATIC_DIR": "static_dir",
     "ACCESS_TOKEN": "access_token",
+    "REQUIRE_ACCESS_TOKEN": "require_access_token",
     "API_DOCS": "api_docs",
     "MAX_REQUEST_BYTES": "max_request_bytes",
 }

@@ -23,6 +23,7 @@
 - M9b (`m9b-docs`): README, design.md, submission checklist, evaluation summary placeholders, demo script.
 - UI/UX final review (read-only, scripted instance).
 - Bonus assessment (plan only): Voice, Alerts, Streaming.
+- M9c (`m9c-security`): D71 default `gemini-3.6-flash` LOW, D72 security hardening and `render.yaml` (Render Blueprint, frankfurt); checks and E2E green; awaiting review and merge (not deployed).
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.

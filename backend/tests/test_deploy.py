@@ -199,3 +199,48 @@ def test_deployment_settings_from_env(tmp_path):
 def test_deployment_defaults_keep_local_development_unchanged(tmp_path):
     s = load_settings({}, env_file=tmp_path / "missing.env")
     assert s.static_dir is None and s.access_token is None and s.api_docs is True
+
+
+# ----------------------------------------------------------------- Render Blueprint (M9c)
+
+RENDER_YAML = Path(__file__).resolve().parents[2] / "render.yaml"
+
+
+def _render_env() -> dict[str, list[str]]:
+    """envVars of render.yaml as key -> its other lines (stdlib only: PyYAML is not a dependency)."""
+    env: dict[str, list[str]] = {}
+    current = None
+    for raw in RENDER_YAML.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("- key: "):
+            current = line.removeprefix("- key: ")
+            env[current] = []
+        elif current and line and not line.startswith("#"):
+            env[current].append(line)
+    return env
+
+
+def test_render_blueprint_declares_the_service_and_no_secret_values():
+    text = RENDER_YAML.read_text(encoding="utf-8")
+    for line in (
+        "- type: web",
+        "runtime: docker",
+        "region: frankfurt",
+        "dockerfilePath: ./Dockerfile",
+        'autoDeployTrigger: "off"',
+        "autoDeploy: false",
+        "healthCheckPath: /api/health",
+        "name: data",
+        "mountPath: /data",
+        "sizeGB: 1",
+    ):
+        assert f"\n    {line}\n" in text or f"\n      {line}\n" in text or f"\n  {line}\n" in text, line
+    assert text.count("- type:") == 1  # exactly one service
+    env = _render_env()
+    assert env["GOOGLE_API_KEY"] == ["sync: false"] and env["ACCESS_TOKEN"] == ["sync: false"]
+    assert env["MODEL_ID"] == ["value: google:gemini-3.6-flash"] and env["THINKING_LEVEL"] == ["value: LOW"]
+    assert env["DB_PATH"] == ["value: /data/app.db"] and env["REQUIRE_ACCESS_TOKEN"] == ['value: "true"']
+    dockerfile = (RENDER_YAML.parent / "Dockerfile").read_text(encoding="utf-8")
+    (static,) = env["STATIC_DIR"]
+    assert f"STATIC_DIR={static.removeprefix('value: ')}" in dockerfile
+    assert env["API_DOCS"] == ['value: "false"']

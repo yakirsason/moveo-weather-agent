@@ -100,7 +100,7 @@ def test_restored_hub_returns_to_the_agent_catalog(env):
     assert restore(client, "memphis").status_code == 200
     cid = client.post("/api/conversations", json={}).json()["id"]
     run = ask(client, cid, "List the hubs")
-    assert "memphis: Memphis, TN" in seen_instructions[-1]
+    assert 'memphis: name="Memphis, TN"' in seen_instructions[-1]
     assert "memphis" in {r["hub_id"] for r in run["components"][0]["rows"]}
 
 

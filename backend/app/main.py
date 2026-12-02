@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import ValidationError
 
 from app import __version__, presentation, store
-from app.agent import run_question
+from app.agent import INTERRUPTED_RUN_ERROR, run_question
 from app.config import Settings, load_settings
 from app.contracts import (
     Conversation,
@@ -41,6 +41,7 @@ from app.hubs import (
     HubResolver,
     HubService,
     HubStateError,
+    InvalidHubNameError,
     InvalidQueryError,
     UnknownHubError,
     WeatherAvailabilityCheck,
@@ -70,6 +71,10 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         s = app.state.settings
         await anyio.to_thread.run_sync(store.init_db, s.db_path)
+        # [M9, D72] runs cut off by a crash or restart end as failed (readable message), not "running" forever
+        await anyio.to_thread.run_sync(
+            store.fail_interrupted_runs, s.db_path, INTERRUPTED_RUN_ERROR.model_dump_json()
+        )
         http = SourceHttp(
             s.db_path,
             timeout_s=s.source_timeout_s,
@@ -103,13 +108,22 @@ def create_app(
     )
     app.state.settings = cfg
     token = cfg.access_token.get_secret_value() if cfg.access_token else None
-    app.add_middleware(RequestGuard, max_request_bytes=cfg.max_request_bytes, access_token=token or None)
+    app.add_middleware(
+        RequestGuard,
+        max_request_bytes=cfg.max_request_bytes,
+        access_token=token or None,
+        require_token=cfg.require_access_token,
+    )
 
     @app.get("/api/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
         s: Settings = request.app.state.settings
         return HealthResponse(
-            status="ok", version=__version__, model_id=s.model_id, api_key_configured=s.api_key_configured
+            status="ok",
+            version=__version__,
+            model_id=s.model_id,
+            api_key_configured=s.api_key_configured,
+            access=s.access_mode,
         )
 
     @app.get("/api/hubs", response_model=list[Hub])
@@ -142,7 +156,7 @@ def create_app(
         """Re-validate the selected candidate on the server, then activate it as revision 1."""
         try:
             return await request.app.state.hub_service.create(body)
-        except HubRejectedError as exc:
+        except (HubRejectedError, InvalidHubNameError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
 
     @app.patch("/api/hubs/{hub_id}", response_model=Hub)
@@ -154,7 +168,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Hub not found") from None
         except HubStateError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
-        except HubRejectedError as exc:
+        except (HubRejectedError, InvalidHubNameError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
 
     @app.delete("/api/hubs/{hub_id}", response_model=Hub)

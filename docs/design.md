@@ -31,7 +31,7 @@ React UI (Vite, TS, Tailwind, Recharts) ── JSON /api, types generated from O
 
 - **Tools** (D16): `get_hubs`, `get_metrics`, `rank_hubs`, `compare_hubs`, `analyze_hub`; general-purpose, no question-specific workflows. Each validates its arguments against the registries (errors go back to the model as corrections), resolves periods with an injectable clock, builds or reuses a `Matrix`, stores it and returns a compact copy.
 - **Boundaries** (tested): only `agent.py` imports Pydantic AI; only `app/sources/` makes HTTP calls; the engine has no LLM, HTTP or storage.
-- **Model:** Gemini via Pydantic AI (default `google:gemini-3.8-flash`, thinking MEDIUM, D66; final choice pending the owner's review). Anthropic models for evaluation only (D67). `MODEL_ID=function:scripted` is a deterministic stand-in that calls the same tools (no-key demos, E2E).
+- **Model:** Gemini via Pydantic AI (default `google:gemini-3.6-flash`, thinking LOW, D71). Anthropic models for evaluation only (D67). `MODEL_ID=function:scripted` is a deterministic stand-in that calls the same tools (no-key demos, E2E).
 
 ## 4. Request lifecycle
 
