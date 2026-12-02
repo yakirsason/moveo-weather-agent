@@ -520,3 +520,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **E2E on `main`:** 10/10 passed (one webServer start failure on the first attempt, passed on the immediate rerun).
 - **Environment note:** intermittent `ConnectError` to Open-Meteo from this machine (QA scenario 5, warm-cache, the D43 script); retries and `warm-cache` mitigate it.
 - **Blocked:** the rest of the live evaluation waits for the owner (spending cap).
+
+## 2026-12-02 D61 and D62 approved; compat check on flash-lite
+- **Owner raised the Gemini spending cap and approved D61** (normalized metric rankable at ≥95 % coverage or identical observed days).
+- **D62 (owner, cost):** development/evaluation on `google:gemini-3.5-flash-lite` via `MODEL_ID`; product default stays hydrogen, with a short hydrogen confirmation run before delivery. `config.MODEL_PRICES` gained the flash-lite price (drift test vs genai-prices passes).
+- **Compat check on flash-lite:** 4/4 PASS, $0.003, about 1.2–1.8 s per scenario (`backend/reports/compat-20261202T163932Z.json`).

@@ -72,6 +72,10 @@ MODEL_PRICES: Mapping[str, ModelPrice] = {
     "gemini-4-hydrogen": ModelPrice(
         input_per_mtok=Decimal("1.5"), output_per_mtok=Decimal("7.5"), cache_read_per_mtok=Decimal("0.075")
     ),
+    # D62: development and evaluation model (the product default stays gemini-4-hydrogen)
+    "gemini-3.5-flash-lite": ModelPrice(
+        input_per_mtok=Decimal("0.3"), output_per_mtok=Decimal("2.5"), cache_read_per_mtok=Decimal("0.03")
+    ),
 }
 
 

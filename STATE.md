@@ -17,7 +17,8 @@
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- M8 full live evaluation: interrupted by the Gemini spending cap after 10 runs (all 10 passed).
+- M8 live evaluation on `gemini-3.5-flash-lite` (D62): all 16 cases × 2.
+- M8d (`m8d-d61` worktree): D61 comparability rule.
 
 ## Next 3 actions
 1. Live check of M5b on `main`.
@@ -25,12 +26,11 @@
 3. Owner review. M9 on hold until the owner's full approval.
 
 ## Blockers / waiting on owner
-- **Gemini project spending cap reached** (HTTP 429 RESOURCE_EXHAUSTED: "temporarily rate-limited to prevent exceeding its monthly spending cap"). The owner raises the cap or waits; Claude doesn't touch the Google account. The full live evaluation resumes after.
-- D61 (D43 revision), proposed.
+- None. Spending cap raised by the owner; D61 approved (2026-12-02).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** `google:gemini-4-hydrogen` (verified live). Prices centralised in `config.MODEL_PRICES` ($1.50 in / $7.50 out per 1M).
+- **Model:** product `google:gemini-4-hydrogen` (verified live); development/evaluation `google:gemini-3.5-flash-lite` via `MODEL_ID` (D62; compat 4/4, $0.003). Prices centralised in `config.MODEL_PRICES` ($1.50 in / $7.50 out per 1M).
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
 - **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.

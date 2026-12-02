@@ -13,6 +13,8 @@
 | D45–D55: wave 3 implementation decisions | **Approved** 2026-12-02 |
 | D56: restore into an occupied county is refused (409) | **Approved** 2026-12-02 |
 | D57–D60: M5b implementation decisions | **Approved** 2026-12-02 |
+| D61: D43 revision (≥95 % or identical observed days) | **Approved** 2026-12-02 |
+| D62: development/evaluation model gemini-3.5-flash-lite; product stays hydrogen | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -307,11 +309,21 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D59 | **CSV and period details (QA-18/D39/D51):** data rows drop `hub_id` (the `hub_name` column stays); machine hub ids move to `# Hub <id>: <name>` header lines next to the `# Column` lines; statuses are readable words; monthly buckets read "Mar 2025" like the UI (column keys keep their machine token) | M5b agent |
 | D60 | **A tiny positive share reads "<1%"** in the shared formatter (`formatShare`), never "0%" (a real 0 stays "0%"); applies to breakdown shares and the ranking's main-driver share | M5b agent |
 
-### Proposed (awaiting owner)
+### D61: D43 revision (comparability of normalized weather metrics)
 
-| ID | Proposal | Source |
+**Approved** by the owner on 2026-12-02.
+
+| ID | Decision | Source |
 |---|---|---|
 | D61 | **D43 revision (the owner's reservation confirmed on real data):** for the "last 30 days" and "last 90 days" periods, every hub has only 80 % / 93 % ERA5 coverage on 2026-12-02 (the same ~6 days missing for all hubs because of the publication delay), so `snowfall_percentage` at ≥95 % ranks nothing. A year or year to date is 98 % and ranks normally. Proposal: a normalized metric is rankable when coverage ≥ 95 % **or** every compared hub has exactly the same observed days (equal coverage, as for cumulative metrics), with the coverage still shown and disclosed. No imputation | Orchestrator (M8 D43 review) |
+
+### D62: Development and evaluation model
+
+**Approved** by the owner on 2026-12-02 (cost).
+
+| ID | Decision | Effect |
+|---|---|---|
+| D62 | **Development, QA and regression evaluation runs use `google:gemini-3.5-flash-lite`** ($0.30 / $2.50 per 1M tokens, about 3–5× cheaper), passed as `MODEL_ID` to the test process only (`.env` untouched). **The product default stays `google:gemini-4-hydrogen` (D22).** Before delivery, one short confirmation run on hydrogen (5–6 key cases) | `config.MODEL_PRICES` has both models; evaluation reports state the model used |
 
 ## Open owner decisions
 
