@@ -10,9 +10,10 @@
       "EVNTS": 124,
       "HLRB": 0.002783247,
       "EALR": "Very High",
-      "ALR_NPCTL": 85.3118712273642,
+      "building_ALRB_national_pct_below": 89.94,
+      "FEMA_ALR_NPCTL_all_consequence": 85.3118712273642,
       "RISKS": 99.95828118481434,
-      "AFREQ_unit_v1_19_doc": "events/year",
+      "AFREQ_unit_v1_20": "events/year (Atlantic 1851-2024)",
       "EXPB_share_of_BUILDVALUE": 0.9999672440830625
     },
     "IFLD": {
@@ -23,9 +24,10 @@
       "EVNTS": 112,
       "HLRB": 0.00018749173087923842,
       "EALR": "Very High",
-      "ALR_NPCTL": 49.65965346534654,
+      "building_ALRB_national_pct_below": 42.11,
+      "FEMA_ALR_NPCTL_all_consequence": 49.65965346534654,
       "RISKS": 99.71374045801527,
-      "AFREQ_unit_v1_19_doc": "event-days/year (documented for v1.19 'Riverine Flooding')",
+      "AFREQ_unit_v1_20": "event-days/year (1996-2023)",
       "EXPB_share_of_BUILDVALUE": 0.9987883867237268
     },
     "CFLD": {
@@ -36,9 +38,10 @@
       "EVNTS": null,
       "HLRB": 0.003426414,
       "EALR": "Very High",
-      "ALR_NPCTL": 68.19727891156462,
+      "building_ALRB_national_pct_below": 77.55,
+      "FEMA_ALR_NPCTL_all_consequence": 68.19727891156462,
       "RISKS": 99.6,
-      "AFREQ_unit_v1_19_doc": "events/year",
+      "AFREQ_unit_v1_20": "modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)",
       "EXPB_share_of_BUILDVALUE": 0.5048035717799152
     },
     "sum_HRCN_IFLD_CFLD_ALRB": 0.0016068362173190858
@@ -54,9 +57,10 @@
       "EVNTS": 75,
       "HLRB": 0.002783247,
       "EALR": "Very High",
-      "ALR_NPCTL": 83.82293762575452,
+      "building_ALRB_national_pct_below": 87.24,
+      "FEMA_ALR_NPCTL_all_consequence": 83.82293762575452,
       "RISKS": 100,
-      "AFREQ_unit_v1_19_doc": "events/year",
+      "AFREQ_unit_v1_20": "events/year (Atlantic 1851-2024)",
       "EXPB_share_of_BUILDVALUE": 0.9998729471444836
     },
     "IFLD": {
@@ -67,9 +71,10 @@
       "EVNTS": 144,
       "HLRB": 0.0002519983093751805,
       "EALR": "Very High",
-      "ALR_NPCTL": 85.51980198019803,
+      "building_ALRB_national_pct_below": 85.52,
+      "FEMA_ALR_NPCTL_all_consequence": 85.51980198019803,
       "RISKS": 99.96819338422391,
-      "AFREQ_unit_v1_19_doc": "event-days/year (documented for v1.19 'Riverine Flooding')",
+      "AFREQ_unit_v1_20": "event-days/year (1996-2023)",
       "EXPB_share_of_BUILDVALUE": 0.9996482751714919
     },
     "CFLD": {
@@ -80,9 +85,10 @@
       "EVNTS": null,
       "HLRB": 0.003426414,
       "EALR": "Relatively Moderate",
-      "ALR_NPCTL": 48.29931972789115,
+      "building_ALRB_national_pct_below": 48.47,
+      "FEMA_ALR_NPCTL_all_consequence": 48.29931972789115,
       "RISKS": 83.2,
-      "AFREQ_unit_v1_19_doc": "events/year",
+      "AFREQ_unit_v1_20": "modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)",
       "EXPB_share_of_BUILDVALUE": 0.23594691345151875
     },
     "sum_HRCN_IFLD_CFLD_ALRB": 0.0018083917232304947

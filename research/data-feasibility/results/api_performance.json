@@ -32,15 +32,15 @@
       "max_bytes": 17592
     },
     "services.arcgis.com": {
-      "requests": 64,
+      "requests": 66,
       "statuses": {
-        "200": 54,
+        "200": 56,
         "404": 10
       },
-      "median_ms": 760.4,
-      "p90_ms": 1024.7,
-      "max_ms": 1310.3,
-      "max_bytes": 219464
+      "median_ms": 778.75,
+      "p90_ms": 1050.7,
+      "max_ms": 2002.2,
+      "max_bytes": 1381074
     },
     "www.arcgis.com": {
       "requests": 13,
@@ -105,5 +105,5 @@
     }
   },
   "first_request_utc": "2026-12-02T09:38:52.718+00:00",
-  "last_request_utc": "2026-12-02T09:46:06.046+00:00"
+  "last_request_utc": "2026-12-02T10:18:09.530+00:00"
 }

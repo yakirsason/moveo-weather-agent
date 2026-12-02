@@ -21,11 +21,14 @@ python -I scripts/00_docs_snapshot.py      # official docs (FEMA site currently 
 python -I scripts/01_geography.py          # Census Geocoder + TIGERweb region/division + IANA zones
 python -I scripts/02_fema_nri.py           # FEMA NRI live queries, schema, semantics, invalid inputs (~40 calls)
 python -I scripts/02b_fema_frequency_docs.py
+python -I scripts/02c_fema_national_alrb.py   # closeout: 3,232-county ALRB for building-only percentiles (2 calls)
 python -I scripts/03_openmeteo.py          # Open-Meteo ERA5, Denver + 8 hubs, invalid inputs (16 calls)
 python -I scripts/03b_noaa_crosscheck.py   # 1 NOAA GHCN-D call (supplementary)
 python -I scripts/04_analyze.py            # OFFLINE: evidence/ -> results/
 python -I scripts/05_tables.py             # OFFLINE: results/ -> results/tables.md
 ```
+
+The FEMA v1.20 Technical Documentation PDF cannot be fetched by script (fema.gov returns HTTP 403). It was saved through a browser at closeout; its SHA-256 and retrieval details are in `evidence/docs/fema_v1.20_techdoc_findings.md`.
 
 `04_analyze.py` and `05_tables.py` read only the saved evidence. They reproduce every number in the report without any network access. Re-running steps 00–03 overwrites the raw files and appends new lines to `request_log.jsonl`.
 
@@ -45,9 +48,11 @@ python -I scripts/05_tables.py             # OFFLINE: results/ -> results/tables
 | Missing-data semantics | `results/missing_data_assessment.json` |
 | Frequency basis check | `results/afreq_basis_check.csv`, `results/afreq_basis_summary.json` |
 | API latency | `results/api_performance.json` |
+| Building-only national percentile basis (closeout) | `results/national_building_percentile_basis.json` |
+| FEMA v1.20 documentation check (closeout) | `evidence/docs/fema_v1.20_techdoc_findings.md` |
 
 ## Attribution
 
-- This product uses the Federal Emergency Management Agency's National Risk Index dataset API but is not endorsed by FEMA. Source: NRI Counties FeatureServer, version December 2025 (1.20.0), accessed 2026-12-02 UTC.
+- This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s). Source: NRI Counties FeatureServer (https://services.arcgis.com/XG15cJAlne2vxtgt/ArcGIS/rest/services/National_Risk_Index_Counties/FeatureServer/0), version December 2025 (1.20.0), accessed 2026-12-02 09:39–10:18 UTC.
 - Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), using the ERA5 reanalysis from Copernicus Climate Change Service.
 - Station cross-check: NOAA NCEI GHCN-Daily.

@@ -1,182 +1,214 @@
 # Phase 1 feasibility report: Weather Risk Intelligence Agent
 
-All requests were made on 2026-12-02 between 09:38 and 10:00 UTC. The scripts used only the Python standard library. Every number below can be regenerated offline from `evidence/` with `scripts/04_analyze.py` and `scripts/05_tables.py`. Full tables are in [results/tables.md](results/tables.md).
+**Status: research closed out (2026-12-02).** The owner approved decisions D1–D14; see [docs/decisions.md](../../docs/decisions.md). This revision includes the closeout check against FEMA's v1.20 Technical Documentation. All corrections are listed in §0.
+
+- Live requests were made on 2026-12-02 between 09:38 and 10:18 UTC. FEMA access was 09:39:45–10:18:09 UTC.
+- The scripts use the Python standard library only. Every number can be regenerated offline from `evidence/` with `scripts/04_analyze.py` and `scripts/05_tables.py`.
+- Full tables: [results/tables.md](results/tables.md). FEMA documentation evidence: [evidence/docs/fema_v1.20_techdoc_findings.md](evidence/docs/fema_v1.20_techdoc_findings.md).
+
+**Required FEMA attribution.** This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s).
+- Dataset: National Risk Index Counties, version December 2025 (1.20.0).
+- Endpoint: `https://services.arcgis.com/XG15cJAlne2vxtgt/ArcGIS/rest/services/National_Risk_Index_Counties/FeatureServer/0`.
+- Accessed 2026-12-02, 09:39–10:18 UTC.
+
+Weather data by Open-Meteo.com (CC BY 4.0), ERA5 reanalysis from the Copernicus Climate Change Service.
+
+## 0. Closeout changes (versus the first version of this report)
+
+| # | Change | Evidence |
+|---|---|---|
+| C1 | **FEMA v1.20 Technical Documentation obtained.** It was fetched through the owner's browser with approval; scripted access gets HTTP 403. Units, the ALRB definition, `ALR_NPCTL` and the peril mapping are now checked against it. | `evidence/docs/fema_national-risk-index_technical-documentation_v1.20.pdf` (SHA-256 `dab49d31…e1e0`) |
+| C2 | **Correction: Winter Weather frequency is in event-days/yr, not events/yr.** The v1.19 ArcGIS item was wrong for v1.20. All units are now cited from the v1.20 document. | Tech Doc Table 5 (PDF p.52), p.398 |
+| C3 | **Correction: `_ALR_NPCTL` is not a building-only percentile.** It is an EAL-weighted blend of building, population and agriculture rate percentiles. The earlier recommendation to use it as a building companion metric is **withdrawn**. | Tech Doc Eq. 17–19 (PDF pp.89–90) |
+| C4 | **New: building-only national percentile.** Computed by us from FEMA's published per-county ALRB (3,232 counties) and labelled as ours. | `scripts/02c_fema_national_alrb.py`, `results/national_building_percentile_basis.json` |
+| C5 | **Correction to the Dallas answer.** Dallas's 10-hazard building index sits at the **53.3rd** national percentile. The earlier claim "below the national median (29.5)" used FEMA's all-hazard, all-consequence blend and was misleading. Dallas tornado's building-only percentile is **85.6** (not 97.9); hail is **97.2**. | §5 D |
+| C6 | **National all-hazard percentiles are now separated from our 10-hazard building index** everywhere in the report and tables. | §5, §6 |
+| C7 | **Rounding fix.** Tables use 3 significant figures, so small positive values (e.g. Chicago Cold Wave 2.77e-07 %/yr) are no longer shown as `0.00000`. Real zeros and N/A are shown distinctly. | `results/tables.md` |
+| C8 | **Tie policy changed** to equal ranks for equal values (competition ranking 1,2,2,4) with a stable display order. | `scripts/04_analyze.py:rank` |
+| C9 | **Hurricane/flood attribution partly documented** (peril mapping). Overlap is not ruled out. | Tech Doc Table 8 (PDF p.66) |
+| C10 | **Full FEMA attribution added**: statement, endpoint, version and access time. | above |
+
+Raw evidence from the first pass is unchanged. The closeout added these files:
+- the Technical Documentation PDF and its text extract
+- `fema_v1.20_techdoc_findings.md`
+- `evidence/fema/national_alrb_page{0,1}.json`
+- new lines in `request_log.jsonl`
 
 ## 1. Executive summary
 
-**Verdict: CONDITIONAL PASS.** Both data sources are live, need no authentication, and returned complete data for all 8 hubs. The proposed FEMA metric was verified to the bit, and all four example questions can be answered with real numbers. The conditions are four evidence gaps and some methodology decisions the owner needs to make:
+**Verdict: PASS. All 12 gates pass. The documentation limitations that remain are recorded under D14 and do not block the next phase.**
 
-1. **ALRB was verified exactly.** For all 73 numeric hub×hazard pairs, the reported `_ALRB` equals `_EALB / BUILDVALUE` with an absolute difference of 0.0 in float64. The value is a fraction of total county building value per year, not a percentage. The denominator is the same county-wide `BUILDVALUE` for every hazard, not the hazard exposure `_EXPB`. FEMA's own composite `EAL_VALB` is exactly the sum of the 17 hazard EALBs, so FEMA itself aggregates by summation.
-2. **Inland Flooding dominates the aggregate.** It is the dominant hazard in 7 of 8 hubs and makes up 51–89% of each hub's 10-hazard aggregate. The only exception is Miami, where Hurricane is dominant. In practice, the overall ranking is close to an inland-flood ranking.
-3. **Winter and heat losses are tiny in building-loss terms.** Winter is 0.2–1.0% of each Midwest hub's aggregate, and Heat Wave ALRB is about 10⁻⁹. On ALRB, Minneapolis ranks *last* of the 4 Midwest hubs for winter, but it has the *highest* winter frequencies (16.6 winter-weather events/yr and 8.9 cold-wave event-days/yr). ALRB measures building damage, not operational disruption. This is the most important methodology finding.
-4. **The Dallas premise is only partly supported.** Dallas ranks **5 of 8** overall. It is nationally extreme for **hail (ALR percentile 98.3) and tornado (97.9)**, and it ranks #1 of the 8 hubs for tornado and #2 for hail, winter and severe storm.
-5. **Evidence gaps:**
-   - (a) `hazards.fema.gov` reset every TLS connection, so the v1.20 Technical Documentation could not be retrieved. FEMA-owned ArcGIS item metadata was used instead.
-   - (b) Annualized-frequency units are documented by FEMA only for v1.19 (March 2023).
-   - (c) FEMA's composite `ALR_VALB` is a constant **1.12256×** `EAL_VALB/BUILDVALUE` for every hub, which is unexplained.
-   - (d) Open-Meteo's free tier is **non-commercial only**.
+1. **ALRB is verified in both the documentation and the data.** FEMA Eq. 15 defines ALRB as hazard EAL ÷ *full community* building value. Reported `_ALRB` equals `_EALB / BUILDVALUE` bit-for-bit in 73/73 hub×hazard pairs. It is a decimal fraction per year. FEMA's composite `EAL_VALB` is exactly the sum of the 17 hazard EALBs.
+2. **The 10-hazard aggregate is a building-loss prioritization index.** It is not a probability of logistics disruption, a shutdown probability, or a forecast of the company's losses.
+3. **Inland Flooding dominates the index.** It is the dominant hazard in 7 of 8 hubs (51–89% of the index); Miami is the exception, with Hurricane dominant.
+4. **Winter and heat contribute almost nothing in building-loss terms.** On ALRB, Minneapolis ranks last of the Midwest hubs for winter, but it has the most winter event-days (16.6 Winter Weather and 8.9 Cold Wave event-days per year). This is why D8 keeps Physical Asset Risk and Disruption Exposure separate.
+5. **Dallas ranks 5th of 8.** It is slightly above the national median on the building index (53.3rd percentile). It has nationally high hail (97.2) and tornado (85.6) building-loss rates and is 1st of the 8 hubs for tornado.
+6. **Remaining gaps:**
+   - (a) Composite `ALR_VALB` = 1.1226 × the documented Eq. 16 value, unexplained.
+   - (b) Double counting of the same storm's damage across hazard models (Hurricane / Coastal / Inland flooding) is not ruled out.
+   - (c) Two internal inconsistencies in the FEMA documentation (Cold Wave measure label, Coastal Flooding occurrence basis).
+   - (d) `hazards.fema.gov` is still unreachable from this network.
+   - (e) Open-Meteo's free tier is non-commercial only (D12).
 
 ## 2. API feasibility results
 
 | Source | Endpoint | Auth | Result |
 |---|---|---|---|
-| FEMA NRI Counties | `services.arcgis.com/XG15cJAlne2vxtgt/ArcGIS/rest/services/National_Risk_Index_Counties/FeatureServer/0/query` | None | The candidate endpoint is **current**: it is a FEMA-owned view layer `NRI_Counties_Prod` with 467 fields, data version "December 2025 (1.20.0)". All 8 hubs returned exactly 1 record each. |
-| Open-Meteo archive | `archive-api.open-meteo.com/v1/archive` | None (free tier) | `models=era5` honoured: the response is the exact 0.25° grid cell. 365/365 days, 0 nulls, all 7 variables for all 8 hubs. |
-| Census Geocoder | `geocoding.geo.census.gov/geocoder/geographies/coordinates` | None | 8/8 resolved, benchmark `Public_AR_Current`, vintage `Current_Current`. |
-| Census TIGERweb | `tigerWMS_Current/MapServer/62` (Regions), `/60` (Divisions) | None | 8/8 resolved. The Geocoder itself does not return region. |
-| FEMA NRI web docs | `hazards.fema.gov/nri/*` | — | **FAILED**: TLS reset from 3 clients. `fema.gov` returns 403. See `evidence/docs/references.md`. |
+| FEMA NRI Counties | `services.arcgis.com/XG15cJAlne2vxtgt/ArcGIS/rest/services/National_Risk_Index_Counties/FeatureServer/0/query` | None | Current endpoint: FEMA-owned view `NRI_Counties_Prod`, 467 fields, "December 2025 (1.20.0)". 8/8 hubs returned 1 record each. The national pull returned 3,232/3,232 counties in 2 pages (`maxRecordCount` 2000). |
+| Open-Meteo archive | `archive-api.open-meteo.com/v1/archive` | None (free tier) | `models=era5` was honoured (exact 0.25° grid cell). 365/365 days, 0 nulls, 7 variables × 8 hubs. |
+| Census Geocoder / TIGERweb | `geographies/coordinates`; `tigerWMS_Current` layers 60, 62 | None | 8/8 county, region and division resolved. |
+| FEMA documentation | fema.gov Technical Documentation PDF | — | HTTP 403 to scripts; **retrieved through the browser** (C1). `hazards.fema.gov` resets TLS connections. |
 
-**HTTP 200 does not mean success. These behaviours were observed (raw files in `evidence/fema/invalid_*`, `evidence/openmeteo/invalid_*`):**
-
-| Case | Observed response |
-|---|---|
-| Unknown FIPS `'99999'` | HTTP 200, `features: []` |
-| FIPS without leading zero `'8031'` | HTTP 200, `features: []`. **FIPS must be a 5-character string.** |
-| Unquoted numeric `STCOFIPS=17031` | HTTP 200, 1 match (implicit cast; do not rely on it) |
-| Unknown field / malformed `where` / bad layer | HTTP 200 + `{"error":{"code":400,...}}` |
-| `statisticType: countDistinct` | HTTP 200 + error object (not supported) |
-| Long GET query (2,248-char URL; a 2,087-char GET succeeded) | **HTTP 404 with an IIS HTML page**, not JSON (`evidence/fema/errors/`). The same query via **POST** succeeded. |
-| Ocean point to Census Geocoder | HTTP 200, `Counties: []` |
-| Open-Meteo bad variable, model or reversed dates | HTTP 400 `{"error":true,"reason":...}` |
-| Open-Meteo daily request **without `timezone`** | HTTP 200, **silently GMT** (`utc_offset_seconds: 0`), even though the docs say timezone is required |
-| Open-Meteo ERA5, last 7 days (2026-11-25..12-01) | 1 value, then **6 trailing `null`s** (documented 5-day ERA5 delay) |
-| Open-Meteo `models=era5_land` snowfall | **365/365 `null`**. ERA5-Land has no snowfall variable. |
+**HTTP 200 does not mean success (observed):**
+- An unknown FIPS, or a FIPS without its leading zero (`'8031'`), returns 200 with `features: []`.
+- An unknown field, malformed `where`, bad layer or `countDistinct` returns 200 with `{"error":{...}}`.
+- A GET URL of ≥2,248 characters returns an HTML IIS 404 (2,087 characters worked). POST works.
+- An ocean point sent to the Census Geocoder returns 200 with `Counties: []`.
+- Open-Meteo returns 400 `{"error":true,"reason":...}` for a bad variable, model or date order.
+- An Open-Meteo request with no `timezone` silently uses **GMT**.
+- The last ~5 ERA5 days come back as `null`.
+- `era5_land` snowfall is 365/365 `null`.
 
 ## 3. Verified geographic mappings
 
-**All 8 proposed FIPS codes are correct. There are no mismatches.** Sources: `evidence/census/`, `results/hub_registry.json`.
+All 8 proposed FIPS codes are correct. Registry: `results/hub_registry.json`.
 
-| Hub | County (Census) | FIPS | Region / Division | IANA tz | FEMA COUNTYTYPE |
-|---|---|---|---|---|---|
-| Chicago | Cook County | `17031` | Midwest / East North Central | America/Chicago | County |
-| Minneapolis | Hennepin County | `27053` | Midwest / West North Central | America/Chicago | County |
-| Detroit | Wayne County | `26163` | Midwest / East North Central | America/Detroit | County |
-| St. Louis | **St. Louis city** (LSAD 25) | `29510` | Midwest / West North Central | America/Chicago | **City** |
-| Denver | Denver County | `08031` | West / Mountain | America/Denver | County |
-| Dallas | Dallas County | `48113` | South / West South Central | America/Chicago | County |
-| Houston | Harris County | `48201` | South / West South Central | America/Chicago | County |
-| Miami | Miami-Dade County | `12086` | South / South Atlantic | America/New_York | County |
+| Hub | County | FIPS | Region / Division | IANA tz |
+|---|---|---|---|---|
+| Chicago | Cook County | `17031` | Midwest / East North Central | America/Chicago |
+| Minneapolis | Hennepin County | `27053` | Midwest / West North Central | America/Chicago |
+| Detroit | Wayne County | `26163` | Midwest / East North Central | America/Detroit |
+| St. Louis | **St. Louis city** (independent city, LSAD 25; D11) | `29510` | Midwest / West North Central | America/Chicago |
+| Denver | Denver County | `08031` | West / Mountain | America/Denver |
+| Dallas | Dallas County | `48113` | South / West South Central | America/Chicago |
+| Houston | Harris County | `48201` | South / West South Central | America/Chicago |
+| Miami | Miami-Dade County | `12086` | South / South Atlantic | America/New_York |
 
-- **St. Louis:** the coordinate falls in **St. Louis city (29510)**. This is an independent city: TIGERweb FUNCSTAT `F`, LSAD 25, NRI building value $74.3B. It is a separate county-equivalent from **St. Louis County (29189)**, which has LSAD 06 and NRI building value $263.9B. Both exist as separate NRI records. Choosing between them is a business decision (§11).
-- **Timezones** come from Open-Meteo `timezone=auto`, which is a coordinate-based lookup, and every identifier was checked against IANA `zone1970.tab`. This is not a formal point-in-polygon check against an authoritative boundary file. It is adequate for these 8 counties. Future hubs near zone boundaries need a boundary-based check.
-- **Leading zeros:** Denver `08031` is returned as a string by Census and by FEMA (`STCOFIPS` is `esriFieldTypeString`).
+- **St. Louis:** St. Louis County (`29189`, building value $263.9B) is a separate record from the city ($74.3B).
+- **Timezones** come from Open-Meteo `timezone=auto`, with each identifier checked against IANA `zone1970.tab`. Future hubs near a zone boundary need a boundary-based check.
+- **FIPS codes** are 5-character strings throughout.
 
 ## 4. Dataset versions and field definitions
 
-- **Version:** every one of the 3,232 county records has `NRI_VER = "December 2025"`. The FEMA item description states "December 2025 (1.20.0)". The layer's `dataLastEditDate` is 2025-12-16 and the item was modified 2025-12-18. Separately, `schemaLastEditDate` is 2026-11-02, so the schema changed after the data release and should be watched.
-- **Uniqueness:** 3,232 rows, 3,232 distinct `STCOFIPS`, 0 duplicates (HAVING COUNT>1 query).
-- **Prefixes:** all 10 proposed prefixes exist. `IFLD` is labelled **"Inland Flooding"**. FEMA's v1.19 items still call it "Riverine Flooding", so this is a rename or redefinition in v1.20, and the scope change could not be confirmed from the docs.
-- **Fields verified:** all of these exist as doubles unless noted: `_ALRB`, `_EALB`, `_AFREQ`, `_EXPB`, `_EALR` (string), `_RISKS`, `_RISKR` (string), `STCOFIPS`, `COUNTY`, `STATE`, `BUILDVALUE`, `NRI_VER` (string). Also needed:
-  - `_EVNTS` (event count)
-  - `_HLRB` (historic loss ratio)
-  - `_ALR_NPCTL`: **national percentile of the hazard's loss rate.** It is scale-free and is a better extreme-hazard indicator than `_RISKS`.
-  - `COUNTYTYPE`, `STATEABBRV`, `EAL_VALB`, `ALR_VALB`
-  - `_EALR` is required to tell apart N/A, insufficient data and valid zero (§7).
+- **Version:** all 3,232 records have `NRI_VER = "December 2025"`. `dataLastEditDate` is 2025-12-16. `schemaLastEditDate` is 2026-11-02, so watch for schema changes. The Technical Documentation is dated December 2025, v1.20.
+- **`STCOFIPS`:** 3,232 distinct values, 0 duplicates.
+- **Fields:** all 10 prefixes exist. `IFLD` is "Inland Flooding", which replaces the v1.19 "Riverine Flooding". The fields used are `_ALRB`, `_EALB`, `_EXPB`, `_AFREQ`, `_EVNTS`, `_HLRB` (double) and `_EALR`, `_RISKR` (string). `_EALR` is needed to tell N/A, Insufficient Data and real zero apart (§7).
 - **Units:**
-  - `BUILDVALUE`, `_EALB`, `_EXPB` are USD.
-  - `_ALRB` is a fraction per year (Houston aggregate 0.001895 = 0.1895%/yr).
-  - `_RISKS` and `_ALR_NPCTL` are 0–100.
-  - Precision is full float64. Some inputs are visibly rounded or discrete (Miami IFLD `AFREQ = 4`, `HLRB` identical across counties).
-- **Annualized frequency is NOT one unit.** FEMA's own ArcGIS items document these units for v1.19 only:
-  - *events/yr*: Winter Weather, Coastal Flooding, Hurricane, Tornado, Hail, Strong Wind
-  - *event-days/yr*: Cold Wave, Heat Wave, Ice Storm, Riverine Flooding
-- **Empirical support for different bases:** `EVNTS/AFREQ` (the implied record length) differs by hazard:
-  - IFLD 28.0 yrs exactly
-  - WNTW/CWAV 11–19
-  - HAIL ≈ 38–39
-  - TRND 43–138
-  - HRCN 0–408 (Chicago has 0 events but AFREQ 0.0093)
-  - `CFLD_EVNTS` is null everywhere
+  - `BUILDVALUE`, `_EALB`, `_EXPB`: USD. Building value comes from Hazus 6.0 / 2020 Census, inflation-adjusted to December 2024 (Tech Doc p.57).
+  - `_ALRB`: decimal fraction per year (Tech Doc §5.6.3).
+  - `_RISKS`, `_ALR_NPCTL`: 0–100. See §6 for what `_ALR_NPCTL` actually measures.
+- **Annualized frequency** units are **verified against v1.20** (Table 5 + hazard-section equations + Appendix B):
 
-  So some frequencies are modelled or area-based, not counts per year (`results/afreq_basis_summary.json`). **Frequencies must never be summed or compared across hazards.** The v1.20 units for IFLD and CFLD are unverified.
+| Hazard | Unit | Period of record | Note |
+|---|---|---|---|
+| Winter Weather | **event-days/yr** | 2005–2024 | v1.19 item said events/yr (C2) |
+| Cold Wave | event-days/yr | 2005–2024 | Table 5 labels the measure "Annualized probability", which conflicts with the hazard section and with values >1 (doc inconsistency) |
+| Ice Storm | event-days/yr | 1946–2014 | — |
+| Inland Flooding | event-days/yr (county) | 1996–2023 | Matches observed `EVNTS/AFREQ` = 28.0 years exactly |
+| Coastal Flooding | modelled events/yr | n/a (modelled) | Sum of sub-type frequencies: SFHA 0.01 / 0.002 + NOAA high-tide flooding (up to 7.5/yr). Occurrence basis is "No event count" in Table 5 but "Distinct events" in Appendix B |
+| Hurricane | events/yr | Atlantic 1851–2024 | 49-km fishnet, area-weighted (Chicago: `EVNTS` 0, `AFREQ` 0.0093) |
+| Tornado | events/yr | 1986–2023 | Area-weighted, by sub-type |
+| Hail | events/yr | 1986–2023 | Matches observed `EVNTS/AFREQ` ≈ 38–39.5 |
+| Strong Wind | events/yr | 1986–2023 | — |
+| Heat Wave | event-days/yr | 2005–2024 | — |
 
-## 5. Numerical results for the four example questions
+Frequencies mix events, event-days and modelled sums over different periods, so **they are never summed or compared across hazards**.
 
-Values are **building ALRB as % of county building value per year**, from NRI v1.20.0.
+## 5. Results for the four example questions
 
-### A. Hub profiles (all hubs complete, 10/10 hazards resolved)
+Rates are **building ALRB in % of county building value per year**, shown to 3 significant figures (NRI v1.20.0).
+- "**Index**" = the sum of the 10 selected hazards. Not Applicable counts as 0 and is flagged (D10).
+- "**Bldg nat. pct**" = our building-only national percentile: the % of comparable US counties with a strictly lower value. Comparable means the hazard is applicable for that county; for the index, it means no Insufficient Data. This is **not** a FEMA field.
 
-| Hub | Winter | Flood (IFLD+CFLD) | Hurricane | Severe storm | Heat | **Aggregate** | Rank | Dominant (share) |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Houston (Harris) | 0.00050 | 0.12981 | 0.05103 | 0.00814 | 0.0000003 | **0.1895** | 1 | IFLD (68%) |
-| Miami (Miami-Dade) | 0.00017 | 0.07999 | 0.08069 | 0.00286 | 0.0000001 | **0.1637** | 2 | HRCN (49%) |
-| St. Louis (city) | 0.00053 | 0.12216 | 0.00002 | 0.01915 | 0.0000008 | **0.1419** | 3 | IFLD (86%) |
-| Denver | 0.00017 | 0.06882 | N/A | 0.06655 | 0.0000002 | **0.1355** | 4 | IFLD (51%) |
-| Dallas | 0.00070 | 0.07251 | 0.00014 | 0.04926 | 0.0000004 | **0.1226** | 5 | IFLD (59%) |
-| Chicago (Cook) | 0.00027 | 0.10889 | 0.00001 | 0.01274 | 0.0000021 | **0.1219** | 6 | IFLD (89%) |
-| Minneapolis (Hennepin) | 0.00026 | 0.06304 | N/A | 0.02605 | 0.0000003 | **0.0894** | 7 | IFLD (71%) |
-| Detroit (Wayne) | 0.00072 | 0.06644 | 0.00003 | 0.00772 | 0.0000002 | **0.0749** | 8 | IFLD (89%) |
+### A. Hub profiles and overall ranking (all 8 hubs complete; no ties)
 
-- **N/A (FEMA "Not Applicable", null in the API):**
+| Rank | Hub | Winter | Flood | Hurricane | Severe storm | Heat | **Index** | Bldg nat. pct (of 3,195) | Dominant (share) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | Houston (Harris) | 0.000501 | 0.130 | 0.0510 | 0.00814 | 2.79e-07 | **0.189** | 84.4 | IFLD (68%) |
+| 2 | Miami (Miami-Dade) | 0.000173 | 0.0800 | 0.0807 | 0.00286 | 1.15e-07 | **0.164** | 77.2 | HRCN (49%) |
+| 3 | St. Louis (city) | 0.000534 | 0.122 | 1.77e-05 | 0.0191 | 7.45e-07 | **0.142** | 67.2 | IFLD (86%) |
+| 4 | Denver | 0.000173 | 0.0688 | N/A | 0.0665 | 1.92e-07 | **0.136** | 63.4 | IFLD (51%) |
+| 5 | Dallas | 0.000695 | 0.0725 | 0.000144 | 0.0493 | 3.62e-07 | **0.123** | 53.3 | IFLD (59%) |
+| 6 | Chicago (Cook) | 0.000269 | 0.109 | 5.63e-06 | 0.0127 | 2.10e-06 | **0.122** | 52.7 | IFLD (89%) |
+| 7 | Minneapolis (Hennepin) | 0.000257 | 0.0630 | N/A | 0.0261 | 3.31e-07 | **0.0894** | 21.3 | IFLD (71%) |
+| 8 | Detroit (Wayne) | 0.000721 | 0.0664 | 3.29e-05 | 0.00772 | 2.14e-07 | **0.0749** | 9.1 | IFLD (89%) |
+
+- **N/A** means FEMA "Not Applicable":
   - CFLD: Minneapolis, St. Louis, Denver, Dallas
   - HRCN: Denver, Minneapolis
   - ISTM: Miami
 
-  These are counted as 0 in the aggregates. Miami `WNTW` is a real 0 ("No Expected Annual Losses").
-- There are no ties at full precision.
-- Per-hazard values are in `results/fema_hub_profiles.json`. The 10 selected hazards cover 96.9–99.7% of each hub's all-hazard building EAL, except **St. Louis, where they cover 76%** because earthquake EAL is $33.2M/yr.
-- **Diagnostic:** without IFLD the order changes substantially: Miami > Denver > Houston > Dallas > Minneapolis > St. Louis > Chicago > Detroit.
+  Miami WNTW is a real **0** ("No Expected Annual Losses").
+- Per-hazard values are in `results/tables.md` and `results/fema_hub_profiles.json`.
+- The 10 hazards cover 96.9–99.7% of each hub's all-hazard building EAL. St. Louis is the exception at 76%, because earthquake is excluded.
+- **Near-ties:** Dallas vs Chicago (0.1226 vs 0.1219) is a difference well inside model uncertainty.
+- **Diagnostic:** with IFLD excluded, the order is Miami > Denver > Houston > Dallas > Minneapolis > St. Louis > Chicago > Detroit.
 
-### B. Midwest winter ranking (WNTW + CWAV + ISTM)
+### B. Midwest winter (WNTW + CWAV + ISTM)
 
-| Rank | Hub | Winter ALRB %/yr | Ice storm share | Winter Weather freq (events/yr) | Cold Wave freq (event-days/yr) | Ice Storm freq (event-days/yr) | Winter EAL $/yr |
+| Rank | Hub | Winter ALRB %/yr | Ice-storm share | WNTW event-days/yr | CWAV event-days/yr | ISTM event-days/yr | Winter building EAL $/yr |
 |---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | Detroit | 0.000721 | 82% | 10.21 | 2.68 | 1.88 | 2.57M |
+| 1 | Detroit | 0.000721 | 82% | 10.2 | 2.68 | 1.88 | 2.57M |
 | 2 | St. Louis | 0.000534 | 87% | 8.74 | 1.68 | 1.55 | 0.40M |
-| 3 | Chicago | 0.000269 | 57% | 14.60 | 4.25 | 0.58 | 2.70M |
-| 4 | Minneapolis | 0.000257 | 48% | **16.58** | **8.95** | 0.49 | 0.77M |
+| 3 | Chicago | 0.000269 | 57% | 14.6 | 4.25 | 0.58 | 2.70M |
+| 4 | Minneapolis | 0.000257 | 48% | **16.6** | **8.95** | 0.49 | 0.77M |
 
-The ALRB ranking is driven by **ice storms**. Cold-wave building losses are effectively zero (≤ 0.000001%). Ranked by event frequency, the order is reversed: Minneapolis > Chicago > Detroit > St. Louis. Chicago and Minneapolis differ by only 0.000012 percentage points, which is well inside model uncertainty. **Do not present this ranking without the frequency context.**
+- **Ice storms drive the ALRB ranking.** Cold-wave building ALRB is 2.2e-07 to 1.2e-06 %/yr, at most 0.5% of each hub's winter total.
+- **Ranked by event-days, the order reverses** (Minneapolis > Chicago > Detroit > St. Louis). This is context only: the three frequencies are never summed, and each has its own record period.
+- **Chicago vs Minneapolis** differ by 0.000012 percentage points, which is not meaningful.
+- **Winter's share of each hub's index** is 0.2–1.0%.
 
 ### C. Miami-Dade vs Harris (Houston): hazards kept separate
 
-| Hazard | Metric | Miami-Dade | Harris | Higher |
-|---|---|---:|---:|---|
-| Hurricane | ALRB %/yr | 0.0807 | 0.0510 | Miami (1.58×) |
-| | Building EAL $/yr | 289.5M | 428.0M | Harris (larger building stock) |
-| | Exposure (share of county) | $358.7B (100%) | $838.7B (100%) | |
-| | Frequency (events/yr) | 0.305 | 0.184 | Miami |
-| Inland flooding | ALRB %/yr | 0.0749 | 0.1296 | Harris (1.73×) |
-| | Building EAL $/yr | 268.7M | 1,086.7M | Harris |
-| | Frequency (event-days/yr, v1.19 unit, unverified for v1.20) | 4.0 | 5.14 | Harris |
-| Coastal flooding | ALRB %/yr | 0.00508 | 0.00026 | Miami (19.8×) |
-| | Exposure (share of county) | $181.1B (50.5%) | $197.9B (23.6%) | |
-| | Frequency (events/yr, v1.19 unit, unverified for v1.20) | 2.25 | 3.76 | Harris, yet lower loss |
+| Hazard | Metric | Miami-Dade | Harris |
+|---|---|---:|---:|
+| Hurricane | ALRB %/yr | **0.0807** | 0.0510 |
+| | Building EAL $/yr | 289.5M | **428.0M** |
+| | Frequency (events/yr) | 0.305 | 0.184 |
+| | Bldg nat. pct (among 2,485 applicable counties) | 89.9 | 87.2 |
+| Inland flooding | ALRB %/yr | 0.0749 | **0.130** |
+| | Building EAL $/yr | 268.7M | **1,086.7M** |
+| | Frequency (event-days/yr) | 4.00 | 5.14 |
+| | Bldg nat. pct (of 3,232) | 42.1 | 85.5 |
+| Coastal flooding | ALRB %/yr | **0.00508** | 0.000257 |
+| | Exposure (share of county value) | 50.5% | 23.6% |
+| | Frequency (modelled events/yr) | 2.25 | 3.76 |
+| | Bldg nat. pct (among 588 applicable counties) | 77.5 | 48.5 |
 
-`HLRB` is identical for the two counties for both hurricane (0.002783) and coastal flooding (0.003426). The loss ratios are regional parameters, not county or facility vulnerability. The relative answer (rate vs dollars) depends on which question is asked. Both should be shown.
+- Miami is higher on rate for hurricane (1.58×) and coastal flooding (19.8×).
+- Harris is higher on rate for inland flooding (1.73×), and on dollars for both hurricane and inland flooding, because it has more buildings.
+- `HLRB` is identical for both counties (HRCN 0.002783, CFLD 0.003426). These are regional loss parameters, not facility vulnerability.
+- **Do not add these three hazards and present the sum as "hurricane risk".** Storm-surge losses feed the Hurricane loss ratio, while Coastal Flooding exposure is built from surge zones (§6).
 
 ### D. Dallas
 
-**Rank 5 of 8 overall** (0.1226%/yr). The all-18-hazard ALR national percentile is 29.5, which is *below* the national median.
+| Hazard | ALRB %/yr | Share of Dallas index | Rank among 8 | Bldg nat. pct (ours) | FEMA `_ALR_NPCTL` (blend, reference only) |
+|---|---:|---:|---:|---:|---:|
+| Inland flooding | 0.0725 | 59% | 5 | 38.8 | 38.6 |
+| **Hail** | 0.0292 | 24% | 2 | **97.2** | 98.3 |
+| **Tornado** | 0.0197 | 16% | **1** | **85.6** | 97.9 |
+| Ice storm | 0.000578 | 0.5% | 2 | 45.8 | 38.8 |
 
-| Driver | ALRB %/yr | Share | Rank among 8 | National ALR percentile |
-|---|---:|---:|---:|---:|
-| Inland flooding | 0.0725 | 59% | 5 | 38.6 |
-| **Hail** | 0.0292 | 24% | 2 | **98.3** |
-| **Tornado** | 0.0197 | 16% | **1** | **97.9** |
-| Ice storm | 0.00058 | 0.5% | 2 | 38.8 |
-
-The data does **not** support "Dallas is a high-risk hub overall." It **does** support "Dallas has nationally extreme severe-convective-storm (hail and tornado) building-loss rates." FEMA's own `_EALR` rating calls Dallas "Very High" for 7 hazards, including Heat Wave with an ALR percentile of 5.1. That is because the ratings scale with absolute dollars, and a large county gets high ratings (§6).
+- **Index:** 0.123 %/yr, **rank 5 of 8**, building-only national percentile **53.3**.
+- **FEMA's composite `ALR_NPCTL` of 29.5 covers all 18 hazards and all consequence types**, so it is not comparable to our index (C5).
+- **Answer:** the data does not support "Dallas is the highest-risk hub". It does support "Dallas has nationally high severe-convective-storm (hail, tornado) building-loss rates and the highest tornado rate of the 8 hubs."
+- FEMA's `_EALR` ratings label Dallas "Very High" for 7 hazards, because those ratings scale with absolute dollars and Dallas County is large (§6).
 
 ### Denver 2025 snowfall (ERA5, America/Denver, 2025-01-01..2025-12-31)
 
-| Check | ERA5 (primary) | best_match (default) | NOAA station DIA (USW00003017) |
+| Check | ERA5 (primary, D6) | best_match | NOAA station DIA (supplementary, D13) |
 |---|---:|---:|---:|
-| Expected days / returned / unique / duplicates | 365 / 365 / 365 / 0 | 365 / 365 / 365 / 0 | 365 / 365 / 365 / 0 |
+| Expected / returned / unique days / duplicates | 365 / 365 / 365 / 0 | 365 / 365 / 365 / 0 | 365 / 365 / 365 / 0 |
 | Valid / missing | 365 / 0 | 365 / 0 | 364 / 1 (2025-05-21) |
-| Days with snowfall > 0 | **34** | 43 | 26 (+19 "trace" days recorded as 0) |
-| Days without snowfall | 331 | 322 | 338 |
-| % of valid days | **9.32%** | 11.78% | 7.14% (full-year bounds 7.12–7.40%) |
-| Coverage | 100% | 100% | 99.73% |
-| Total snowfall | **58.52 cm** | 57.54 cm | 75.5 cm |
-| Max day | 7.77 cm | 7.21 cm | 10.9 cm |
+| Days with snowfall > 0 | **34** | 43 | 26 (+19 trace days recorded as 0) |
+| % of valid days | **9.32%** (bounds 9.32–9.32) | 11.78% | 7.14% (full-year bounds 7.12–7.40%) |
+| Total / max day | **58.52 cm** / 7.77 cm | 57.54 / 7.21 cm | 75.5 / 10.9 cm |
 
-- The ERA5 date and value arrays are aligned, and the date sequence equals the expected calendar sequence exactly. Because coverage is 100%, the ERA5 bounds collapse to 9.32%.
-- **Modelled vs significant snowfall:** the smallest ERA5 positive value is 0.07 cm. Of the 34 ERA5 days, 20 are ≥ 1 cm and 6 are ≥ 2.54 cm (1 inch); 0 are ≥ 15 cm. These bins are descriptive, not proposed thresholds.
-- ERA5 and the station agree on 21 snow days; 13 are ERA5-only and 5 are station-only. The model grid cell (39.75, −105.0, 1,599 m) is not the airport, ~30 km away.
-- **Answer:** "about 9% of days in 2025 had *modelled* snowfall at the Denver grid cell (34/365)". This should not be phrased as a measured or disruptive-snow fact.
+- The smallest positive ERA5 value is 0.07 cm. Of the 34 ERA5 snow days, 20 are ≥1 cm and 6 are ≥2.54 cm. These are descriptive bins, not thresholds.
+- ERA5 and the station agree on 21 snow days.
+- **Answer:** "34 of 365 days (9.32%) in 2025 had *modelled* snowfall at the Denver ERA5 grid cell (39.75, −105.0, 1,599 m)." This is not a count of measured or operationally significant snow days.
 
-### 8-hub weather context 2025 (ERA5; descriptive only, not part of any score)
+### 8-hub weather context, 2025 (ERA5; descriptive only, not part of any score)
 
 | Hub | Snow days | Snow cm | Tmin<0 °C days | Precip mm | Max daily gust km/h |
 |---|---:|---:|---:|---:|---:|
@@ -189,103 +221,104 @@ The data does **not** support "Dallas is a high-risk hub overall." It **does** s
 | Houston | 2 | 8.1 | 13 | 1,305 | 72.4 |
 | Miami | 0 | 0.0 | 0 | 1,248 | 58.3 |
 
-All 8 × 7 variables × 365 days were returned with 0 nulls.
+All 8 hubs × 7 variables × 365 days were returned with 0 nulls.
 
 ## 6. Risk methodology validation
 
-- **ALRB definition: confirmed.** Reported `_ALRB` is identical to `EALB/BUILDVALUE` in 73/73 pairs, with max relative difference 0.0. It is *not* `EALB/EXPB`, which is up to 24.8× larger than the reported value (Detroit coastal flooding), where `EXPB` is only 4–50% of `BUILDVALUE`. The denominator is constant across hazards within a county, so per-hazard ALRBs are directly additive. Their sum over all 17 building hazards equals `EAL_VALB/BUILDVALUE` exactly. This was verified against data; the v1.20 technical documentation was unreachable.
-- **FEMA composite `ALR_VALB` should not be used.** It equals 1.1225582 × `EAL_VALB/BUILDVALUE` for all 8 hubs, a constant undocumented factor. Our sum is reproducible; FEMA's composite rate is not.
-- **Is summation defensible?** Mostly, yes, as a *prioritization index*. Expected values add regardless of correlation (linearity of expectation), and FEMA itself builds composite EAL by summation. Correlation between hazards (for example hurricane wind and coastal surge in the same storm, or the winter hazards in the same system) affects tail and variance, not the expected-value sum. **The real risk is double counting**, if one historical loss is attributed to two hazards, for example hurricane rainfall flooding (Harvey) in both HRCN and IFLD loss histories. The v1.20 attribution rules could not be checked (docs unreachable), so this remains **unverified**.
-- **Weaknesses of the aggregate for this use case:**
-  - (a) It is dominated by one hazard (IFLD) everywhere.
-  - (b) Building damage ≠ logistics disruption. Winter, cold and heat contribute about 0 even though they drive real operational impact.
-  - (c) Extreme single hazards are hidden: Dallas hail and tornado at the 98th percentile, and Denver hail at 0.0518%/yr (2nd-highest single non-flood value) still rank 4–5 overall.
-  - (d) Community building value is not the company's asset value.
-- **FEMA `_RISKS`, `_RISKR` and `_EALR` are not suitable for comparing hubs.** They are driven by absolute dollars (and, for RISK, by community social vulnerability and resilience). For example, Cook County winter-weather `RISKS = 100`, and Dallas heat-wave `EALR = "Very High"` with a rate percentile of 5.1. **`_ALR_NPCTL`** (national percentile of the hazard loss rate) is the scale-free companion metric to show extremes per hazard.
-- **Category ranking** is defensible within a category because the denominator and units are the same. Frequencies may be shown but never summed across hazards.
-- **Tie policy (implemented in the analysis):** descending at full float64 precision, ties broken by `hub_id` ascending and listed explicitly. There are no ties in the current data, but near-ties exist (Chicago vs Dallas aggregate: 0.1219 vs 0.1226; Chicago vs Minneapolis winter). Reporting at 2–3 significant digits would make these look tied.
+- **ALRB definition:** confirmed by FEMA Eq. 15 and by the data (73/73 exact). It is *not* `EALB/EXPB`, which is up to 24.8× larger for Detroit coastal flooding, where `EXPB` is 4% of county value. The denominator is the same across hazards, so hazard ALRBs add. Their sum over all 17 building hazards equals `EAL_VALB/BUILDVALUE` exactly.
+- **Composite `ALR_VALB`: do not use.** Eq. 16 says it should equal `EAL_VALB/BUILDVALUE`, but the published field is 1.1225582× that for all 8 hubs. The difference is unexplained, so our own sum is used instead.
+- **What the aggregate means:** a *building-loss prioritization index*, i.e. FEMA-modelled expected annual building damage in the county per dollar of county building value. It is **not** a probability of logistics disruption, a shutdown probability, or the company's expected loss.
+- **Summing is defensible as an expectation:** expected values add regardless of correlation between hazards, which affects only variance and tails. FEMA's composite EAL is itself a sum.
+- **The real risk is double counting.** FEMA maps each SHELDUS peril to exactly one hazard (Tech Doc Table 8). However, storm-surge losses inform the Hurricane loss ratio, while Coastal Flooding exposure uses SLOSH surge zones. Hurricane rain recorded under a flood peril feeds Inland Flooding while the same storm's wind feeds Hurricane. FEMA does not state whether summed EALs double count, so the limitation stays (D4).
+- **Weaknesses of the index:**
+  - Inland Flooding dominates it.
+  - Building damage is not disruption: winter, cold and heat add about 0 (D8).
+  - Extreme single hazards are hidden in the sum, e.g. Denver hail at the 99.3rd building-only percentile and Dallas hail at the 97.2nd. The dominant hazard and per-hazard ranks must always be shown.
+- **Percentiles: three different things.**
+  - Our building-only percentile is computed among comparable counties (applicable for that hazard; complete across the 10 for the index).
+  - FEMA `_ALR_NPCTL` per hazard is a blend of building, population and agriculture percentiles, computed among applicable counties (Eq. 17–19). For example, Dallas Cold Wave is 73.4 on building only but 21.0 in FEMA's blend.
+  - FEMA composite `ALR_NPCTL` covers all 18 hazards and all consequences.
+
+  Only the first is comparable to our index.
+- **`_RISKS`, `_RISKR`, `_EALR`:** these scale with absolute dollars, and RISK also includes social vulnerability and resilience. Do not use them to compare hubs.
+- **Category ranking** is valid, because each category shares one denominator and one unit.
+- **Tie policy:** values are compared at full float64 precision. Equal values get **equal ranks** (1,2,2,4), and the display order is stable by `hub_id`. There are no exact ties in the current data. Near-ties should be described as such.
 
 ## 7. Data quality and missing-data findings
 
-FEMA semantics were **observed** nationally across 3,232 counties (`results/missing_data_assessment.json`). FEMA's text definitions were not retrievable.
+FEMA semantics were observed across all 3,232 counties (`results/missing_data_assessment.json`):
 
-| `_EALR` label | Numeric fields | Example | Treatment |
+| `_EALR` label | Numeric fields | Example | Treatment (D10) |
 |---|---|---|---|
-| Standard 5 ratings | populated; `ALRB` can be exactly 0 inside "Very Low" (WNTW, CWAV, IFLD) | — | value |
-| **No Expected Annual Losses** | `ALRB = EALB = 0`, but `AFREQ` and `EXPB` can be > 0 (events occurred, no modelled loss) | Miami WNTW; 167 counties HRCN | **valid zero** |
-| **Not Applicable** | **all null** (`ALRB`, `EALB`, `AFREQ`, `EXPB`, `RISKS`) | CFLD 2,644 counties; HRCN 747; ISTM 231 | 0 contribution, flagged (hazard is outside FEMA's modelled domain) |
-| **Insufficient Data** | **all null** | TRND, HAIL, SWND 7 counties; HWAV 30 | **null, never 0**; exclude from fully comparable ranking |
-| `_RISKR` "Insufficient Data" but `_EALR` valid | `ALRB` populated, `RISKS` null | 88 counties (e.g. IFLD, HRCN) | ALRB usable; RISK score missing |
-| `_RISKR` "No Rating" | `RISKS = 0` | — | — |
+| 5 standard ratings | populated; ALRB can be exactly 0 | — | value |
+| No Expected Annual Losses | ALRB = EALB = 0; AFREQ and EXPB can be > 0 | Miami WNTW; 167 counties HRCN | valid 0 |
+| Not Applicable | all null | CFLD 2,644; HRCN 747; ISTM 231 counties | 0 in the index only; flagged; excluded from percentile sets |
+| Insufficient Data | all null | TRND/HAIL/SWND 7; HWAV 30 | null, never 0; excluded from complete rankings |
+| `_RISKR` "Insufficient Data" with valid `_EALR` | ALRB present, RISKS null | 88 counties | ALRB usable |
 
-- None of the 8 hubs has Insufficient Data. All profiles are complete, all records are version-consistent, and the per-hub queries are identical to the combined query.
-- **Open-Meteo:** missing values are JSON `null`, observed in the trailing days within the ERA5 delay and in ERA5-Land snowfall. The docs do not describe this; it was observed only. Values are **modelled reanalysis grid-cell estimates** (0.25°, ~25 km, with grid elevation reported), not on-site measurements. The NOAA comparison shows a meaningful divergence: 34 vs 26 days, 58.5 vs 75.5 cm.
-- **Daylight saving time:** Open-Meteo documents that DST is ignored within a request. Denver returned a fixed offset of −25200 s (MST) all year, so summer daily windows are shifted by 1 h.
+- None of the 8 hubs has Insufficient Data.
+- **Open-Meteo** uses `null` for missing values. This was observed only; the docs don't describe it. Its data are modelled reanalysis (0.25°), not on-site measurements.
+- **Daylight saving time:** Open-Meteo ignores DST within a request. Denver returned a fixed offset of −25,200 s all year.
 
-**Uncertainty levels**
-
-1. **Data:** NRI is county-level, built from national inputs with regional loss ratios. The ERA5 grid is not point-specific. The model choice changes the Denver result (34 vs 43 days).
-2. **Model and method:** NRI EAL is a modelled expectation. Hazard frequency bases differ. Possible double counting between flood and hurricane. The undocumented `ALR_VALB` factor. The aggregate is IFLD-dominated.
-3. **Business:** hubs are city-centre proxies. There is no facility construction, elevation, operations or financial data. **No output may be presented as a shutdown probability or as the company's expected loss.**
+**Uncertainty**
+1. **Data:** county-level, national inputs; regional loss ratios; SHELDUS losses are "a baseline lower bound" (Tech Doc p.63). The ERA5 grid is not a point.
+2. **Model and method:** modelled expectations; mixed frequency bases; possible cross-hazard overlap; the `ALR_VALB` anomaly; an index dominated by flooding.
+3. **Business:** hubs are proxy points, with no facility, operations or financial data. Nothing may be presented as a shutdown probability or as company loss.
 
 ## 8. Performance observations
 
-`results/api_performance.json`; single client, one network.
+| Host | Requests | Median | p90 | Max |
+|---|---:|---:|---:|---:|
+| services.arcgis.com (FEMA) | 66 | 0.78 s | 1.05 s | 2.0 s (national page, 1.4 MB) |
+| archive-api.open-meteo.com | 16 | 0.42 s | 0.44 s | 0.87 s |
+| geocoding.geo.census.gov | 10 | 0.72 s | 0.84 s | 1.16 s (docs page) |
+| tigerweb.geo.census.gov | 17 | 0.68 s | 0.71 s | 0.72 s |
 
-| Host | Requests | Median | p90 | Max | Notes |
-|---|---:|---:|---:|---:|---|
-| services.arcgis.com (FEMA) | 64 | 760 ms | 1,025 ms | 1,310 ms | ~90 kB per county with `outFields=*`; 67 kB for 8 hubs with selected fields in one call. `maxRecordCount` 2000; `cacheMaxAge` 30 s |
-| archive-api.open-meteo.com | 16 | 419 ms | 442 ms | 866 ms | ~18 kB per hub-year with 7 variables |
-| geocoding.geo.census.gov | 9 | 720 ms | 735 ms | 840 ms | — |
-| tigerweb.geo.census.gov | 17 | 676 ms | 707 ms | 722 ms | — |
+- FEMA NRI data is static between releases. Cache it by `NRI_VER` and `dataLastEditDate`, and re-check periodically.
+- Treat any `error` key, an empty `features` list, or a non-JSON response as a failure. Use POST for long queries and paginate past 2,000 records.
+- Historical Open-Meteo data older than about 5 days can be cached. Always pass `models` and `timezone`, and respect the free-tier limits.
 
-**Considerations for later phases (not implemented):**
+## 9. Limitations and remaining evidence gaps (D14)
 
-- **FEMA:** NRI changes about once per release. Cache by `NRI_VER` and the layer's `dataLastEditDate`. The data is effectively static between releases, so a bundled snapshot plus a version check is safer than live calls per question. Treat any `error` key, empty `features`, or non-JSON (HTML 404) as a failure. Use POST for long queries. Timeouts of about 10 s are reasonable, with 1–2 retries on 5xx or network errors only.
-- **Open-Meteo:** historical results older than about 5 days can be cached indefinitely, subject to later ERA5T→ERA5 revision, which was not verified here. The last ~5 days return `null`. Always pass `timezone` and `models` explicitly. Stay within the 600/min free-tier limit.
+| Gap | Status |
+|---|---|
+| Composite `ALR_VALB` factor 1.1226 versus Eq. 16 | **Unresolved**; field not used |
+| Cross-hazard double counting (hurricane / coastal / inland flooding) | **Partly documented** (one-to-one peril mapping); overlap at the model level not ruled out |
+| Cold Wave measure labelled "Annualized probability" in Table 5 | Inconsistent with the hazard section and the data; event-days/yr used |
+| Coastal Flooding occurrence basis ("No event count" vs "Distinct events") | Inconsistent in the doc; unit "modelled events/yr" verified in §7.4 |
+| `hazards.fema.gov` unreachable; fema.gov 403 to scripts | The Technical Documentation was obtained by browser; the web glossary was not reviewed |
+| ERA5T→ERA5 revision of recent days; Open-Meteo null semantics | Not documented; observed behaviour only |
+| Timezone via coordinate lookup | Adequate for the 8 hubs; boundary hubs need a polygon check |
 
-## 9. Limitations and risks
+Licensing and terms:
+- **FEMA:** planning purposes only; the attribution above is required; no FEMA or DHS logos.
+- **Open-Meteo:** non-commercial free tier, CC BY 4.0 (D12).
 
-- The FEMA v1.20 technical documentation was **not retrieved** (TLS resets). Definitions rely on FEMA-owned ArcGIS metadata, v1.19 frequency documentation, and exact empirical verification.
-- IFLD and CFLD v1.20 frequency units are unverified. "Inland" vs "Riverine" scope is unverified. The `ALR_VALB` factor is unexplained.
-- NRI building value is the **whole community's** building stock, not the company's facility.
-- NRI ratings are relative to all US counties. "Not Applicable" means outside FEMA's modelled domain, not a proven zero physical hazard.
-- **Open-Meteo licensing:** the free API is **non-commercial only**. A production product for a logistics company needs a paid plan or another source. CC BY 4.0 attribution is required.
-- **FEMA terms:** "planning purposes only", a mandatory citation statement, and no FEMA or DHS logos.
-- **St. Louis:** the coordinate resolves to St. Louis city, which is small. Real logistics facilities are commonly in St. Louis County or Illinois.
+## 10. Recommendations (reflected in D1–D14)
 
-## 10. Recommended changes
+1. ALRB and the 10-hazard index are labelled "building-loss prioritization index (% of county building value per year), FEMA NRI v1.20". Always show the dominant hazard, its share, and per-hazard values.
+2. National context comes only from our documented building-only percentile, never from FEMA `_ALR_NPCTL`, `_RISKS`, `_EALR` or `ALR_VALB`.
+3. Frequency appears only as per-hazard context with its v1.20 unit and period, and only in the Disruption Exposure dimension (D8). It is never summed across hazards.
+4. Open-Meteo requests are always explicit: `models=era5`, a hub timezone, coverage reported, and results phrased as "modelled".
+5. FIPS codes are 5-character strings. Cite `NRI_VER` and the access time with every answer.
 
-1. Keep **ALRB** as the primary metric. Label it "**building-loss-rate index** (% of county building value per year), FEMA NRI v1.20". Present it as a prioritization index, never as a forecast or as company loss.
-2. Always show **per-hazard contributions** and the **dominant hazard's share** next to any aggregate. Add **`_ALR_NPCTL`** per hazard to show extremes. Do **not** use `_RISKS`, `_RISKR`, `_EALR` or composite `ALR_VALB` for hub comparison.
-3. For winter (and heat) questions, show **frequency context per hazard, with units**, next to ALRB. Never sum frequencies across hazards.
-4. Missing-data policy: "Not Applicable" → 0 with a visible flag. "Insufficient Data" → null and excluded from full ranking. "No Expected Annual Losses" → 0. Any null value whose label does not match → treat as an error.
-5. Open-Meteo: `models=era5`, an explicit `timezone`, and the phrase "modelled snowfall". Report coverage with every statistic.
-6. Store FIPS as 5-character strings. Pin and cite `NRI_VER`.
+## 11. Owner decisions
 
-## 11. Decisions requiring owner approval
+All approved on 2026-12-02. See [docs/decisions.md](../../docs/decisions.md) (D1–D14).
 
-1. **Aggregate metric:** approve summed 10-hazard ALRB as the prioritization index, *given* that IFLD drives 51–89% of it, or choose category-first presentation as the default.
-2. **Winter answer framing:** ALRB ranks Detroit first and Minneapolis last. Approve showing FEMA frequency context alongside, or approve answering winter questions primarily with frequency (no aggregation across hazards).
-3. **Not Applicable as 0:** approve this contribution policy.
-4. **St. Louis hub:** city (29510) as proposed, or St. Louis County (29189)?
-5. **Open-Meteo licensing:** accept the free non-commercial tier for the assignment demo only, and record that production needs a commercial plan.
-6. **Supplementary NOAA source:** approve or reject using NOAA GHCN-Daily as a measured cross-check. It is not yet part of the product scope.
-7. **FEMA documentation gap:** accept the empirical verification, or require retrieval of the v1.20 Technical Documentation (from another network) before methodology sign-off.
+## 12. Acceptance gates (updated at closeout)
 
-## Acceptance gates
-
-| Gate | Result | Evidence |
+| Gate | Result | Evidence / change at closeout |
 |---|---|---|
-| G1 FEMA live API connectivity | **PASS** | 64 requests: 54 HTTP 200 (including deliberate error-object tests), 10 × 404 from long GET URLs, all fixed with POST; `evidence/request_log.jsonl` |
-| G2 All 8 FEMA hub records retrieved and verified | **PASS** | 8/8 single records, no `error`, FIPS unique, version consistent; `missing_data_assessment.json` → `fema_per_hub_query_checks` |
-| G3 Geographic mappings verified | **PASS** | Census Geocoder + TIGERweb 8/8, no mismatches; timezone via coordinate lookup + IANA check (caveat §3) |
-| G4 Hazard fields, units, dataset version | **INCONCLUSIVE** | Fields, version and ALRB/EAL units validated. **v1.20 AFREQ units documented only for v1.19; IFLD/CFLD unverified** |
-| G5 ALRB methodology verified | **PASS** | 73/73 exact; `alrb_verification.csv`. The doc-side definition was not retrievable; composite `ALR_VALB` anomaly documented |
-| G6 Aggregate methodology evaluated and limits documented | **PASS** | §6; `aggregate_rankings.json` |
-| G7 Open-Meteo connectivity | **PASS** | 13 × 200, 3 expected 400s |
-| G8 Denver 2025 snowfall independently verified | **PASS** | 34/365 = 9.32%, 100% coverage; model and station sensitivity shown |
-| G9 Historical weather across 8 hubs | **PASS** | 8 × 7 × 365, 0 nulls |
-| G10 Missing-data semantics investigated | **PASS** | Observed national semantics + Open-Meteo nulls (§7) |
-| G11 Four example questions supported | **PASS** | §5 A–D and Denver, each with its limitations |
-| G12 Evidence and reproducible calculations preserved | **PASS** | `evidence/`, `scripts/`, offline `04_analyze.py` |
+| G1 FEMA live API connectivity | **PASS** | 66 requests: 56 HTTP 200 (including deliberate error-object tests), 10 HTML 404s from long GET URLs, all fixed with POST |
+| G2 All 8 FEMA hub records | **PASS** | 8/8, version-consistent, FIPS unique |
+| G3 Geographic mappings | **PASS** | Census and TIGERweb 8/8, no mismatches; timezone caveat in §3 |
+| G4 Hazard fields, units, version | **PASS** (was INCONCLUSIVE) | Frequency units now verified against the v1.20 Technical Documentation (Table 5, hazard equations, Appendix B). WNTW unit corrected. Two documentation inconsistencies recorded |
+| G5 ALRB methodology | **PASS** | Data 73/73 exact **plus** FEMA Eq. 15. `ALR_VALB` anomaly recorded, field not used |
+| G6 Aggregate methodology and limitations | **PASS** | Re-evaluated with the peril mapping. `ALR_NPCTL` misuse corrected (C3). Overlap limitation kept |
+| G7 Open-Meteo connectivity | **PASS** | 13 × 200; 3 expected 400s |
+| G8 Denver 2025 snowfall | **PASS** | 34/365 = 9.32%, 100% coverage |
+| G9 8-hub historical weather | **PASS** | 8 × 7 × 365, 0 nulls |
+| G10 Missing-data semantics | **PASS** | Observed nationally; FEMA applicability rule documented (Tech Doc §5.6.1) |
+| G11 Four example questions | **PASS** | Dallas answer corrected (C5) |
+| G12 Evidence and reproducibility | **PASS** | Raw evidence preserved; offline re-run verified at closeout |

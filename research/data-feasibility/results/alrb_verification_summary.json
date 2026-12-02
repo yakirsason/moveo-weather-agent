@@ -26,7 +26,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.001257682531458553,
       "sum_ALRB_17_hazards": 0.0012576825314585531,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255615851,
-      "ALR_NPCTL_composite": 28.279702970297027,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 28.279702970297027,
       "sum_EALB_10_selected": 1222187612.3964002,
       "selected_share_of_composite_EAL_VALB": 0.9692810140185328,
       "non_selected_hazard_EALB": {
@@ -45,7 +45,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.0008958510039419462,
       "sum_ALRB_17_hazards": 0.0008958510039419461,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255615898,
-      "ALR_NPCTL_composite": 8.756188118811881,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 8.756188118811881,
       "sum_EALB_10_selected": 266808999.66756895,
       "selected_share_of_composite_EAL_VALB": 0.9974372296343267,
       "non_selected_hazard_EALB": {
@@ -64,7 +64,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.0007692615956307437,
       "sum_ALRB_17_hazards": 0.0007692615956307435,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255624478,
-      "ALR_NPCTL_composite": 4.517326732673268,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 4.517326732673268,
       "sum_EALB_10_selected": 266976820.07962656,
       "selected_share_of_composite_EAL_VALB": 0.9737772534849666,
       "non_selected_hazard_EALB": {
@@ -83,7 +83,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.00186672119970014,
       "sum_ALRB_17_hazards": 0.0018667211997001405,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255655435,
-      "ALR_NPCTL_composite": 38.211633663366335,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 38.211633663366335,
       "sum_EALB_10_selected": 105347036.895842,
       "selected_share_of_composite_EAL_VALB": 0.7599517519305007,
       "non_selected_hazard_EALB": {
@@ -102,7 +102,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.0013937751916760473,
       "sum_ALRB_17_hazards": 0.0013937751916760473,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255632571,
-      "ALR_NPCTL_composite": 63.025990099009896,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 63.025990099009896,
       "sum_EALB_10_selected": 184243292.07058272,
       "selected_share_of_composite_EAL_VALB": 0.9724849121589767,
       "non_selected_hazard_EALB": {
@@ -122,7 +122,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.0012371831902421302,
       "sum_ALRB_17_hazards": 0.0012371831902421302,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255614308,
-      "ALR_NPCTL_composite": 29.455445544554454,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 29.455445544554454,
       "sum_EALB_10_selected": 534632875.5494572,
       "selected_share_of_composite_EAL_VALB": 0.9909855085552836,
       "non_selected_hazard_EALB": {
@@ -141,7 +141,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.0019008725188676306,
       "sum_ALRB_17_hazards": 0.0019008725188676304,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.1225582255611128,
-      "ALR_NPCTL_composite": 75.27846534653465,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 75.27846534653465,
       "sum_EALB_10_selected": 1589418709.2175212,
       "selected_share_of_composite_EAL_VALB": 0.9967970481865713,
       "non_selected_hazard_EALB": {
@@ -160,7 +160,7 @@
       "EAL_VALB_div_BUILDVALUE": 0.0016506458170273647,
       "sum_ALRB_17_hazards": 0.0016506458170273649,
       "ALR_VALB_over_EAL_VALB_div_BV": 1.122558225562889,
-      "ALR_NPCTL_composite": 79.76485148514851,
+      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": 79.76485148514851,
       "sum_EALB_10_selected": 587307413.4265126,
       "selected_share_of_composite_EAL_VALB": 0.9918150942880181,
       "non_selected_hazard_EALB": {

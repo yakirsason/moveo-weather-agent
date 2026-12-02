@@ -230,7 +230,7 @@
       {
         "hub_id": "minneapolis",
         "category_ALRB": 0.0,
-        "rank": 8,
+        "rank": 7,
         "tied_with": [
           "denver"
         ]
@@ -387,5 +387,5 @@
       "tied_with": []
     }
   ],
-  "tie_policy": "descending by value at full float64 precision; ties broken by hub_id ascending and listed in tied_with"
+  "tie_policy": "descending by value at full float64 precision; equal values receive equal ranks (competition ranking 1,2,2,4); stable display order by hub_id; ties listed in tied_with"
 }

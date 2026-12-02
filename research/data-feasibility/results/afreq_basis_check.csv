@@ -1,74 +1,74 @@
-hub_id,hazard,EVNTS,AFREQ,EVNTS_div_AFREQ,AFREQ_unit_v1_19_doc
-chicago,WNTW,162.52793735688516,14.59880820330166,11.133,events/year
-chicago,CWAV,47.32442728024532,4.2509644490462115,11.133,event-days/year
-chicago,ISTM,23,0.5755526292849785,39.962,event-days/year
-chicago,IFLD,165,5.892857142857143,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-chicago,CFLD,,0.012086644731381744,,events/year
-chicago,HRCN,0,0.009292029663615345,0.0,events/year
-chicago,TRND,45,1.0378445739342972,43.359,events/year
-chicago,HAIL,152.29662683667854,3.952646384041646,38.53,events/year
-chicago,SWND,129,5.703030515857632,22.62,events/year
-chicago,HWAV,21.38063363472273,2.9026886558101475,7.366,event-days/year
-minneapolis,WNTW,315,16.578947368421062,19.0,events/year
-minneapolis,CWAV,170,8.947368421052609,19.0,event-days/year
-minneapolis,ISTM,33,0.48541409790960266,67.983,event-days/year
-minneapolis,IFLD,43,1.5357142857142858,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-minneapolis,TRND,31,0.4577173203094512,67.727,events/year
-minneapolis,HAIL,243.90494434181193,6.412366446382047,38.037,events/year
-minneapolis,SWND,174,4.566013903770523,38.108,events/year
-minneapolis,HWAV,99,6.684210526315735,14.811,event-days/year
-detroit,WNTW,194,10.210526315789497,19.0,events/year
-detroit,CWAV,51,2.6842105263158005,19.0,event-days/year
-detroit,ISTM,120,1.8821806105065,63.756,event-days/year
-detroit,IFLD,88,3.142857142857143,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-detroit,CFLD,,0.014589341662723266,,events/year
-detroit,HRCN,4,0.010942842350211498,365.536,events/year
-detroit,TRND,27,0.27689573648027443,97.51,events/year
-detroit,HAIL,110.56964453420699,2.8467210174977517,38.841,events/year
-detroit,SWND,184,5.096349980418174,36.104,events/year
-detroit,HWAV,68,4.315789473684219,15.756,event-days/year
-st_louis,WNTW,166,8.736842105263138,19.0,events/year
-st_louis,CWAV,32,1.6842105263157892,19.0,event-days/year
-st_louis,ISTM,104,1.546896646933531,67.231,event-days/year
-st_louis,IFLD,36,1.2857142857142858,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-st_louis,HRCN,2,0.011503508746823921,173.86,events/year
-st_louis,TRND,7,0.05677087077838313,123.303,events/year
-st_louis,HAIL,200.9885643770729,5.289892809191895,37.995,events/year
-st_louis,SWND,238,6.249060249657826,38.086,events/year
-st_louis,HWAV,157,15.05263157894741,10.43,event-days/year
-denver,WNTW,261.01848879032167,13.73781288571919,19.0,events/year
-denver,CWAV,23.99630192750429,1.2629637216824057,19.0,event-days/year
-denver,ISTM,1,0.015665323352972604,63.835,event-days/year
-denver,IFLD,23,0.8214285714285714,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-denver,TRND,22,0.1598618749736841,137.619,events/year
-denver,HAIL,314.99038259817667,8.290857574357961,37.992,events/year
-denver,SWND,46,1.1887802966092247,38.695,events/year
-denver,HWAV,13.99506931094752,0.999741105488073,13.999,event-days/year
-dallas,WNTW,77,4.052631578947395,19.0,events/year
-dallas,CWAV,18,0.9473684210526295,19.0,event-days/year
-dallas,ISTM,83,1.2260731300071142,67.696,event-days/year
-dallas,IFLD,129,4.607142857142857,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-dallas,HRCN,2,0.011526913696094829,173.507,events/year
-dallas,TRND,73,0.9277701037042669,78.683,events/year
-dallas,HAIL,338.9282608311676,8.92241579145822,37.986,events/year
-dallas,SWND,166,4.360826818991375,38.066,events/year
-dallas,HWAV,314,19.10526315789487,16.435,event-days/year
-houston,WNTW,21.289157176205638,1.1209441209500433,18.992,events/year
-houston,CWAV,9.101777042593865,0.4811618571410316,18.916,event-days/year
-houston,ISTM,61,0.905122323859159,67.394,event-days/year
-houston,IFLD,144,5.142857142857143,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-houston,CFLD,,3.760667716463098,,events/year
-houston,HRCN,75,0.18361075931264648,408.473,events/year
-houston,TRND,150,1.6096473278810632,93.188,events/year
-houston,HAIL,89.64960561729117,2.3500474546274432,38.148,events/year
-houston,SWND,58,1.5226933311028772,38.09,events/year
-houston,HWAV,249.98996847176258,14.860648870418725,16.822,event-days/year
-miami,WNTW,0,0,,events/year
-miami,CWAV,20.166609401652607,1.2835288021155242,15.712,event-days/year
-miami,IFLD,112,4,28.0,event-days/year (documented for v1.19 'Riverine Flooding')
-miami,CFLD,,2.250236987657198,,events/year
-miami,HRCN,124,0.30497455032244414,406.591,events/year
-miami,TRND,95,1.0735000216170476,88.496,events/year
-miami,HAIL,22.069067981518646,0.5588260196787671,39.492,events/year
-miami,SWND,25,0.7582280329484762,32.972,events/year
-miami,HWAV,49.93005753339103,6.156695974161307,8.11,event-days/year
+hub_id,hazard,EVNTS,AFREQ,EVNTS_div_AFREQ,AFREQ_unit_v1_20
+chicago,WNTW,162.52793735688516,14.59880820330166,11.133,event-days/year (2005-2024)
+chicago,CWAV,47.32442728024532,4.2509644490462115,11.133,event-days/year (2005-2024)
+chicago,ISTM,23,0.5755526292849785,39.962,event-days/year (1946-2014)
+chicago,IFLD,165,5.892857142857143,28.0,event-days/year (1996-2023)
+chicago,CFLD,,0.012086644731381744,,modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)
+chicago,HRCN,0,0.009292029663615345,0.0,events/year (Atlantic 1851-2024)
+chicago,TRND,45,1.0378445739342972,43.359,events/year (1986-2023)
+chicago,HAIL,152.29662683667854,3.952646384041646,38.53,events/year (1986-2023)
+chicago,SWND,129,5.703030515857632,22.62,events/year (1986-2023)
+chicago,HWAV,21.38063363472273,2.9026886558101475,7.366,event-days/year (2005-2024)
+minneapolis,WNTW,315,16.578947368421062,19.0,event-days/year (2005-2024)
+minneapolis,CWAV,170,8.947368421052609,19.0,event-days/year (2005-2024)
+minneapolis,ISTM,33,0.48541409790960266,67.983,event-days/year (1946-2014)
+minneapolis,IFLD,43,1.5357142857142858,28.0,event-days/year (1996-2023)
+minneapolis,TRND,31,0.4577173203094512,67.727,events/year (1986-2023)
+minneapolis,HAIL,243.90494434181193,6.412366446382047,38.037,events/year (1986-2023)
+minneapolis,SWND,174,4.566013903770523,38.108,events/year (1986-2023)
+minneapolis,HWAV,99,6.684210526315735,14.811,event-days/year (2005-2024)
+detroit,WNTW,194,10.210526315789497,19.0,event-days/year (2005-2024)
+detroit,CWAV,51,2.6842105263158005,19.0,event-days/year (2005-2024)
+detroit,ISTM,120,1.8821806105065,63.756,event-days/year (1946-2014)
+detroit,IFLD,88,3.142857142857143,28.0,event-days/year (1996-2023)
+detroit,CFLD,,0.014589341662723266,,modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)
+detroit,HRCN,4,0.010942842350211498,365.536,events/year (Atlantic 1851-2024)
+detroit,TRND,27,0.27689573648027443,97.51,events/year (1986-2023)
+detroit,HAIL,110.56964453420699,2.8467210174977517,38.841,events/year (1986-2023)
+detroit,SWND,184,5.096349980418174,36.104,events/year (1986-2023)
+detroit,HWAV,68,4.315789473684219,15.756,event-days/year (2005-2024)
+st_louis,WNTW,166,8.736842105263138,19.0,event-days/year (2005-2024)
+st_louis,CWAV,32,1.6842105263157892,19.0,event-days/year (2005-2024)
+st_louis,ISTM,104,1.546896646933531,67.231,event-days/year (1946-2014)
+st_louis,IFLD,36,1.2857142857142858,28.0,event-days/year (1996-2023)
+st_louis,HRCN,2,0.011503508746823921,173.86,events/year (Atlantic 1851-2024)
+st_louis,TRND,7,0.05677087077838313,123.303,events/year (1986-2023)
+st_louis,HAIL,200.9885643770729,5.289892809191895,37.995,events/year (1986-2023)
+st_louis,SWND,238,6.249060249657826,38.086,events/year (1986-2023)
+st_louis,HWAV,157,15.05263157894741,10.43,event-days/year (2005-2024)
+denver,WNTW,261.01848879032167,13.73781288571919,19.0,event-days/year (2005-2024)
+denver,CWAV,23.99630192750429,1.2629637216824057,19.0,event-days/year (2005-2024)
+denver,ISTM,1,0.015665323352972604,63.835,event-days/year (1946-2014)
+denver,IFLD,23,0.8214285714285714,28.0,event-days/year (1996-2023)
+denver,TRND,22,0.1598618749736841,137.619,events/year (1986-2023)
+denver,HAIL,314.99038259817667,8.290857574357961,37.992,events/year (1986-2023)
+denver,SWND,46,1.1887802966092247,38.695,events/year (1986-2023)
+denver,HWAV,13.99506931094752,0.999741105488073,13.999,event-days/year (2005-2024)
+dallas,WNTW,77,4.052631578947395,19.0,event-days/year (2005-2024)
+dallas,CWAV,18,0.9473684210526295,19.0,event-days/year (2005-2024)
+dallas,ISTM,83,1.2260731300071142,67.696,event-days/year (1946-2014)
+dallas,IFLD,129,4.607142857142857,28.0,event-days/year (1996-2023)
+dallas,HRCN,2,0.011526913696094829,173.507,events/year (Atlantic 1851-2024)
+dallas,TRND,73,0.9277701037042669,78.683,events/year (1986-2023)
+dallas,HAIL,338.9282608311676,8.92241579145822,37.986,events/year (1986-2023)
+dallas,SWND,166,4.360826818991375,38.066,events/year (1986-2023)
+dallas,HWAV,314,19.10526315789487,16.435,event-days/year (2005-2024)
+houston,WNTW,21.289157176205638,1.1209441209500433,18.992,event-days/year (2005-2024)
+houston,CWAV,9.101777042593865,0.4811618571410316,18.916,event-days/year (2005-2024)
+houston,ISTM,61,0.905122323859159,67.394,event-days/year (1946-2014)
+houston,IFLD,144,5.142857142857143,28.0,event-days/year (1996-2023)
+houston,CFLD,,3.760667716463098,,modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)
+houston,HRCN,75,0.18361075931264648,408.473,events/year (Atlantic 1851-2024)
+houston,TRND,150,1.6096473278810632,93.188,events/year (1986-2023)
+houston,HAIL,89.64960561729117,2.3500474546274432,38.148,events/year (1986-2023)
+houston,SWND,58,1.5226933311028772,38.09,events/year (1986-2023)
+houston,HWAV,249.98996847176258,14.860648870418725,16.822,event-days/year (2005-2024)
+miami,WNTW,0,0,,event-days/year (2005-2024)
+miami,CWAV,20.166609401652607,1.2835288021155242,15.712,event-days/year (2005-2024)
+miami,IFLD,112,4,28.0,event-days/year (1996-2023)
+miami,CFLD,,2.250236987657198,,modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)
+miami,HRCN,124,0.30497455032244414,406.591,events/year (Atlantic 1851-2024)
+miami,TRND,95,1.0735000216170476,88.496,events/year (1986-2023)
+miami,HAIL,22.069067981518646,0.5588260196787671,39.492,events/year (1986-2023)
+miami,SWND,25,0.7582280329484762,32.972,events/year (1986-2023)
+miami,HWAV,49.93005753339103,6.156695974161307,8.11,event-days/year (2005-2024)

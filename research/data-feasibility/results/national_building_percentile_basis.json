@@ -1,0 +1,16 @@
+{
+  "per_hazard_n_comparable": {
+    "WNTW": 3230,
+    "CWAV": 3232,
+    "ISTM": 3001,
+    "IFLD": 3232,
+    "CFLD": 588,
+    "HRCN": 2485,
+    "TRND": 3225,
+    "HAIL": 3225,
+    "SWND": 3225,
+    "HWAV": 3202
+  },
+  "aggregate_n_comparable": 3195,
+  "definition": "percent of comparable US counties with a strictly lower building ALRB (ours, not a FEMA field)"
+}

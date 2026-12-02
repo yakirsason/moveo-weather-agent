@@ -19,12 +19,16 @@ HAZ = {"WNTW": "Winter Weather", "CWAV": "Cold Wave", "ISTM": "Ice Storm", "IFLD
        "SWND": "Strong Wind", "HWAV": "Heat Wave"}
 CATEGORY = {"Winter": ["WNTW", "CWAV", "ISTM"], "Flood": ["IFLD", "CFLD"], "Hurricane": ["HRCN"],
             "Severe Storm": ["TRND", "HAIL", "SWND"], "Heat": ["HWAV"]}
-# Units as stated by FEMA's own ArcGIS item descriptions (documented for NRI v1.19 March 2023;
-# no v1.20 equivalent was published - see evidence/fema/frequency_items/)
-AFREQ_UNIT_V119 = {"WNTW": "events/year", "CWAV": "event-days/year", "ISTM": "event-days/year",
-                   "IFLD": "event-days/year (documented for v1.19 'Riverine Flooding')",
-                   "CFLD": "events/year", "HRCN": "events/year", "TRND": "events/year",
-                   "HAIL": "events/year", "SWND": "events/year", "HWAV": "event-days/year"}
+# Annualized-frequency units verified in FEMA NRI v1.20 Technical Documentation (Dec 2025):
+# Table 5 (PDF p.52) + hazard-section equation definitions + Appendix B periods of record.
+# See evidence/docs/fema_v1.20_techdoc_findings.md. NOTE: v1.19 ArcGIS items said WNTW = "events/year";
+# v1.20 states event-days/year. Frequencies differ in basis and period -> never sum across hazards.
+AFREQ_UNIT = {"WNTW": "event-days/year (2005-2024)", "CWAV": "event-days/year (2005-2024)",
+              "ISTM": "event-days/year (1946-2014)", "IFLD": "event-days/year (1996-2023)",
+              "CFLD": "modelled events/year (sum of floodplain + high-tide-flooding sub-type frequencies)",
+              "HRCN": "events/year (Atlantic 1851-2024)", "TRND": "events/year (1986-2023)",
+              "HAIL": "events/year (1986-2023)", "SWND": "events/year (1986-2023)",
+              "HWAV": "event-days/year (2005-2024)"}
 STD_RATINGS = {"Very Low", "Relatively Low", "Relatively Moderate", "Relatively High", "Very High"}
 ALL_B_HAZ = ["AVLN", "CFLD", "CWAV", "ERQK", "HAIL", "HWAV", "HRCN", "ISTM", "LNDS", "LTNG", "IFLD",
              "SWND", "TRND", "TSUN", "VLCN", "WFIR", "WNTW"]  # all hazards that carry _EALB/_ALRB
@@ -46,12 +50,20 @@ def wcsv(name, rows):
 
 
 def rank(items, key):
-    """Deterministic descending rank; ties broken by hub_id ascending and reported explicitly."""
+    """Proposed product tie policy: descending by value at full float64 precision; EQUAL values receive
+    EQUAL ranks (standard competition ranking 1,2,2,4); display order among ties is stable (hub_id asc).
+    Ties are listed explicitly in tied_with."""
     s = sorted(items, key=lambda r: (-r[key], r["hub_id"]))
-    for i, r in enumerate(s, 1):
-        r["rank"] = i
+    for r in s:
+        r["rank"] = 1 + sum(o[key] > r[key] for o in s)
         r["tied_with"] = [o["hub_id"] for o in s if o is not r and o[key] == r[key]]
     return s
+
+
+def pct_below(value, population):
+    """Building-only national percentile (our definition, not FEMA's): % of comparable counties whose
+    value is strictly lower. Deterministic; reported with the comparison-set size."""
+    return round(100 * sum(v < value for v in population) / len(population), 2)
 
 
 # ---------------------------------------------------------------- 1. geography / registry
@@ -162,12 +174,32 @@ for h in HUBS:
                       "sum_EALB_over_EAL_VALB": s_eal / a["EAL_VALB"], "ALR_VALB": a["ALR_VALB"],
                       "EAL_VALB_div_BUILDVALUE": a["EAL_VALB"] / a["BUILDVALUE"],
                       "sum_ALRB_17_hazards": s_alr, "ALR_VALB_over_EAL_VALB_div_BV": a["ALR_VALB"] / (a["EAL_VALB"] / a["BUILDVALUE"]),
-                      "ALR_NPCTL_composite": a["ALR_NPCTL"],
+                      "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": a["ALR_NPCTL"],
                       "sum_EALB_10_selected": sum(a[f"{z}_EALB"] or 0 for z in HAZ),
                       "selected_share_of_composite_EAL_VALB": sum(a[f"{z}_EALB"] or 0 for z in HAZ) / a["EAL_VALB"],
                       "non_selected_hazard_EALB": {z: a[f"{z}_EALB"] for z in ALL_B_HAZ if z not in HAZ and a[f"{z}_EALB"]}})
 alrb_summary["composite_checks"] = composite
 wjson("alrb_verification_summary.json", alrb_summary)
+
+# ---------------------------------------------------------------- 3b. national building-only comparison sets
+# FEMA _ALR_NPCTL is an EAL-weighted blend of building, population and agriculture rate percentiles
+# (Tech Doc v1.20 Eq.17-19) and is NOT a building percentile. We compute our own, building-only:
+#  * per hazard: among counties where that hazard is applicable and ALRB is numeric
+#    (excludes 'Not Applicable' and 'Insufficient Data'), % of counties with strictly lower ALRB
+#  * 10-hazard aggregate: among counties with no 'Insufficient Data' in the 10 hazards
+#    (Not Applicable -> 0, as in D10), % of counties with a strictly lower aggregate
+nat_rows = [f["attributes"] for pg in (0, 1) for f in jload(f"fema/national_alrb_page{pg}.json")["features"]]
+assert len(nat_rows) == 3232 and len({r["STCOFIPS"] for r in nat_rows}) == 3232, "national ALRB pull incomplete"
+nat_by_hz = {hz: [r[f"{hz}_ALRB"] for r in nat_rows if r[f"{hz}_ALRB"] is not None and r[f"{hz}_EALR"] != "Not Applicable"]
+             for hz in HAZ}
+nat_agg = []
+for r in nat_rows:
+    vals = [(0.0 if r[f"{z}_EALR"] == "Not Applicable" else r[f"{z}_ALRB"]) for z in HAZ]
+    if all(v is not None for v in vals):
+        nat_agg.append(sum(vals))
+national_sets = {"per_hazard_n_comparable": {hz: len(v) for hz, v in nat_by_hz.items()},
+                 "aggregate_n_comparable": len(nat_agg),
+                 "definition": "percent of comparable US counties with a strictly lower building ALRB (ours, not a FEMA field)"}
 
 # ---------------------------------------------------------------- 4. hub profiles + rankings
 profiles = []
@@ -177,9 +209,11 @@ for h, reg in zip(HUBS, registry):
     for hz, nm in HAZ.items():
         st = status_of(a, hz)
         hz_rows[hz] = {"hazard": nm, "status": st, "ALRB": a[f"{hz}_ALRB"], "EALB": a[f"{hz}_EALB"],
-                       "EXPB": a[f"{hz}_EXPB"], "AFREQ": a[f"{hz}_AFREQ"], "AFREQ_unit_v1_19_doc": AFREQ_UNIT_V119[hz],
+                       "EXPB": a[f"{hz}_EXPB"], "AFREQ": a[f"{hz}_AFREQ"], "AFREQ_unit_v1_20": AFREQ_UNIT[hz],
                        "EVNTS": a[f"{hz}_EVNTS"], "HLRB": a[f"{hz}_HLRB"], "EALR": a[f"{hz}_EALR"],
-                       "ALR_NPCTL": a[f"{hz}_ALR_NPCTL"], "RISKS": a[f"{hz}_RISKS"], "RISKR": a[f"{hz}_RISKR"]}
+                       "building_ALRB_national_pct_below": (pct_below(a[f"{hz}_ALRB"], nat_by_hz[hz])
+                                                            if st == "valid_value" or st == "valid_zero" else None),
+                       "FEMA_ALR_NPCTL_all_consequence": a[f"{hz}_ALR_NPCTL"], "RISKS": a[f"{hz}_RISKS"], "RISKR": a[f"{hz}_RISKR"]}
     contrib = {hz: (r["ALRB"] if r["status"] in ("valid_value", "valid_zero") else 0.0 if r["status"] == "not_applicable" else None)
                for hz, r in hz_rows.items()}
     incomplete = [hz for hz, v in contrib.items() if v is None]
@@ -193,13 +227,15 @@ for h, reg in zip(HUBS, registry):
         "BUILDVALUE": a["BUILDVALUE"], "hazards": hz_rows,
         "category_aggregate_ALRB": cats, "aggregate_weather_ALRB_10": total,
         "aggregate_weather_ALRB_10_pct_per_year": total * 100 if total is not None else None,
+        "aggregate_building_national_pct_below": pct_below(total, nat_agg) if total is not None else None,
         "dominant_hazard": dom, "dominant_hazard_share_of_aggregate": contrib[dom] / total if total else None,
         "contribution_shares": {z: v / total for z, v in sorted_contrib} if total else None,
         "not_applicable_hazards_counted_as_zero": [z for z, r in hz_rows.items() if r["status"] == "not_applicable"],
         "incomplete_hazards": incomplete, "data_completeness": "complete" if not incomplete else "incomplete",
-        "composite_all18_ALR_VALB": a["ALR_VALB"], "composite_ALR_NPCTL": a["ALR_NPCTL"],
+        "composite_all18_ALR_VALB": a["ALR_VALB"], "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": a["ALR_NPCTL"],
     })
 wjson("fema_hub_profiles.json", profiles)
+wjson("national_building_percentile_basis.json", national_sets)
 long_rows = [{"hub_id": p["hub_id"], "county_fips": p["county_fips"], "hazard_code": hz, **r}
              for p in profiles for hz, r in p["hazards"].items()]
 wcsv("fema_hub_hazard_long.csv", long_rows)
@@ -214,7 +250,8 @@ cat_rank = {c: rank([{"hub_id": p["hub_id"], "category_ALRB": p["category_aggreg
             for c in CATEGORY}
 wjson("aggregate_rankings.json", {"overall_10_hazards": agg, "category_rankings": cat_rank,
                                   "diagnostic_overall_excluding_inland_flooding": ex_ifld,
-                                  "tie_policy": "descending by value at full float64 precision; ties broken by hub_id ascending and listed in tied_with"})
+                                  "tie_policy": "descending by value at full float64 precision; equal values receive equal ranks "
+                                                "(competition ranking 1,2,2,4); stable display order by hub_id; ties listed in tied_with"})
 
 # Midwest winter
 mw = []
@@ -225,13 +262,14 @@ for hid in ["chicago", "minneapolis", "detroit", "st_louis"]:
     mw.append({"hub_id": hid, "county": p["county"], "winter_ALRB": tot, "winter_ALRB_pct_per_year": tot * 100,
                "winter_EALB_usd": sum(w[z]["EALB"] for z in w),
                "contributions": {z: {"ALRB": w[z]["ALRB"], "share": w[z]["ALRB"] / tot, "EALB": w[z]["EALB"],
-                                     "AFREQ": w[z]["AFREQ"], "AFREQ_unit": AFREQ_UNIT_V119[z], "EVNTS": w[z]["EVNTS"],
-                                     "ALR_NPCTL": w[z]["ALR_NPCTL"], "RISKS": w[z]["RISKS"], "EALR": w[z]["EALR"]} for z in w},
+                                     "AFREQ": w[z]["AFREQ"], "AFREQ_unit": AFREQ_UNIT[z], "EVNTS": w[z]["EVNTS"],
+                                     "building_ALRB_national_pct_below": w[z]["building_ALRB_national_pct_below"],
+                                     "FEMA_ALR_NPCTL_all_consequence": w[z]["FEMA_ALR_NPCTL_all_consequence"], "RISKS": w[z]["RISKS"], "EALR": w[z]["EALR"]} for z in w},
                "winter_share_of_10_hazard_aggregate": tot / p["aggregate_weather_ALRB_10"]})
 mw_ranked = rank(mw, "winter_ALRB")
 mw_alt = {
     "by_winter_EALB_usd": [r["hub_id"] for r in sorted(mw, key=lambda r: -r["winter_EALB_usd"])],
-    "by_WNTW_AFREQ_events_per_year": [r["hub_id"] for r in sorted(mw, key=lambda r: -r["contributions"]["WNTW"]["AFREQ"])],
+    "by_WNTW_AFREQ_event_days_per_year": [r["hub_id"] for r in sorted(mw, key=lambda r: -r["contributions"]["WNTW"]["AFREQ"])],
     "by_CWAV_AFREQ_event_days_per_year": [r["hub_id"] for r in sorted(mw, key=lambda r: -r["contributions"]["CWAV"]["AFREQ"])],
     "by_WNTW_RISKS": [r["hub_id"] for r in sorted(mw, key=lambda r: -r["contributions"]["WNTW"]["RISKS"])],
 }
@@ -243,8 +281,8 @@ mh = {}
 for hid in ["miami", "houston"]:
     p = next(x for x in profiles if x["hub_id"] == hid)
     mh[hid] = {"county": p["county"], "BUILDVALUE": p["BUILDVALUE"],
-               **{z: {k: p["hazards"][z][k] for k in ("ALRB", "EALB", "EXPB", "AFREQ", "EVNTS", "HLRB", "EALR", "ALR_NPCTL", "RISKS")}
-                  | {"AFREQ_unit_v1_19_doc": AFREQ_UNIT_V119[z], "EXPB_share_of_BUILDVALUE": p["hazards"][z]["EXPB"] / p["BUILDVALUE"]}
+               **{z: {k: p["hazards"][z][k] for k in ("ALRB", "EALB", "EXPB", "AFREQ", "EVNTS", "HLRB", "EALR", "building_ALRB_national_pct_below", "FEMA_ALR_NPCTL_all_consequence", "RISKS")}
+                  | {"AFREQ_unit_v1_20": AFREQ_UNIT[z], "EXPB_share_of_BUILDVALUE": p["hazards"][z]["EXPB"] / p["BUILDVALUE"]}
                   for z in ("HRCN", "IFLD", "CFLD")},
                "sum_HRCN_IFLD_CFLD_ALRB": sum(p["hazards"][z]["ALRB"] for z in ("HRCN", "IFLD", "CFLD"))}
 mh["higher_by_hazard"] = {z: max(("miami", "houston"), key=lambda k: mh[k][z]["ALRB"]) for z in ("HRCN", "IFLD", "CFLD")}
@@ -257,13 +295,16 @@ dp = next(x for x in profiles if x["hub_id"] == "dallas")
 dal_rank_overall = next(r for r in agg if r["hub_id"] == "dallas")
 dallas = {"county": dp["county"], "aggregate_weather_ALRB_10": dp["aggregate_weather_ALRB_10"],
           "rank_among_8_overall": dal_rank_overall["rank"],
+          "aggregate_building_national_pct_below": dp["aggregate_building_national_pct_below"],
           "hazards_sorted_by_ALRB": sorted(({"hazard": z, "ALRB": r["ALRB"], "share": (dp["contribution_shares"] or {}).get(z),
-                                             "EALR": r["EALR"], "ALR_NPCTL": r["ALR_NPCTL"], "RISKS": r["RISKS"],
-                                             "rank_among_8_for_this_hazard": next(i for i, q in enumerate(
-                                                 sorted(profiles, key=lambda q: -(q["hazards"][z]["ALRB"] or 0)), 1) if q["hub_id"] == "dallas")}
+                                             "EALR": r["EALR"], "building_ALRB_national_pct_below": r["building_ALRB_national_pct_below"],
+                                             "FEMA_ALR_NPCTL_all_consequence": r["FEMA_ALR_NPCTL_all_consequence"], "RISKS": r["RISKS"],
+                                             "rank_among_8_for_this_hazard": next(q["rank"] for q in rank(
+                                                 [{"hub_id": x["hub_id"], "v": x["hazards"][z]["ALRB"] or 0.0} for x in profiles], "v")
+                                                 if q["hub_id"] == "dallas")}
                                             for z, r in dp["hazards"].items()), key=lambda t: -(t["ALRB"] or 0)),
           "category_ranks": {c: next(r["rank"] for r in cat_rank[c] if r["hub_id"] == "dallas") for c in CATEGORY},
-          "composite_all_hazard_ALR_NPCTL": dp["composite_ALR_NPCTL"]}
+          "FEMA_composite_ALR_NPCTL_all_hazard_all_consequence": dp["FEMA_composite_ALR_NPCTL_all_hazard_all_consequence"]}
 wjson("dallas_breakdown.json", dallas)
 
 # ---------------------------------------------------------------- 5. missing-data semantics (national, observed)
@@ -387,10 +428,10 @@ for p in profiles:
     for hz, r in p["hazards"].items():
         if r["EVNTS"] is not None and r["AFREQ"]:
             fq.append({"hub_id": p["hub_id"], "hazard": hz, "EVNTS": r["EVNTS"], "AFREQ": r["AFREQ"],
-                       "EVNTS_div_AFREQ": round(r["EVNTS"] / r["AFREQ"], 3), "AFREQ_unit_v1_19_doc": AFREQ_UNIT_V119[hz]})
+                       "EVNTS_div_AFREQ": round(r["EVNTS"] / r["AFREQ"], 3), "AFREQ_unit_v1_20": AFREQ_UNIT[hz]})
         elif r["status"] != "not_applicable":
             fq.append({"hub_id": p["hub_id"], "hazard": hz, "EVNTS": r["EVNTS"], "AFREQ": r["AFREQ"],
-                       "EVNTS_div_AFREQ": None, "AFREQ_unit_v1_19_doc": AFREQ_UNIT_V119[hz]})
+                       "EVNTS_div_AFREQ": None, "AFREQ_unit_v1_20": AFREQ_UNIT[hz]})
 wcsv("afreq_basis_check.csv", fq)
 by_h = {}
 for r in fq:
