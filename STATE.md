@@ -14,12 +14,15 @@
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | **done; awaiting owner review** | `main` | flash-lite (D65 default) 12/16, $0.16, median 3.4 s; 4 failures are model quality (no product defect); hydrogen 14/16 (both failures fixed by D64); E2E 10/10; 757 tests |
-| M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
+| M9 Delivery | **preparation in progress** (owner, 2026-12-02); submission needs owner approval | `m9a-deploy`, `m9b-docs` | Deploy preparation (no deploy), README/design/submission materials; final review, UI/UX review, bonus assessment running |
 
 ## Active work (one row per parallel track)
-- M8f (`m8f-eval-fixes`): D68 eval fixes (S1–S3, R1, R2, R4, S2 reports, `--cases-file`) + D69 instructions I1–I5 and repeated-call guard P3/P4; implemented offline, pending owner review (not merged).
-- M9a (`m9a-deploy`): cloud deployment **prepared, not deployed**: Dockerfile + .dockerignore, FastAPI serves `frontend/dist` (SPA fallback), request guard (413 size limit; optional `ACCESS_TOKEN` gate, off by default), `docs/deploy.md` runbook + checklist; pending owner review (not merged). Deploying needs owner approval, account and secrets.
-- M8: full 16-case evaluation on gemini-3.8-flash MEDIUM (D66), for comparison with flash-lite and hydrogen.
+- M8: 9-config evaluation, 2 runs per case (budget $8 incl. holdout), then the holdout set H01–H16 on the strongest.
+- Final review (read-only): architecture, code, security, assignment compliance.
+- M9a (`m9a-deploy`): container + static serving + deploy guide; no deployment without owner approval.
+- M9b (`m9b-docs`): README, design.md, submission checklist, evaluation summary placeholders, demo script.
+- UI/UX final review (read-only, scripted instance).
+- Bonus assessment (plan only): Voice, Alerts, Streaming.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.

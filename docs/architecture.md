@@ -12,7 +12,7 @@
 **Priority tags:** **[P1]** core (must ship) · **[P2]** product completeness · **[P3]** optional bonus. They show product priority (P9). The implementation **order** is in the roadmap; all approved P1–P9 capabilities are in scope (D23). Filters and top-N are built with M2, grouping, trends and line charts with M3 (D25), and hub management after M1 (D26).
 
 **Phase 3 review (D22–D30):**
-- **Google Gemini is the sole provider** (`google:gemini-4-hydrogen` to start; identifier verified in M0).
+- **Google Gemini is the application's provider** (D22). The model started as `google:gemini-4-hydrogen`; the current default is `google:gemini-3.8-flash` with `THINKING_LEVEL=MEDIUM` (D66, superseding D65). Anthropic models are selectable for evaluation runs only (D67). *Placeholder:* the final delivery model is pending the owner's review of the model-comparison evaluation ([submission/evaluation-summary.md](submission/evaluation-summary.md)).
 - The unified `Matrix` result is approved (D24).
 - Hub management is done through the UI (D26).
 
@@ -74,8 +74,10 @@ flowchart LR
 
 ```text
 backend/
-  pyproject.toml          # pydantic-ai-slim[google]==2.77.0, fastapi, uvicorn, httpx (pinned)
-  .env.example            # MODEL_ID=google:gemini-4-hydrogen, Gemini key variable (name verified in M0; value set by owner), thinking settings, limits, DB_PATH, TODAY_OVERRIDE
+  pyproject.toml          # pydantic-ai-slim[google,anthropic]==2.77.0 (anthropic extra: evaluation runs only, D67),
+                          # fastapi, uvicorn, httpx (all pinned)
+  .env.example            # MODEL_ID=google:gemini-3.8-flash, THINKING_LEVEL=MEDIUM (D66), GOOGLE_API_KEY (value set by
+                          # owner), optional ANTHROPIC_API_KEY (evaluation only), limits, DB_PATH, TODAY_OVERRIDE
   app/
     main.py               # FastAPI app, routes, error mapping
     config.py             # settings (env); every limit configurable
@@ -141,7 +143,7 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 
 ```python
 agent = Agent(
-    settings.model_id,                         # "google:gemini-4-hydrogen" (D22); configurable
+    settings.model_id,                         # default "google:gemini-3.8-flash" (D66); configurable
     deps_type=Deps,                            # store, sources, hub registry, clock, conversation_id, run_id
     output_type=AgentAnswer,
     retries={"tools": 1, "output": 1},         # A6: one corrective retry; one output repair
@@ -494,7 +496,7 @@ CREATE TABLE hub_revisions (               -- append-only: every revision of eve
 - **Isolation:** every lookup filters by `conversation_id`.
 - **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched. A run in flight at that moment stops at its next write and recreates nothing (D40, §5.6).
 - **Traceable reuse (M4b):** a `reused` tool event stores the evidence id it returned in `payload_json`; the RunView trace shows it as the event's `evidence_id`.
-- **Schema management:** `CREATE TABLE IF NOT EXISTS` at startup. No ORM and no migration framework (local, single user). **Why SQLite:** zero-ops, transactional, inspectable, enough for local single-user use.
+- **Schema management:** `store.init_db` applies a versioned, append-only `MIGRATIONS` list at startup, tracked with `PRAGMA user_version` (each migration in its own transaction; applied migrations are never edited). No ORM and no external migration framework such as Alembic (local, single user). **Why SQLite:** zero-ops, transactional, inspectable, enough for local single-user use.
 
 ## 7. Data sources, cache, availability and freshness
 
@@ -630,7 +632,7 @@ A Hubs view with these functions:
 | Weather periods | `MAX_WEATHER_YEARS` (default 30) per period; `MAX_GROUP_MONTHS` (default 60) for `group_by=month`; both rejected with a `ModelRetry` correction |
 | Concurrency | `asyncio.Semaphore(5)` around each outbound source attempt, released during retry waits (Pydantic AI has no per-run tool concurrency cap) |
 | Telemetry and cost | [M5] `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes and client-reported cache hits/misses/expired/stale; `usage.py` estimates USD cost from `config.MODEL_PRICES` (kept equal to the genai-prices data Pydantic AI uses, by test). [M5b] Wired: one telemetry scope per tool call (stored in the tool event), token usage per model request (hook) and for the run (`usage_view`, every outcome); see §5.5 |
-| Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
+| Fallback model | None: one model per run, no routing and no fallback (D66). The trace hook still records `fallback` events if a fallback is ever configured |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
 | Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |
 | Deployment (M9a, prepared; not deployed) | One container (`Dockerfile`): FastAPI serves the built frontend from `STATIC_DIR` at `/` with SPA fallback (`app/web.py`, outside the OpenAPI schema), SQLite at `DB_PATH` on a persistent volume, single instance. `RequestGuard`: bodies over `MAX_REQUEST_BYTES` → 413; optional `ACCESS_TOKEN` gate (HTTP Basic/Bearer, off by default; `/api/health` open); `API_DOCS=false` in the container. All unset in development. See [deploy.md](deploy.md) |
