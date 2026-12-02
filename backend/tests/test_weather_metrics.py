@@ -113,3 +113,34 @@ def test_weather_metric_validation() -> None:
         metrics.validate(MetricRequest(metric_id="freezing_days", hazard="WNTW", period=LAST_YEAR))
     with pytest.raises(metrics.MetricValidationError, match="takes no 'period'"):
         metrics.validate(MetricRequest(metric_id="aggregate_building_loss_rate", period=LAST_YEAR))
+
+
+# --------------------------------------------------------------------------- M12 (D73): FEMA vs ERA5 wording
+
+
+def test_m12_registry_text_separates_fema_long_run_frequency_from_era5_history():
+    """FEMA frequencies are long-run averages over each hazard's record period; ERA5 metrics are reanalysis
+    history for the requested period. Labels, descriptions and the limitation say which is which; the metric
+    ids are unchanged."""
+    freq = metrics.REGISTRY["hazard_frequency"]
+    assert freq.label == "FEMA annualized frequency"
+    assert "long-run" in freq.description and "record period" in freq.description
+    assert "not a count for a particular year" in freq.description and "not ERA5" in freq.description
+    hail = MetricRequest(metric_id="hazard_frequency", hazard="HAIL")
+    assert metrics.column_label(hail) == "FEMA annualized frequency - Hail (1986-2023)"
+    limitation = metrics.LIMITATION_TEXT[metrics.LimitationCode.FREQUENCY_BASIS_DIFFERS]
+    assert "long-run averages" in limitation and "not ERA5 weather history" in limitation
+    for metric_id in metrics.WEATHER_SPECS:
+        description = metrics.REGISTRY[metric_id].description
+        assert "ERA5 reanalysis history for the requested period" in description, metric_id
+        assert "not a FEMA long-run frequency" in description, metric_id
+    for metric_id in ("building_loss_rate", "aggregate_building_loss_rate"):
+        assert "long-term" in metrics.REGISTRY[metric_id].description
+    assert set(metrics.REGISTRY) == {
+        "building_loss_rate",
+        "aggregate_building_loss_rate",
+        "building_expected_annual_loss",
+        "building_exposure",
+        "hazard_frequency",
+        *metrics.WEATHER_SPECS,
+    }

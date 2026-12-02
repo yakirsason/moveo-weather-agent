@@ -19,6 +19,9 @@ GEO_DIR = Path(__file__).parent / "fixtures" / "geocoding"
 MEMPHIS = (35.14953, -90.04898)  # Open-Meteo / GeoNames 4641239
 MEMPHIS_CITY_HALL = (35.148562911373, -90.05155413782)  # Census match for "125 N Main St, Memphis, TN 38103"
 TORONTO = (43.70011, -79.4163)
+# [M12] Nashville, TN by coordinates (recorded live 2026-12-03): the Census place at the point is the
+# consolidated "Nashville-Davidson metropolitan government (balance)", unknown to GeoNames by that name.
+NASHVILLE = (36.1627, -86.7816)
 
 
 def load(name: str) -> dict:
@@ -26,10 +29,12 @@ def load(name: str) -> dict:
 
 
 def fema_attributes() -> dict[str, dict]:
-    """The 8 seed hubs (Phase 1 fixture) plus Shelby County, TN (47157, recorded for M7)."""
+    """The 8 seed hubs (Phase 1 fixture) plus Shelby County, TN (47157, recorded for M7) and Davidson County,
+    TN (47037, recorded for M12)."""
     attrs = attributes_by_fips()
-    for feature in load("fema_47157")["features"]:
-        attrs[feature["attributes"]["STCOFIPS"]] = feature["attributes"]
+    for name in ("fema_47157", "fema_47037"):
+        for feature in load(name)["features"]:
+            attrs[feature["attributes"]["STCOFIPS"]] = feature["attributes"]
     return attrs
 
 
@@ -38,6 +43,8 @@ def _county_fixture(lat: float, lon: float) -> dict:
         return load("census_coordinates_memphis")
     if 43.0 < lat < 44.5 and -80.0 < lon < -79.0:
         return load("census_coordinates_toronto")
+    if 36.0 < lat < 36.4 and -87.0 < lon < -86.5:
+        return load("census_coordinates_nashville")
     raise AssertionError(f"no recorded Census response for {lat}, {lon}")
 
 

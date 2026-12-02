@@ -835,20 +835,21 @@ def _grounding_problem(
             *(c.title or "" for c in output.components),
         ]
     )
-    claims = grounding.unsupported_claims(text, allowed)
+    shown = [c.evidence_id for c in output.components]  # [M12] a cited category total must be shown
+    claims = grounding.unsupported_claims(text, allowed, shown_evidence=shown)
     if not claims:
         return None
     cited_ids = ", ".join(m.evidence_id or "?" for m in cited) or "none"
-    hints = grounding.claim_hints(text, claims, allowed)
+    hints = grounding.claim_hints(text, claims, allowed, shown_evidence=shown)
     return (
         f"Unsupported numbers or rank claims {claims[:6]}: they are not in the cited evidence ({cited_ids}). "
         + (f"{' | '.join(hints)}. " if hints else "")
         + "Use only values, ranks and counts present in cited evidence, at the displayed precision (list "
-        "every evidence id you use in evidence_ids); never compute differences, ratios or ranks yourself. "
-        "Fix or remove only these claims. If the value or rank is in evidence you already hold (this "
-        "run's results or the evidence index), cite that evidence id in evidence_ids; otherwise remove the "
-        "claim, or call rank_hubs (or analyze_hub) once if no evidence holds it. Never repeat a tool call "
-        "you already made: its result does not change."
+        "every evidence id you use in evidence_ids); never compute sums, differences, ratios or ranks "
+        "yourself. Fix or remove only these claims. If the value or rank is in evidence you already hold "
+        "(this run's results or the evidence index), cite that evidence id in evidence_ids; otherwise "
+        "remove the claim, or call rank_hubs (or analyze_hub) once if no evidence holds it. Never repeat "
+        "a tool call you already made: its result does not change."
     )
 
 
@@ -1234,6 +1235,10 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
     async def validate_answer(ctx: RunContext[Deps], output: AgentAnswer) -> AgentAnswer:
         """Evidence ids must exist in THIS conversation and be successful results;
         components must fit them."""
+        # [M12, P6] display-only keys (hub_name, rank, ...) in a component's columns are dropped, not rejected
+        output = output.model_copy(
+            update={"components": [presentation.without_display_keys(c) for c in output.components]}
+        )
         ids = list(dict.fromkeys([*output.evidence_ids, *(c.evidence_id for c in output.components)]))
         found = await _db(store.get_evidence, ctx.deps.db_path, ctx.deps.conversation_id, ids)
         prompt = ctx.prompt if isinstance(ctx.prompt, str) else None

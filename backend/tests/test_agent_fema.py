@@ -22,7 +22,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app import store
 from app.config import Settings
-from app.contracts import HubBreakdownContext, Matrix, MatrixKind
+from app.contracts import AgentAnswer, HubBreakdownContext, Matrix, MatrixKind
 from app.main import create_app
 from tests.fema_fixture import fema_transport
 
@@ -356,3 +356,51 @@ def test_too_many_metric_columns_including_filters_is_rejected(tmp_path):
         view = client.post(f"/api/conversations/{cid}/messages", json={"text": "q"}).json()
     rejected = [e for e in view["trace"]["events"] if e["status"] == "rejected"]
     assert len(rejected) == 1 and "Too many metric columns (3, including filters)" in rejected[0]["detail"]
+
+
+# --------------------------------------------------------------------------- M12 (P6): display-only keys
+
+
+def test_m12_p6_display_only_column_keys_are_ignored_not_rejected(run):
+    """Audit P6: Haiku (14 round-3 repairs) and one Gemini run wrote `hub_name`, `rank`, `period_label`,
+    `hub_id` or `hazard` into a component's columns; each rejection burned the single output repair. They are
+    row attributes every component already shows, so they are dropped; the answer passes first time."""
+    prompt = "Which hubs have the highest building-loss index?"
+    rank = {"metric": {"metric_id": "aggregate_building_loss_rate"}}
+    component = {
+        "type": "table",
+        "evidence_id": "E1",
+        "columns": ["rank", "hub_name", "hub_id", "aggregate_building_loss_rate", "period_label", "hazard"],
+        "sort": {"column": "rank", "order": "asc"},
+    }
+    script = {prompt: [call("rank_hubs", rank), answer("Houston leads the ranking.", ["E1"], [component])]}
+    view, settings, cid, _, _ = run(script, prompt)
+    assert view["status"] == "complete", view
+    assert events(view, "output_repair") == []  # accepted first time, no repair used
+    (table,) = view["components"]
+    assert [c["key"] for c in table["columns"]] == ["aggregate_building_loss_rate"]
+    assert table["rows"][0]["hub_id"] == "houston" and table["rows"][0]["rank"] == 1  # still shown
+    stored = AgentAnswer.model_validate_json(store.get_run(settings.db_path, view["run_id"])["answer_json"])
+    assert (
+        stored.components[0].columns == ["aggregate_building_loss_rate"] and stored.components[0].sort is None
+    )
+
+
+def test_m12_p6_unknown_column_keys_are_still_rejected(run):
+    prompt = "Which hubs have the highest building-loss index?"
+    rank = {"metric": {"metric_id": "aggregate_building_loss_rate"}}
+    bad = {"type": "table", "evidence_id": "E1", "columns": ["hub_name", "loss_index"]}
+    good = {"type": "table", "evidence_id": "E1", "columns": ["hub_name"]}  # only display keys: every column
+    corrections: list[str] = []
+
+    def fixed(info, msgs):
+        corrections.extend(retry_texts(msgs))
+        return answer("Houston leads the ranking.", ["E1"], [good])(info, msgs)
+
+    script = {prompt: [call("rank_hubs", rank), answer("Houston leads.", ["E1"], [bad]), fixed]}
+    view, _, _, _, _ = run(script, prompt)
+    assert view["status"] == "complete", view
+    assert [status for _, status in events(view, "output_repair")] == ["rejected"]  # one repair
+    assert any("Unknown column keys ['loss_index']" in c for c in corrections), corrections
+    (table,) = view["components"]
+    assert [c["key"] for c in table["columns"]] == ["aggregate_building_loss_rate"]

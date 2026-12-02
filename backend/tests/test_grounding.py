@@ -289,3 +289,171 @@ def test_day_of_month_inside_a_date_is_exempt(text):
 def test_numbers_next_to_month_names_are_still_checked(text, bad):
     m = breakdown("dallas")
     assert bad in claims(text, m), text
+
+
+# --------------------------------------------------------------------------- M12 (D73): arithmetic claims
+
+
+def dallas_breakdown(evidence_id: str = "E4"):
+    return breakdown("dallas").model_copy(update={"evidence_id": evidence_id})
+
+
+def test_m12_category_total_named_and_shown_passes():
+    """Live QA (flash-3.6, "Why is Dallas ranked where it is?"): "Severe storm threats comprise a combined
+    loss rate of 0.0493 %/yr" is the Severe Storm category total (Tornado + Hail + Strong Wind) of the
+    breakdown, shown with it (ResolvedTable.breakdown.category_totals)."""
+    allowed = grounding.allowed_from([dallas_breakdown()])
+    texts = (
+        "**Severe Storm Hazards:** Severe storm threats comprise a combined loss rate of **0.0493 %/yr**:",
+        "Severe Storm (Tornado, Hail and Strong Wind): 0.0493 %/yr.",
+        "The severe-storm category index is 0.0493 %/yr.",
+        # local QA answer (Dallas): one hazard named as the leader of its category total is fine
+        "Winter hazards total 0.000695 %/yr (led by Ice Storm at 0.000578 %/yr, 2nd of 7 applicable hubs).",
+    )
+    for text in texts:
+        assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == [], text
+        assert grounding.unsupported_claims(text, allowed) == []  # no component information: not checked
+
+
+def test_m12_category_total_must_be_shown_by_a_component_of_its_evidence():
+    allowed = grounding.allowed_from([dallas_breakdown()])
+    text = "Severe storm hazards add 0.0493 %/yr to the index."
+    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E1"]) == ["0.0493"]
+    (hint,) = grounding.claim_hints(text, ["0.0493"], allowed, shown_evidence=["E1"])
+    assert "Severe Storm category total of E4" in hint and "add a component of E4" in hint
+    assert f'"{text}"' in hint  # the failing sentence is quoted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hail and Tornado together contribute 0.0493 %/yr.",  # the total includes Strong Wind
+        "Severe Storm (Hail and Tornado): 0.0493 %/yr.",  # grouped with only part of its hazards
+        "Hail contributes 0.0493 %/yr.",  # attributed to one hazard
+        "Winter hazards total 0.0493 %/yr.",  # attributed to another category
+    ],
+)
+def test_m12_category_total_attributed_to_anything_but_its_category_is_rejected(text):
+    allowed = grounding.allowed_from([dallas_breakdown()])
+    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == ["0.0493"], text
+
+
+@pytest.mark.parametrize(
+    ("text", "bad"),
+    [
+        ("Hail and Tornado together contribute 0.0489 %/yr.", "0.0489"),  # 0.0292 + 0.0197, held nowhere
+        ("Hail and Tornado together contribute 0.0292 %/yr.", "0.0292"),  # = Hail alone: not a total
+        ("Inland flooding and hail together make up 83% of the Dallas index.", "83"),  # 59.1 % + 23.8 %
+        ("The Houston index is 0.0749 %/yr higher than the Chicago index.", "0.0749"),  # = Detroit, by chance
+        ("Dallas exceeds Chicago by 0.0007 %/yr.", "0.0007"),
+        ("Between Houston and Detroit there is a difference of 0.114 %/yr.", "0.114"),
+        ("The Houston index is 2.5x the Detroit index.", "2.5"),
+        ("The Houston index is 2.53 times the Detroit index.", "2.53"),
+        ("The Houston index is 150% higher than the Detroit index.", "150"),
+        ("The Houston index is twice as high as the Detroit index.", "twice as"),
+        ("The Houston index is nearly double Detroit.", "double Detroit"),
+        ("Miami has 3 more hubs ahead of it than Houston.", "3"),
+        # an earlier QA answer (two single-year results, no series change): 34 - 29 computed by the model
+        ("Denver experienced 5 fewer snowfall days in 2024 than in 2025.", "5"),
+    ],
+)
+def test_m12_computed_sums_differences_and_ratios_are_rejected(text, bad):
+    allowed = grounding.allowed_from([dallas_breakdown(), ranking(AGG)])
+    found = grounding.unsupported_claims(text, allowed, shown_evidence=["E4"])
+    assert bad in found, (text, found)
+    hint = grounding.claim_hints(text, [bad], allowed, shown_evidence=["E4"])[0]
+    assert "no evidence holds" in hint and f'"{text}"' in hint
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The combined building-loss index of Dallas is 0.123 %/yr.",  # the index is the engine's sum
+        "All 10 hazards together give Dallas an index of 0.123 %/yr, 5th of 8.",
+        "A total of 8 hubs were ranked.",
+        "Inland flooding is 59% of the Dallas index and hail 24%.",
+        "Houston ranks 1st with 0.189 %/yr, more than the 0.0749 %/yr of Detroit.",
+        "Dallas has a higher index than Chicago (0.123 vs 0.122 %/yr).",
+        "Dallas (0.123 %/yr) is higher than Chicago (0.122 %/yr).",
+        "Together, Houston (0.189 %/yr) and Miami (0.164 %/yr) lead the ranking.",
+        "Tornado contributes 0.0197 %/yr (16.1% of the index), ranking 1st among all active hubs.",
+    ],
+)
+def test_m12_values_held_by_the_evidence_still_pass(text):
+    allowed = grounding.allowed_from([dallas_breakdown(), ranking(AGG)], extra_values=[8, 10, 5])
+    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == [], text
+
+
+def test_m12_differences_and_totals_the_evidence_holds_pass():
+    """Weather evidence holds counts and totals over the period and the series change (period_stats)."""
+    allowed = grounding.Allowed()
+    allowed.add(134, 113, 21, 7.92, 9.32, 1.4)  # 21 is also a value somewhere in the evidence
+    allowed.add_derived("sum", 134, 113)
+    allowed.add_derived("difference", 1.4)
+    for text in (
+        "The Denver snow-day share rose by 1.40 percentage points from 7.92% in 2024 to 9.32% in 2025.",
+        "Minneapolis recorded a total of 134 freezing days.",
+        "There was an increase of 1.4 points.",
+    ):
+        assert grounding.unsupported_claims(text, allowed) == [], text
+    more = "Minneapolis had 21 more freezing days than Detroit."
+    assert grounding.unsupported_claims(more, allowed) == ["21"]
+    assert grounding.unsupported_claims("Detroit had 21 days fewer than Minneapolis.", allowed) == ["21"]
+    assert grounding.unsupported_claims("The share rose by 2.1 percentage points.", allowed) == ["2.1"]
+    # a number the user asked about is never a computed one
+    asked = grounding.allowed_from([], extra_text=["Which hubs had 30 more freezing days than Dallas?"])
+    assert grounding.unsupported_claims("No hub had 30 more freezing days than Dallas.", asked) == []
+
+
+# --------------------------------------------------------------------------- M12 (P5): pronoun rank claims
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Sonnet LOW E04#1 / MED E05#1 shape: the rank belongs to the hub of the previous sentence
+        "Dallas sits in the middle of the network. Its overall building-loss index ranks 5th of 8, and "
+        "Houston and Miami have higher indices.",
+        # Haiku MED H15#2 shape
+        "Houston has the highest building-loss index. It ranks 1st of 8, ahead of Miami and St. Louis.",
+        # implicit subject (a bullet after the hub's sentence)
+        "Dallas is driven by inland flooding.\n- Overall: ranks 5th of 8, behind Houston and Miami.",
+    ],
+)
+def test_m12_p5_pronoun_rank_claims_belong_to_the_previous_hub(text):
+    allowed = grounding.allowed_from([ranking(AGG)])
+    assert grounding.unsupported_claims(text, allowed) == [], text
+
+
+def test_m12_p5_the_focus_hub_of_a_breakdown_is_the_antecedent():
+    allowed = grounding.allowed_from([breakdown("dallas")])  # Dallas only: index 5 of 8
+    text = "Its index ranks 5th of 8, behind Houston, Miami, St. Louis and Denver."
+    assert grounding.unsupported_claims(text, allowed) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "bad"),
+    [
+        # 3rd of 8 is St. Louis: neither Dallas (previous sentence) nor the hubs named
+        (
+            "Dallas sits in the middle of the network. Its index ranks 3rd of 8, and Houston and Miami have "
+            "higher indices.",
+            "3rd of 8",
+        ),
+        # a hub named before the claim and no pronoun: the claim is about Miami (2nd), not the previous hub
+        ("Dallas sits mid-table. Houston leads, and Miami ranks 5th of 8.", "5th of 8"),
+        ("Dallas ranks 4th of 8 overall.", "4th of 8"),
+    ],
+)
+def test_m12_p5_false_ranks_are_still_rejected(text, bad):
+    allowed = grounding.allowed_from([ranking(AGG)])
+    assert grounding.unsupported_claims(text, allowed) == [bad], text
+
+
+def test_m12_p5_the_hint_quotes_the_failing_sentence_not_the_first_match():
+    allowed = grounding.allowed_from([ranking(AGG)])
+    text = "Dallas ranks 5th of 8. Detroit also ranks 5th of 8 on the same index."
+    assert grounding.unsupported_claims(text, allowed) == ["5th of 8"]
+    (hint,) = grounding.claim_hints(text, ["5th of 8"], allowed)
+    assert '"Detroit also ranks 5th of 8 on the same index."' in hint
+    assert "detroit 8 of 8" in hint and "dallas" not in hint

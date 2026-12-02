@@ -245,6 +245,31 @@ WEATHER_SOURCE = SourceRef(
     name="Open-Meteo Historical Weather API", url=OPENMETEO_DOCS_URL, attribution_text=OPENMETEO_ATTRIBUTION
 )
 TIMEZONE_PLACE_RADIUS_KM = 75.0  # a GeoNames place this close in the same state supplies the timezone
+# [M12] Census names consolidated city-counties by their government ("Nashville-Davidson metropolitan
+# government (balance)", "Louisville/Jefferson County metro government (balance)"), which GeoNames does not
+# know. These descriptors are removed to find the place GeoNames knows ("Nashville", "Louisville").
+_GOVERNMENT_SUFFIX = re.compile(
+    r"\s+(?:metropolitan government|metro government|unified government|consolidated government|urban county"
+    r"|city and borough|municipality|borough|city|town|village|township|CDP)$",
+    re.IGNORECASE,
+)
+
+
+def place_hints(census_place: str) -> list[str]:
+    """[M12] Names to look a Census place up by in GeoNames, in order: the name itself; without a trailing
+    note such as "(balance)" and a government descriptor ("Nashville-Davidson"); then each part of a
+    consolidated name ("Nashville", "Davidson"; "Louisville/Jefferson County" -> "Louisville", "Jefferson").
+    The caller still requires a GeoNames place in the same state within TIMEZONE_PLACE_RADIUS_KM."""
+    hints = [census_place.strip()]
+    base = re.sub(r"\s*\([^)]*\)\s*$", "", census_place).strip()
+    previous = None
+    while previous != base:
+        previous, base = base, _GOVERNMENT_SUFFIX.sub("", base).strip()
+    hints.append(base)
+    hints.extend(
+        re.sub(r"\s+County$", "", part, flags=re.IGNORECASE).strip() for part in re.split(r"[-/]", base)
+    )
+    return [h for h in dict.fromkeys(hints) if len(h) >= 2]
 
 
 def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -288,9 +313,12 @@ def _place_candidate(p: PlaceResult) -> HubCandidate:
     region_label = usps or p.admin1 or p.country_code or ""
     in_us = p.country_code == "US"
     where = ", ".join(x for x in (p.admin1, p.country or p.country_code) if x)
+    # [M12] the state is explicit in the label: "Memphis, Tennessee (TN), United States"
+    state = f"{p.admin1} ({usps})" if usps else p.admin1
+    shown = ", ".join(x for x in (state, p.country or p.country_code) if x)
     return HubCandidate(
         kind=CandidateKind.PLACE,
-        label=f"{p.name}, {where}" if where else p.name,
+        label=f"{p.name}, {shown}" if shown else p.name,
         name=f"{p.name}, {region_label}" if region_label else p.name,
         lat=p.lat,
         lon=p.lon,
@@ -323,14 +351,31 @@ def _address_candidate(m: AddressMatch) -> HubCandidate:
 
 
 def _matches_qualifier(p: PlaceResult, qualifier: str) -> bool:
-    q = qualifier.strip().lower()
-    usps = _USPS_BY_NAME.get((p.admin1 or "").lower(), "")
-    return q in {
-        (p.admin1 or "").lower(),
-        usps.lower(),
-        (p.country_code or "").lower(),
-        (p.country or "").lower(),
-    }
+    """'TN', 'Tennessee', 'Tenn.' (a state-name prefix of 4+ letters), 'US' or 'United States'."""
+    q = qualifier.strip().rstrip(".").lower()
+    admin1 = (p.admin1 or "").lower()
+    usps = _USPS_BY_NAME.get(admin1, "")
+    exact = q in {admin1, usps.lower(), (p.country_code or "").lower(), (p.country or "").lower()}
+    return exact or (len(q) >= 4 and bool(usps) and admin1.startswith(q))
+
+
+def _state_suffix(query: str) -> tuple[str, str] | None:
+    """[M12] 'Memphis TN' / 'Memphis Tennessee' (no comma) -> ('Memphis', 'TN'): a trailing US state name or
+    USPS code after a place name. Used only when the whole text finds nothing, so a place whose name ends in a
+    state name ('Fort Washington') is still searched as typed first."""
+    words = query.split()
+    for n in (2, 1):  # two-word state names first ("New York", "North Carolina")
+        if len(words) > n:
+            tail = " ".join(words[-n:]).rstrip(".").lower()
+            if tail in _USPS_BY_NAME or tail.upper() in _USPS_BY_NAME.values():
+                return " ".join(words[:-n]), " ".join(words[-n:])
+    return None
+
+
+def _by_population(candidates: list[HubCandidate]) -> list[HubCandidate]:
+    """[M12] Eligible places first, largest population first (unknown population last); the source order is
+    kept among equals. Nothing is selected: the user still chooses (`selection_required`)."""
+    return sorted(candidates, key=lambda c: (not c.eligible, -(c.population or -1)))
 
 
 class HubResolver:
@@ -368,11 +413,14 @@ class HubResolver:
         else:
             name, _, qualifier = query.partition(",")
             places = await self._geocoder.geocode_place(name.strip())
+            split = None if places or qualifier.strip() else _state_suffix(name)
+            if split is not None:  # "Memphis TN": GeoNames has no place by that whole name
+                name, qualifier = split
+                places = await self._geocoder.geocode_place(name)
             if qualifier.strip():
                 narrowed = [p for p in places if _matches_qualifier(p, qualifier)]
                 places = narrowed or places
-            candidates = [_place_candidate(p) for p in places]
-            candidates.sort(key=lambda c: not c.eligible)  # stable: eligible first, source order kept
+            candidates = _by_population([_place_candidate(p) for p in places])
             attribution = [GEOCODING_SOURCE]
         eligible = sum(1 for c in candidates if c.eligible)
         return ResolveHubResponse(
@@ -438,11 +486,22 @@ class HubResolver:
             return finish_skipped("Not checked: no US county at this location.")
         state = STATES.get(county.state_fips)
         state_label = state.usps if state else (county.state_abbrev or county.state_fips)
-        add(
-            ValidationCheckName.COUNTY,
-            ValidationStatus.PASSED,
-            f"{county.county_name}, {state_label} (FIPS {county.county_fips})",
+        county_detail = f"{county.county_name}, {state_label} (FIPS {county.county_fips})"
+        claimed = _USPS_BY_NAME.get((candidate.admin1 or "").lower()) or (
+            (candidate.admin1 or "").upper()
+            if (candidate.admin1 or "").upper() in _USPS_BY_NAME.values()
+            else None
         )
+        if claimed and state is not None and claimed != state.usps:
+            # [M12] the search result says one state, the point lies in another: say so, never hide it
+            add(
+                ValidationCheckName.COUNTY,
+                ValidationStatus.WARNING,
+                f"{county_detail}: the location source places it in {candidate.admin1}, but the point lies "
+                f"in {state.name}. Check that this is the location you mean.",
+            )
+        else:
+            add(ValidationCheckName.COUNTY, ValidationStatus.PASSED, county_detail)
 
         # 3. region from the official state table
         if state is None:
@@ -489,7 +548,8 @@ class HubResolver:
             add(ValidationCheckName.DUPLICATE, ValidationStatus.PASSED, "No active hub in this county.")
 
         ok = all(c.status != ValidationStatus.FAILED for c in checks)
-        name = candidate.name
+        # [M12] the state in the proposed name is the Census state of the point, never the client's text
+        name = f"{candidate.name.split(',')[0].strip() or county.county_name}, {state.usps}"
         if candidate.kind == CandidateKind.COORDINATES:
             name = f"{county.county_name}, {state.usps}"
         proposed = (
@@ -541,32 +601,33 @@ class HubResolver:
             if _IANA_ZONE.match(candidate.timezone):
                 return candidate.timezone, f"{candidate.timezone} (location source)"
             return None, f"The location source returned an invalid timezone {candidate.timezone!r}."
-        hint = county.place_name
-        if not hint and candidate.kind == CandidateKind.ADDRESS:
-            hint = candidate.name.split(",")[0]
-        if not hint:
+        hints = place_hints(county.place_name) if county.place_name else []
+        if candidate.kind == CandidateKind.ADDRESS:
+            hints = list(dict.fromkeys([*hints, candidate.name.split(",")[0]]))
+        if not hints:
             return None, (
                 "The timezone could not be determined: no named place at this point. "
                 "Search by place name instead."
             )
-        try:
-            places = await self._geocoder.geocode_place(hint)
-        except SourceError as exc:
-            return None, f"Timezone lookup unavailable ({exc}). Try again later."
-        nearby = sorted(
-            (
-                (_distance_km(candidate.lat, candidate.lon, p.lat, p.lon), p.name, p.timezone)
-                for p in places
-                if p.country_code == "US"
-                and p.admin1 == state.name
-                and p.timezone
-                and _IANA_ZONE.match(p.timezone)
-            ),
-        )
-        if not nearby or nearby[0][0] > TIMEZONE_PLACE_RADIUS_KM:
-            return None, f"The timezone could not be determined near {hint}, {state.usps}."
-        km, name, tz = nearby[0]
-        return tz, f"{tz} (GeoNames: {name}, {state.usps}, {km:.0f} km away)"
+        for hint in hints:  # [M12] consolidated city-county names: "Nashville-Davidson ..." -> "Nashville"
+            try:
+                places = await self._geocoder.geocode_place(hint)
+            except SourceError as exc:
+                return None, f"Timezone lookup unavailable ({exc}). Try again later."
+            nearby = sorted(
+                (
+                    (_distance_km(candidate.lat, candidate.lon, p.lat, p.lon), p.name, p.timezone)
+                    for p in places
+                    if p.country_code == "US"
+                    and p.admin1 == state.name
+                    and p.timezone
+                    and _IANA_ZONE.match(p.timezone)
+                ),
+            )
+            if nearby and nearby[0][0] <= TIMEZONE_PLACE_RADIUS_KM:
+                km, name, tz = nearby[0]
+                return tz, f"{tz} (GeoNames: {name}, {state.usps}, {km:.0f} km away)"
+        return None, f"The timezone could not be determined near {hints[0]}, {state.usps}."
 
     async def _fema_record(self, fips: str) -> tuple[ValidationStatus, str]:
         try:

@@ -114,9 +114,10 @@ LIMITATION_TEXT: dict[LimitationCode, str] = {
         "year)."
     ),
     LimitationCode.FREQUENCY_BASIS_DIFFERS: (
-        "FEMA annualized frequencies use hazard-specific units (events/yr or event-days/yr) and record "
-        "periods (NRI v1.20 Technical Documentation, Table 5). Compare them only within one hazard; they are "
-        "never summed or compared across hazards."
+        "FEMA annualized frequencies are long-run averages over each hazard's own record period, in "
+        "hazard-specific units (events/yr or event-days/yr; NRI v1.20 Technical Documentation, Table 5). "
+        "They are not counts for any particular year and not ERA5 weather history for the period analysed. "
+        "Compare them only within one hazard; they are never summed or compared across hazards."
     ),
     LimitationCode.PARTIAL_COVERAGE: (
         "Some days of the period have no ERA5 value (the archive lags about 5 days, or data is missing). "
@@ -181,7 +182,10 @@ REGISTRY: dict[str, MetricDefinition] = {
     "building_loss_rate": MetricDefinition(
         metric_id="building_loss_rate",
         label="Building loss rate",
-        description="FEMA expected annual building loss for one hazard as % of total county building value.",
+        description=(
+            "FEMA NRI long-term expected annual building loss for one hazard as % of total county building "
+            "value (a release-based estimate, not a value for a particular year)."
+        ),
         dimension=Dimension.PHYSICAL_ASSET_RISK,
         unit="%/yr",
         source=FEMA_SOURCE,
@@ -195,8 +199,9 @@ REGISTRY: dict[str, MetricDefinition] = {
         metric_id="aggregate_building_loss_rate",
         label="Building-loss index",
         description=(
-            "Sum of the building loss rates of the 10 selected hazards (or of one category), as % of county "
-            "building value per year. Prioritization index, not a disruption probability."
+            "Sum of the FEMA NRI long-term building loss rates of the 10 selected hazards (or of one "
+            "category), as % of county building value per year. Prioritization index, not a disruption "
+            "probability and not a value for a particular year."
         ),
         dimension=Dimension.PHYSICAL_ASSET_RISK,
         unit="%/yr",
@@ -250,10 +255,14 @@ REGISTRY: dict[str, MetricDefinition] = {
     ),
     "hazard_frequency": MetricDefinition(
         metric_id="hazard_frequency",
-        label="Annualized frequency",
+        label="FEMA annualized frequency",
         description=(
-            "FEMA annualized frequency of one hazard in the county, in that hazard's own unit (events/yr or "
-            "event-days/yr) and record period. Disruption-exposure context; never summed across hazards."
+            "FEMA NRI long-run annualized frequency of one hazard in the county: the average number of "
+            "events (or event-days) per year over that hazard's own record period (e.g. 1986-2023; "
+            "modelled for coastal flooding), in the hazard's own unit. A release-based estimate, not a "
+            "count for a particular year and not ERA5 weather history for a period (use a weather metric "
+            "for that). "
+            "Disruption-exposure context; never summed or compared across hazards."
         ),
         dimension=Dimension.DISRUPTION_EXPOSURE,
         unit="per hazard (events/yr or event-days/yr)",
@@ -528,6 +537,14 @@ WEATHER_SPECS: dict[str, WeatherMetricSpec] = {
 }
 
 
+# [M12, D73] Every weather description says what kind of number it is, so ERA5 history for a period is never
+# confused with FEMA's long-run frequencies (and the other way round).
+WEATHER_BASIS = (
+    " ERA5 reanalysis history for the requested period (modelled, not station-measured; not a FEMA long-run "
+    "frequency)."
+)
+
+
 def _weather_definition(
     metric_id: str,
     label: str,
@@ -540,7 +557,7 @@ def _weather_definition(
     return MetricDefinition(
         metric_id=metric_id,
         label=label,
-        description=description,
+        description=description + WEATHER_BASIS,
         dimension=Dimension.DISRUPTION_EXPOSURE,
         unit=unit,
         source=WEATHER_SOURCE,
@@ -561,7 +578,7 @@ REGISTRY.update(
             "Snow days",
             "days",
             0,
-            "Days in the period with modelled daily snowfall > 0 (ERA5).",
+            "Days in the period with modelled daily snowfall > 0.",
         ),
         "snowfall_percentage": _weather_definition(
             "snowfall_percentage",
