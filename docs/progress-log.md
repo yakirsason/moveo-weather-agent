@@ -218,3 +218,29 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M3 merged** (`a2b0543`, merge `fb81f52`): weather client + calendar-year cache (completeness rule), periods, weather metrics, grouping/time series at engine level; strict full check 6/6 PASS (335 tests) on the merged code. Gemini $0.012.
 - **Owner decisions:** D31, D32, D33 and D35 approved with clarifications; D34 revised (deterministic metric-aware comparability policy; partial results visible but not ranked when non-comparable); new D36 (numerical grounding enforced in output validation, regression test for the live self-derived rank). Recorded in `decisions.md`; integration acceptance in `implementation-plan.md`.
 - **Routing:** the M2 agent integrates M3 (merge main, weather in `compare_hubs`, E15 filters) and implements D31–D36 before M2 merges. M6/M7 continue uninterrupted; they were given M3's contracts and the availability check.
+
+## 2026-12-02 M2 - M3 integration and owner decisions D31-D36 (agent, worktree `m2-fema-analytics`)
+- **Done:**
+  - Merged `main` (M3 weather, then the D31-D36 decisions). Conflicts in `agent.py`, `engine.py`, `metrics.py`, `contracts.py`, STATE, progress log and the generated API types were resolved by keeping both sides.
+  - One calculation path: `engine.SourceData` carries FEMA records, weather series, resolved periods and requested periods. `column_for` / `cell_for` dispatch by registry source. `build_weather_ranking` / `build_weather_comparison` now delegate to `build_ranking` / `build_comparison`. The agent validates and resolves periods once (`_check_selection` returns `Checked`) and fetches per source (`_load_source_data`). Request keys contain hub revisions, resolved periods and datasets.
+  - `compare_hubs` covers FEMA, weather and mixed metrics, and several periods per comparison. With `group_by` it builds a time series via `build_grouped_comparison` (filters first). `group_by` is rejected for FEMA metrics, for metrics with different periods, and for more than `MAX_GROUP_MONTHS` months. Weather thresholds work in `HubSelector.filters` (E15).
+  - D31: new `last_n_years_to_date` token (n calendar years including the current year so far). `last_n_years` stays the last n complete years. The instructions map period wording by intent.
+  - D32: instructions resolve the period from context first and ask when it is still ambiguous.
+  - D33: `Column.requested_period` records the requested end when the period was clipped (effective period in `Column.period`); new `PERIOD_CLIPPED` code; coverage stays per cell.
+  - D34: per-metric comparability rule in the registry (`always` / `equal_coverage` / `min_coverage`, with `snowfall_percentage` at ≥95%), enforced in rankings, filters and comparisons. `Exclusion.cells` keeps the excluded hub's value and coverage; also added `ComparisonContext.not_comparable`, `RankingContext.ranked_count` and the `NOT_COMPARABLE_COVERAGE` code.
+  - D35: labels such as "Snow days — 2025"; keys stay `<metric_id>:<period label>`.
+  - D36: `app/grounding.py` is a pure, deterministic check run by the output validator. Every number and rank claim in the answer, premise check, caveats and component titles must come from the cited evidence (rounding, %, k/M/B, coverage, counts, years and dates allowed). Rank claims are bound to the hubs named in the sentence. On failure it raises a corrective `ModelRetry` that names the claim.
+- **Evidence:**
+  - `python scripts/check.py`: 6/6 PASS, pytest 435 passed, 2 deselected (live).
+  - Tests: `tests/test_integration_weather_fema.py` (E15 golden, mixed/multi-period, D31/D33/D34/D35), `tests/test_agent_integration.py` (E15 and E16 via the API, `group_by` rules, filter reuse, D32 context/ask, D33 clipping, D36 regression), `tests/test_grounding.py`.
+  - Live Gemini, 9 requests, $0.204:
+    - Dallas recheck (3 requests, $0.090): `premise_check` gives 5th of 8; every rank is grounded; no frequency rank derived from a table.
+    - E15 (2 requests, $0.041): same order and exclusions as the golden.
+    - Ambiguous "snow days in Chicago" (1 request, $0.014): a clarifying question, no numbers.
+    - Denver vs Minneapolis yearly snowfall over the last five years (3 requests, $0.059): 2021-2025 time series with `DESCRIPTIVE_NOT_TREND`.
+- **Remaining:**
+  - `analyze_hub(weather_period)` is not implemented: hazard rows don't fit weather columns.
+  - The `line_chart` check in the output validator waits for the M6 component kinds.
+  - D34 is not applied inside time-series `period_stats` (they stay descriptive, coverage per bucket).
+  - D36 binds rank claims to hubs, not to metrics, so a rank of the same hub for another hazard can satisfy a claim.
+- **Commits:** the `M2:` integration commits on `m2-fema-analytics`.

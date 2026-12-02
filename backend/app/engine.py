@@ -61,6 +61,7 @@ class SourceData:
     fema: Mapping[str, FemaCountyRecord] = field(default_factory=dict)  # county FIPS -> NRI record
     weather: Mapping[str, DailyWeather] = field(default_factory=dict)  # hub_id -> ERA5 daily series
     periods: Mapping[str, PeriodRange] = field(default_factory=dict)  # period_key(spec) -> resolved period
+    requested: Mapping[str, PeriodRange] = field(default_factory=dict)  # period_key -> requested (if clipped)
 
     @property
     def fema_version(self) -> str | None:
@@ -104,7 +105,9 @@ def column_for(request: MetricRequest, data: SourceData) -> Column:
     """Column of one request: FEMA columns are keyed by metric/hazard/category, weather columns by metric and
     resolved period (`<metric_id>:<period label>`)."""
     if metrics.is_weather(request.metric_id):
-        return weather_column(request, data.period_for(request))
+        column = weather_column(request, data.period_for(request))
+        requested = data.requested.get(period_key(request))
+        return column.model_copy(update={"requested_period": requested}) if requested else column
     return make_column(request, dataset_version(request, data))
 
 
@@ -220,6 +223,49 @@ def filter_text(flt: MetricFilter) -> str:
     return f"{metrics.column_key(flt.metric)}{period} {flt.op} {format_number(flt.value, 10)}"
 
 
+def comparability(request: MetricRequest, cells: Mapping[str, Cell]) -> dict[str, str]:
+    """D34: which valued cells are NOT eligible for ranking, filtering or "highest", with the reason.
+
+    The rule comes from the Metric Registry (`MetricDefinition.comparability`), never from the prompt:
+    - "always": release-based values (FEMA) are always comparable;
+    - "equal_coverage" (counts, totals, extremes): only hubs observed on as many days as the best-covered
+      hub are comparable (equal partial coverage, e.g. year to date for every hub, is comparable);
+    - "min_coverage" (normalised values): each hub needs at least `min_coverage` of the period's days.
+    Missing days are never imputed. Returns hub_id -> reason for valued but non-comparable cells."""
+    definition = metrics.REGISTRY[request.metric_id]
+    valued = {h: c for h, c in cells.items() if c.value is not None and c.coverage is not None}
+    if definition.comparability == "always" or not valued:
+        return {}
+    label = definition.label.lower()
+    reasons: dict[str, str] = {}
+    if definition.comparability == "equal_coverage":
+        best = max(c.coverage.valid_days for c in valued.values())  # type: ignore[union-attr]
+        for hub_id, c in valued.items():
+            cov = c.coverage
+            assert cov is not None
+            if cov.valid_days < best:
+                shown = format_number(c.value or 0.0, definition.decimals)
+                reasons[hub_id] = (
+                    f"not comparable: {shown} {label} from {cov.valid_days} of {cov.expected_days} days with "
+                    f"data; comparable hubs have {best} of {cov.expected_days} days (a count or total needs "
+                    "equal coverage; no extrapolation)"
+                )
+        return reasons
+    minimum = definition.min_coverage or 1.0
+    for hub_id, c in valued.items():
+        cov = c.coverage
+        assert cov is not None
+        share = cov.valid_days / cov.expected_days if cov.expected_days else 0.0
+        if share < minimum:
+            shown = format_number(c.value or 0.0, definition.decimals)
+            reasons[hub_id] = (
+                f"not comparable: {shown} {definition.unit} {label} from {cov.valid_days} of "
+                f"{cov.expected_days} days with data ({share * 100:.0f}% coverage; this metric needs at "
+                f"least {minimum * 100:.0f}%)"
+            )
+    return reasons
+
+
 @dataclass(frozen=True)
 class FilterOutcome:
     kept: list[HubSnapshot]
@@ -242,14 +288,22 @@ def apply_filters(
     cells: dict[str, dict[str, Cell]] = {}
     per_filter: dict[int, list[CellResult]] = {i: [] for i in range(len(filters))}
     excluded: list[Exclusion] = []
+    # Every filter value of every candidate hub first: comparability (D34) is decided among all candidates.
+    computed = {hub.hub_id: [cell_for(flt.metric, hub, data) for flt in filters] for hub in hubs}
+    not_comparable = [
+        comparability(flt.metric, {h: computed[h][i].cell for h in computed}) for i, flt in enumerate(filters)
+    ]
     for hub in hubs:
         hub_cells: dict[str, Cell] = {}
         reason = None
         for i, flt in enumerate(filters):
-            result = cell_for(flt.metric, hub, data)
+            result = computed[hub.hub_id][i]
             per_filter[i].append(result)
             hub_cells[column_for(flt.metric, data).key] = result.cell
             value = result.cell.value
+            if hub.hub_id in not_comparable[i]:
+                reason = not_comparable[i][hub.hub_id]
+                break
             if value is None or not _OPS[flt.op](value, flt.value):
                 reason = exclusion_reason(flt, result.cell)
                 break
@@ -257,7 +311,7 @@ def apply_filters(
             kept.append(hub)
             cells[hub.hub_id] = hub_cells
         else:
-            excluded.append(Exclusion(hub_id=hub.hub_id, reason=reason))
+            excluded.append(Exclusion(hub_id=hub.hub_id, reason=reason, cells=hub_cells))
     return FilterOutcome(
         kept=kept,
         columns=list(columns.values()),
@@ -271,7 +325,10 @@ def apply_filters(
 
 
 def _limitations(
-    entries: Iterable[tuple[MetricRequest, list[CellResult]]], *, incomplete: bool
+    entries: Iterable[tuple[MetricRequest, list[CellResult]]],
+    *,
+    incomplete: bool,
+    columns: Iterable[Column] = (),
 ) -> list[LimitationCode]:
     codes: list[LimitationCode] = []
 
@@ -291,12 +348,16 @@ def _limitations(
             add(LimitationCode.NOT_APPLICABLE_HAZARD)
         if any(_partial(r.cell) for r in results):
             add(LimitationCode.PARTIAL_COVERAGE)
+        if comparability(request, {str(i): r.cell for i, r in enumerate(results)}):
+            add(LimitationCode.NOT_COMPARABLE_COVERAGE)
         dominant = [r.dominant for r in results if r.dominant is not None]
         if request.metric_id == "aggregate_building_loss_rate" and request.category is None and dominant:
             if sum(1 for d in dominant if d.hazard == HazardCode.IFLD) * 2 > len(dominant):
                 add(LimitationCode.IFLD_DOMINANT)
     if incomplete:
         add(LimitationCode.INCOMPLETE_DATA)
+    if any(c.requested_period is not None for c in columns):
+        add(LimitationCode.PERIOD_CLIPPED)
     return codes
 
 
@@ -343,14 +404,20 @@ def build_ranking(
         cells = {column.key: result.cell}
         cells.update({k: c for k, c in outcome.cells[hub.hub_id].items() if k != column.key})
         rows.append(Row(hub_id=hub.hub_id, hub_name=hub.name, cells=cells))
-    ranked = rank(rows, column.key, order)
+    not_comparable = comparability(metric, {r.hub_id: r.cells[column.key] for r in rows})
+    set_aside = [r for r in rows if r.hub_id in not_comparable]
+    ranked = rank([r for r in rows if r.hub_id not in not_comparable], column.key, order)
     no_value = [
-        Exclusion(hub_id=r.hub_id, reason=_no_value_reason(r.cells[column.key]))
+        Exclusion(hub_id=r.hub_id, reason=_no_value_reason(r.cells[column.key]), cells=r.cells)
         for r in ranked
         if r.rank is None
     ]
-    excluded = [*outcome.excluded, *no_value]
+    non_comparable = [
+        Exclusion(hub_id=r.hub_id, reason=not_comparable[r.hub_id], cells=r.cells) for r in set_aside
+    ]
+    excluded = [*outcome.excluded, *non_comparable, *no_value]
     shown = [r for r in ranked if r.rank is not None]
+    ranked_count = len(shown)
     if limit is not None:
         shown = shown[:limit]
     shown_ids = {r.hub_id for r in shown}
@@ -368,9 +435,14 @@ def build_ranking(
             limit=limit,
             dominant={k: v for k, v in dominant.items() if k in shown_ids},
             filters=list(filters),
+            ranked_count=ranked_count,
         ),
         excluded=excluded,
-        limitation_codes=_limitations([(metric, results), *outcome.results], incomplete=missing_values),
+        limitation_codes=_limitations(
+            [(metric, results), *outcome.results],
+            incomplete=missing_values,
+            columns=[column, *outcome.columns],
+        ),
         hub_snapshots=[h for h in hubs if h.hub_id in shown_ids or h.hub_id in excluded_ids],
         sources=sources,
         generated_at=generated_at,
@@ -406,9 +478,17 @@ def build_comparison(
         cells.update({k: c for k, c in outcome.cells[hub.hub_id].items() if k not in keys})
         rows.append(Row(hub_id=hub.hub_id, hub_name=hub.name, cells=cells))
     all_columns = [*columns, *(c for c in outcome.columns if c.key not in keys)]
+    by_key = {column_for(m, data).key: m for m in [*requests, *(f.metric for f in filters)]}
     highest: dict[str, list[str]] = {}
+    not_comparable: dict[str, list[str]] = {}
     for column in all_columns:
-        values = {r.hub_id: r.cells[column.key].value for r in rows if r.cells[column.key].value is not None}
+        cells_by_hub = {r.hub_id: r.cells[column.key] for r in rows}
+        excluded_here = comparability(by_key[column.key], cells_by_hub)
+        if excluded_here:
+            not_comparable[column.key] = sorted(excluded_here)
+        values = {
+            h: c.value for h, c in cells_by_hub.items() if c.value is not None and h not in excluded_here
+        }
         if values:
             top = max(values.values())
             highest[column.key] = sorted(h for h, v in values.items() if v == top)
@@ -419,11 +499,14 @@ def build_comparison(
         kind=MatrixKind.COMPARISON,
         columns=all_columns,
         rows=rows,
-        context=ComparisonContext(filters=list(filters), highest=highest, dominant=dominant),
+        context=ComparisonContext(
+            filters=list(filters), highest=highest, dominant=dominant, not_comparable=not_comparable
+        ),
         excluded=outcome.excluded,
         limitation_codes=_limitations(
             [*((r, results[c.key]) for r, c in zip(requests, columns, strict=True)), *outcome.results],
             incomplete=incomplete,
+            columns=all_columns,
         ),
         hub_snapshots=list(hubs),
         sources=sources,
@@ -625,7 +708,7 @@ def weather_column(request: MetricRequest, period: PeriodRange, group_by: GroupB
     return Column(
         key=f"{definition.metric_id}:{label}",
         metric_id=definition.metric_id,
-        label=f"{definition.label} ({label})",
+        label=f"{definition.label} — {label}",  # D35: readable label; the key stays machine-readable
         unit=definition.unit,
         dimension=definition.dimension,
         period=period,
@@ -810,14 +893,17 @@ def build_grouped_comparison(
         sources=sources,
         max_months=max_months,
     )
+    requested = data.requested.get(period_key(requests[0])) if requests else None
+    columns = [c.model_copy(update={"requested_period": requested}) for c in matrix.columns]
     codes = list(matrix.limitation_codes)
     missing = any(r.cell.status in _MISSING for _, rs in outcome.results for r in rs)
-    codes += [c for c in _limitations(outcome.results, incomplete=missing) if c not in codes]
+    codes += [c for c in _limitations(outcome.results, incomplete=missing, columns=columns) if c not in codes]
     context = matrix.context.model_copy(update={"filters": list(filters)})
     return Matrix.model_validate(
         {
             **matrix.model_dump(),
             "context": context.model_dump(),
+            "columns": [c.model_dump() for c in columns],
             "excluded": [e.model_dump() for e in outcome.excluded],
             "limitation_codes": codes,
             "hub_snapshots": [h.model_dump() for h in hubs],

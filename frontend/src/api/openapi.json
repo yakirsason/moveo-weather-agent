@@ -161,6 +161,13 @@
       },
       "Exclusion": {
         "properties": {
+          "cells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Cell"
+            },
+            "title": "Cells",
+            "type": "object"
+          },
           "hub_id": {
             "maxLength": 40,
             "pattern": "^[a-z0-9_]+$",
@@ -341,7 +348,9 @@
           "PARTIAL_COVERAGE",
           "COUNTY_DOLLAR_SCALE",
           "FREQUENCY_BASIS_DIFFERS",
-          "NOT_APPLICABLE_HAZARD"
+          "NOT_APPLICABLE_HAZARD",
+          "NOT_COMPARABLE_COVERAGE",
+          "PERIOD_CLIPPED"
         ],
         "title": "LimitationCode",
         "type": "string"

@@ -1,7 +1,8 @@
 """Weather period resolution against an injected clock (A7). Pure: no I/O and no `now()` calls.
 
 - Relative tokens: `last_calendar_year`, `year_to_date`, `last_n_years` (the last n COMPLETE calendar
-  years), `last_n_days` (the n days ending yesterday). Explicit periods are inclusive ISO dates.
+  years, D31 default), `last_n_years_to_date` (n calendar years ending with the current year to date),
+  `last_n_days` (the n days ending yesterday). Explicit periods are inclusive ISO dates.
 - Availability: ERA5 starts on 1940-01-01. The latest requestable day is yesterday; later ends are
   clipped and disclosed. Days within the ERA5 delay (~5 days) stay in the period: missing values reduce
   coverage and are never treated as zero (D10).
@@ -104,6 +105,9 @@ def resolve_period(spec: PeriodSpec, today: date, *, max_years: int = 30) -> Res
     elif spec.relative == RelativePeriod.LAST_N_YEARS:
         assert spec.n is not None
         start, end = date(today.year - spec.n, 1, 1), date(today.year - 1, 12, 31)
+    elif spec.relative == RelativePeriod.LAST_N_YEARS_TO_DATE:  # D31: includes the current year so far
+        assert spec.n is not None
+        start, end = date(today.year - spec.n + 1, 1, 1), latest
     else:  # LAST_N_DAYS
         assert spec.n is not None
         start, end = today - timedelta(days=spec.n), latest

@@ -92,6 +92,15 @@ LIMITATION_TEXT: dict[LimitationCode, str] = {
         "N/A means FEMA marks the hazard 'Not Applicable' for that county (it is not modelled there). It is "
         "shown as N/A, never as 0 and never as missing data."
     ),
+    LimitationCode.NOT_COMPARABLE_COVERAGE: (
+        "Some hubs have weather values for fewer days of the period than others. Their values are shown with "
+        "their coverage but are not ranked, filtered or compared against better-covered hubs; nothing is "
+        "extrapolated or imputed."
+    ),
+    LimitationCode.PERIOD_CLIPPED: (
+        "The requested period extends beyond the latest available day; results cover the effective period "
+        "shown, not the full requested period."
+    ),
     LimitationCode.DESCRIPTIVE_NOT_TREND: (
         "Period-to-period changes are descriptive only, not statistically established trends."
     ),
@@ -151,6 +160,12 @@ class MetricDefinition:
     limitation_codes: tuple[LimitationCode, ...] = field(default=())
     allows_hazard: bool = False  # hazard optional: without one, the metric sums a category or all hazards
     hazard_basis: dict[HazardCode, tuple[str, str]] | None = None  # per-hazard (unit, record period)
+    # D34 comparability rule for ranking, filtering and "highest" (never imputation):
+    # "always" (release-based FEMA values); "equal_coverage" (counts, totals, extremes: only hubs with the
+    # same number of observed days as the best-covered hub); "min_coverage" (normalised values: each hub
+    # needs at least `min_coverage` of the period's days observed).
+    comparability: Literal["always", "equal_coverage", "min_coverage"] = "always"
+    min_coverage: float | None = None
 
     @property
     def hazard_param(self) -> Literal["required", "optional", "none"]:
@@ -466,8 +481,10 @@ WEATHER_SOURCE = "Open-Meteo ERA5"
 WEATHER_LIMITATIONS = (LimitationCode.MODELLED_WEATHER,)
 PERIOD_HELP = (
     "Weather metrics need 'period': either {start, end} as inclusive ISO dates, or {relative: "
-    "last_calendar_year | year_to_date | last_n_years (with n: the last n complete calendar years) | "
-    "last_n_days (with n)}. ERA5 data starts on 1940-01-01; values are modelled, not station-measured."
+    "last_calendar_year | year_to_date | last_n_years (with n: the last n complete calendar years, the "
+    "default for 'the last n years') | last_n_years_to_date (with n: n calendar years including the current "
+    "year so far) | last_n_days (with n: a rolling window ending yesterday)}. ERA5 data starts on "
+    "1940-01-01; values are modelled, not station-measured."
 )
 
 
@@ -489,7 +506,13 @@ WEATHER_SPECS: dict[str, WeatherMetricSpec] = {
 
 
 def _weather_definition(
-    metric_id: str, label: str, unit: str, decimals: int, description: str
+    metric_id: str,
+    label: str,
+    unit: str,
+    decimals: int,
+    description: str,
+    comparability: Literal["equal_coverage", "min_coverage"] = "equal_coverage",
+    min_coverage: float | None = None,
 ) -> MetricDefinition:
     return MetricDefinition(
         metric_id=metric_id,
@@ -503,6 +526,8 @@ def _weather_definition(
         release_based=False,
         decimals=decimals,
         limitation_codes=WEATHER_LIMITATIONS,
+        comparability=comparability,
+        min_coverage=min_coverage,
     )
 
 
@@ -521,6 +546,10 @@ REGISTRY.update(
             "%",
             2,
             "Snow days (snowfall > 0) as % of the days with a valid snowfall value in the period.",
+            # A share of observed days: comparable when nearly the whole period is observed (snow is
+            # seasonal, so a share over a partial window is not representative).
+            comparability="min_coverage",
+            min_coverage=0.95,
         ),
         "total_snowfall": _weather_definition(
             "total_snowfall",

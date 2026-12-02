@@ -139,6 +139,10 @@ export interface components {
         EventStatus: "ok" | "rejected" | "error" | "reused";
         /** Exclusion */
         Exclusion: {
+            /** Cells */
+            cells?: {
+                [key: string]: components["schemas"]["Cell"];
+            };
             /** Hub Id */
             hub_id: string;
             /** Reason */
@@ -213,7 +217,7 @@ export interface components {
          * @description Texts live in the Metric Registry (metrics.LIMITATION_TEXT).
          * @enum {string}
          */
-        LimitationCode: "BUILDING_INDEX_NOT_DISRUPTION" | "RELEASE_BASED_ESTIMATE" | "COUNTY_LEVEL_PROXY" | "POTENTIAL_HAZARD_OVERLAP" | "NOT_APPLICABLE_COUNTED_AS_ZERO" | "IFLD_DOMINANT" | "INCOMPLETE_DATA" | "DESCRIPTIVE_NOT_TREND" | "MODELLED_WEATHER" | "PARTIAL_COVERAGE" | "COUNTY_DOLLAR_SCALE" | "FREQUENCY_BASIS_DIFFERS" | "NOT_APPLICABLE_HAZARD";
+        LimitationCode: "BUILDING_INDEX_NOT_DISRUPTION" | "RELEASE_BASED_ESTIMATE" | "COUNTY_LEVEL_PROXY" | "POTENTIAL_HAZARD_OVERLAP" | "NOT_APPLICABLE_COUNTED_AS_ZERO" | "IFLD_DOMINANT" | "INCOMPLETE_DATA" | "DESCRIPTIVE_NOT_TREND" | "MODELLED_WEATHER" | "PARTIAL_COVERAGE" | "COUNTY_DOLLAR_SCALE" | "FREQUENCY_BASIS_DIFFERS" | "NOT_APPLICABLE_HAZARD" | "NOT_COMPARABLE_COVERAGE" | "PERIOD_CLIPPED";
         /** LimitationView */
         LimitationView: {
             code: components["schemas"]["LimitationCode"];

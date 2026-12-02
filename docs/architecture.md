@@ -85,6 +85,7 @@ backend/
     metrics.py            # Metric Registry: definitions, params, units, sources, limitations, calc fns
     engine.py             # Matrix engine (pure, deterministic)
     periods.py            # [M3] period resolution against the clock, grouping buckets (pure)
+    grounding.py          # [M2] D36 numerical grounding of the final answer (pure; used by the output validator)
     weather.py            # [M3] non-LLM weather orchestration: hubs + resolved periods -> cached fetch -> engine
     sources/              # the ONLY place that makes outbound HTTP (architecture test)
       __init__.py         # SourceError, SourceHttp, Transport
@@ -228,9 +229,11 @@ Errors use HTTP 4xx only for bad API input. Agent and run failures are reported 
 
 ```text
 PeriodSpec    = {start: date, end: date}
-              | {relative: "last_calendar_year" | "year_to_date" | "last_n_years" | "last_n_days", n?: int}
+              | {relative: "last_calendar_year" | "year_to_date" | "last_n_years" | "last_n_years_to_date"
+                           | "last_n_days", n?: int}
                 # [M3] one flat model (start?, end?, relative?, n?) with a validator enforcing exactly one form;
-                # last_n_years = the last n COMPLETE calendar years (2021–2025 on 2026-12-02);
+                # last_n_years = the last n COMPLETE calendar years (2021–2025 on 2026-12-02; D31 default);
+                # last_n_years_to_date = n calendar years ending with the current year so far (D31, M2);
                 # last_n_days = the n days ending yesterday; explicit dates are inclusive
 HubSelector   = {hub_ids?: [id], region?: "Midwest"|"Northeast"|"South"|"West",
                  filters?: [MetricFilter] (≤ 4; every filter must hold)}                       # [P2] filters (M2)
@@ -286,12 +289,16 @@ Matrix = {
 - **Filtering never drops data silently.** A hub whose filter value is `unavailable` goes to `excluded` with its reason.
 - `period_stats` are descriptive only. Every time series carries the limitation `DESCRIPTIVE_NOT_TREND` (P4).
 - [M3] **Weather columns** have key `<metric_id>:<period label>` (`snowfall_days:2025`, `total_snowfall:2021-2025`, `…:2025-03-01..2025-05-31`), `period` set and `dataset_version = "ERA5"`, so several periods of one metric fit in one comparison. A **time_series** has one row per hub × bucket (`period_label` `"2025"` or `"2025-03"`, buckets clipped to the period); its columns carry the whole period and `group_by`. `TimeSeriesContext = {group_by, period_labels, period_stats: [SeriesStats{hub_id, column, periods_with_value, first(_label), last(_label), change, min(_label), max(_label)}]}`. Weather results add `PARTIAL_COVERAGE` when a cell has 0 < valid < expected days, and `INCOMPLETE_DATA` when a cell is unavailable.
+- [M2 integration] **One calculation path:** FEMA and weather metrics go through `engine.column_for` / `cell_for` (dispatch by the registry source) over `SourceData {fema, weather, periods, requested}`, so rankings, comparisons and filters mix FEMA and weather freely (e.g. E15: rank by the FEMA index after a weather threshold). `compare_hubs` without `group_by` gives a comparison (several metrics and periods side by side); with `group_by` (weather metrics sharing one period) a time series, after the filters.
+- **Readable labels (D35):** keys stay `<metric_id>:<period label>`; `Column.label` reads e.g. "Snow days — 2025".
+- **Requested vs effective period (D33):** `Column.period` is the effective (clipped) period, `Column.requested_period` the requested one when it was clipped; such results carry `PERIOD_CLIPPED`. Coverage stays per cell; missing days are never 0.
+- **Comparability (D34):** each metric declares a rule in the Metric Registry (`MetricDefinition.comparability`): `always` (FEMA, release-based), `equal_coverage` (counts, totals, extremes: only hubs with as many observed days as the best-covered hub; equal partial coverage, e.g. year to date everywhere, is comparable), `min_coverage` (normalised shares; `snowfall_percentage` needs ≥ 95 % of the period's days). Non-comparable hubs are never ranked, never pass a filter and never appear in `ComparisonContext.highest`; they are listed in `excluded` (rankings, filters) with a reason and their cells (`Exclusion.cells`: value + coverage), or in `ComparisonContext.not_comparable` (comparisons, values still shown), with `NOT_COMPARABLE_COVERAGE`. No extrapolation or imputation. `RankingContext.ranked_count` is the number of ranked hubs before `limit`.
 - [M3] Normalised source models (not part of the API): `DailyWeather` (grid lat/lon, elevation, timezone, model, dates, values per `WeatherVariable`, nulls kept as null) and `WeatherAvailability` (onboarding probe result).
 
 **Typing rules (D24): typed, validated and extensible, never a generic bag.**
 - **Typed Pydantic models in `contracts.py`:**
   - `Matrix`, `Column`, `Row`, `Cell`, `Exclusion`, `HubSnapshot`, `SourceRef`, `Coverage`, `PeriodRange`.
-  - Enums for `kind`, `status`, `dimension`, `group_by` and `HazardCode`, and for limitation codes (defined in the Metric Registry; M2 adds `COUNTY_DOLLAR_SCALE`, `FREQUENCY_BASIS_DIFFERS` and `NOT_APPLICABLE_HAZARD`). The engine attaches codes from the metrics and cell statuses actually in the result: aggregate-only codes (`POTENTIAL_HAZARD_OVERLAP`, `NOT_APPLICABLE_COUNTED_AS_ZERO`, `IFLD_DOMINANT`) only to aggregates; `NOT_APPLICABLE_HAZARD` to per-hazard N/A cells; `INCOMPLETE_DATA` only for unavailable or Insufficient Data values (never for Not Applicable).
+  - Enums for `kind`, `status`, `dimension`, `group_by` and `HazardCode`, and for limitation codes (defined in the Metric Registry; M2 adds `COUNTY_DOLLAR_SCALE`, `FREQUENCY_BASIS_DIFFERS`, `NOT_APPLICABLE_HAZARD`, `NOT_COMPARABLE_COVERAGE` and `PERIOD_CLIPPED`). The engine attaches codes from the metrics and cell statuses actually in the result: aggregate-only codes (`POTENTIAL_HAZARD_OVERLAP`, `NOT_APPLICABLE_COUNTED_AS_ZERO`, `IFLD_DOMINANT`) only to aggregates; `NOT_APPLICABLE_HAZARD` to per-hazard N/A cells; `INCOMPLETE_DATA` only for unavailable or Insufficient Data values (never for Not Applicable).
   - **No free-form `dict[str, Any]` fields.**
 - **`context` is a discriminated union on `kind`:**
   - `RankingContext` (sort column, order, limit, dominant hazard per hub, filters);
@@ -322,7 +329,7 @@ Component = {type: "table"|"bar_chart"|"line_chart"|"metric_cards"|"breakdown", 
              columns?: [col_key], top_n?: int, sort?: {column, order}, hub_ids?: [id], title?: str}
 ```
 
-**The output validator** (`@agent.output_validator`) checks:
+**The output validator** (`@agent.output_validator`) checks (including D36 numerical grounding, `app/grounding.py`: every number and rank claim in the answer, premise check, caveats and component titles must be derivable from the cited evidence; see the module docstring for the accepted forms):
 - evidence IDs and their conversation scope;
 - that component types are compatible: `line_chart` needs `time_series`; `breakdown` needs `hub_breakdown`;
 - that referenced columns exist;

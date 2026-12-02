@@ -33,7 +33,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
 
-from app import engine, metrics, store, weather
+from app import engine, grounding, metrics, store, weather
 from app.config import Settings
 from app.contracts import (
     AgentAnswer,
@@ -47,6 +47,7 @@ from app.contracts import (
     Matrix,
     MetricInfo,
     MetricRequest,
+    PeriodRange,
     PeriodSpec,
     Region,
     RunError,
@@ -140,6 +141,7 @@ Numbers and evidence:
   of your own); numbers in your text must come from tool results you cite in evidence_ids.
 - State a rank or position ("3rd of 8", "highest") only when a tool reported it: rank_hubs ranks,
   analyze_hub index_rank / hazard_ranks, compare_hubs context.highest. Otherwise call rank_hubs first.
+  The final answer is checked: every number and rank must appear in the evidence you cite.
 - Show results with components that reference evidence ids (e.g. a table of E1).
   Do not repeat full tables in text.
 - To change only how earlier results are shown, reference the existing evidence id
@@ -167,12 +169,19 @@ Interpreting FEMA values (keep these four things apart):
 - Do not use or cite FEMA composite risk scores, risk ratings or national percentiles; they are not part of
   this product.
 Weather (Disruption Exposure, Open-Meteo ERA5):
-- Weather metrics need a period. Use relative tokens for relative wording ("last year" =
-  last_calendar_year, "the last five years" = last_n_years with n=5) and explicit start/end dates for named
-  years or dates; never compute relative dates yourself. Follow-ups keep the earlier metric and hubs unless
-  the user changes them. Weather values are modelled ERA5 reanalysis, not station measurements: say so, and
-  mention coverage when it is below 100%. If a period is unavailable (e.g. before 1940), explain the
-  availability instead of giving numbers.
+- Every weather analysis needs a period. Take it from the conversation first: a follow-up keeps the
+  period, metric and hubs already established (see the evidence index) unless the user changes them. If no
+  period is established and the question does not imply one, ask the user which period they mean (an answer
+  without numbers and without tool calls); never assume one silently, and don't ask when it is clear.
+- Map the user's intent to a period, not fixed wording: "last year" = last_calendar_year; "the last N years"
+  = last_n_years (the last N complete calendar years, the default); "the last N years including this year"
+  or "so far" = last_n_years_to_date or year_to_date; rolling windows ("the last 90 days") = last_n_days;
+  named years or dates = explicit start/end. Never compute relative dates yourself.
+- Weather values are modelled ERA5 reanalysis, not station measurements: say so. State coverage when it is
+  below 100% and say when a period was clipped; never present a partial period as complete. If a period is
+  unavailable (e.g. before 1940), explain the availability instead of giving numbers.
+- Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
+  lower than other hubs.
 - Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period); name the
   excluded hubs and their reasons. History by year or month: compare_hubs with group_by (weather only);
   the result is descriptive, not a statistically established trend.
@@ -264,7 +273,10 @@ def _check_group_by(
             "long-term estimates without a time dimension. Remove group_by (compare FEMA metrics without it, "
             "in a separate call from the grouped weather history)."
         )
-    ranges = {checked.periods[engine.period_key(r)].range for r in requests}
+    ranges = {
+        (checked.periods[engine.period_key(r)].start, checked.periods[engine.period_key(r)].end)
+        for r in requests
+    }
     if len(ranges) != 1:
         raise ModelRetry(
             "group_by needs one period shared by all metrics (e.g. last_n_years n=5 for every metric); "
@@ -328,7 +340,13 @@ async def _load_source_data(
             warnings.extend(n for n in period.notes if n not in warnings)
         warnings.extend(data.warnings)
     periods = {key: p.range for key, p in checked.periods.items()}
-    return engine.SourceData(fema=fema, weather=series, periods=periods), sources, warnings
+    requested = {
+        key: PeriodRange(start=p.start, end=p.requested_end)
+        for key, p in checked.periods.items()
+        if p.requested_end is not None
+    }
+    data = engine.SourceData(fema=fema, weather=series, periods=periods, requested=requested)
+    return data, sources, warnings
 
 
 def _request_payload(
@@ -462,7 +480,7 @@ async def _record(deps: Deps, kind: EventKind, status: EventStatus, **kw: Any) -
 
 
 async def _answer_problem(
-    deps: Deps, output: AgentAnswer, ids: list[str], found: dict[str, str]
+    deps: Deps, output: AgentAnswer, ids: list[str], found: dict[str, str], prompt: str | None = None
 ) -> str | None:
     unknown = [i for i in ids if i not in found]
     if unknown:
@@ -481,7 +499,40 @@ async def _answer_problem(
         bad_hubs = [h for h in component.hub_ids or [] if h not in row_ids]
         if bad_hubs:
             return f"Hubs {bad_hubs} are not in {component.evidence_id}."
-    return None
+    return _grounding_problem(deps, output, [Matrix.model_validate_json(found[i]) for i in ids], prompt)
+
+
+def _grounding_problem(
+    deps: Deps, output: AgentAnswer, cited: list[Matrix], prompt: str | None
+) -> str | None:
+    """D36: every number and rank claim in the text must come from the cited evidence (deterministic)."""
+    allowed = grounding.allowed_from(
+        cited,
+        extra_text=[prompt or "", metrics.PERIOD_HELP],
+        extra_values=[
+            len(deps.registry.list_active()),
+            len(metrics.HAZARD_LABELS),
+            len(metrics.CATEGORY_HAZARDS),
+        ],
+    )
+    text = "\n".join(
+        [
+            output.answer,
+            output.premise_check or "",
+            *output.caveats,
+            *(c.title or "" for c in output.components),
+        ]
+    )
+    claims = grounding.unsupported_claims(text, allowed)
+    if not claims:
+        return None
+    cited_ids = ", ".join(m.evidence_id or "?" for m in cited) or "none"
+    return (
+        f"Unsupported numbers or rank claims {claims[:6]}: they are not in the cited evidence ({cited_ids}). "
+        "Use only values, ranks and counts present in cited evidence (cite every evidence id you use); "
+        "never compute differences, ratios or ranks yourself. If you need a rank, call rank_hubs (or "
+        "analyze_hub); otherwise remove the claim."
+    )
 
 
 def _trace_hooks() -> Hooks:
@@ -819,7 +870,8 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         components must fit them."""
         ids = list(dict.fromkeys([*output.evidence_ids, *(c.evidence_id for c in output.components)]))
         found = await _db(store.get_evidence, ctx.deps.db_path, ctx.deps.conversation_id, ids)
-        problem = await _answer_problem(ctx.deps, output, ids, found)
+        prompt = ctx.prompt if isinstance(ctx.prompt, str) else None
+        problem = await _answer_problem(ctx.deps, output, ids, found, prompt)
         if problem:
             await _record(ctx.deps, EventKind.OUTPUT_REPAIR, EventStatus.REJECTED, error=problem)
             raise ModelRetry(problem)

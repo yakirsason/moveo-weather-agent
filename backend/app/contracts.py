@@ -78,6 +78,8 @@ class LimitationCode(StrEnum):
     COUNTY_DOLLAR_SCALE = "COUNTY_DOLLAR_SCALE"
     FREQUENCY_BASIS_DIFFERS = "FREQUENCY_BASIS_DIFFERS"
     NOT_APPLICABLE_HAZARD = "NOT_APPLICABLE_HAZARD"
+    NOT_COMPARABLE_COVERAGE = "NOT_COMPARABLE_COVERAGE"  # D34
+    PERIOD_CLIPPED = "PERIOD_CLIPPED"  # D33
 
 
 Region = Literal["Northeast", "Midwest", "South", "West"]
@@ -227,7 +229,8 @@ class Column(BaseModel):
     dimension: Dimension
     hazard: HazardCode | None = None
     category: Category | None = None
-    period: PeriodRange | None = None
+    period: PeriodRange | None = None  # effective period (after clipping)
+    requested_period: PeriodRange | None = None  # D33: set when the requested period was clipped
     group_by: GroupBy | None = None
     source: str
     dataset_version: str | None = None
@@ -265,6 +268,8 @@ class Row(BaseModel):
 class Exclusion(BaseModel):
     hub_id: HubId
     reason: str = Field(min_length=1)
+    # D34: the hub's values (with coverage) stay visible even when it is not ranked or filtered in
+    cells: dict[str, Cell] = Field(default_factory=dict)
 
 
 class DominantHazard(BaseModel):
@@ -287,6 +292,7 @@ class RankingContext(BaseModel):
     limit: int | None = Field(None, ge=1)
     dominant: dict[str, DominantHazard] = Field(default_factory=dict)  # hub_id -> dominant hazard
     filters: list[MetricFilter] = Field(default_factory=list)  # M2: numeric filters applied before ranking
+    ranked_count: int | None = Field(None, ge=0)  # hubs that received a rank (before `limit`)
 
 
 class HubListContext(BaseModel):
@@ -301,6 +307,8 @@ class ComparisonContext(BaseModel):
     highest: dict[str, list[str]] = Field(default_factory=dict)
     # aggregate column key -> hub_id -> dominant hazard of that hub's aggregate
     dominant: dict[str, dict[str, DominantHazard]] = Field(default_factory=dict)
+    # D34: column key -> hubs whose value is shown but not comparable (coverage); never in `highest`
+    not_comparable: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class SeriesStats(BaseModel):
@@ -391,6 +399,9 @@ class RelativePeriod(StrEnum):
     YEAR_TO_DATE = "year_to_date"
     LAST_N_YEARS = "last_n_years"  # the last n COMPLETE calendar years
     LAST_N_DAYS = "last_n_days"  # the n days ending yesterday
+    LAST_N_YEARS_TO_DATE = (
+        "last_n_years_to_date"  # D31: n calendar years ending with the current year to date
+    )
 
 
 class PeriodSpec(BaseModel):
@@ -401,7 +412,9 @@ class PeriodSpec(BaseModel):
     relative: RelativePeriod | None = Field(
         None, description="Relative period resolved by the server instead of explicit dates"
     )
-    n: int | None = Field(None, ge=1, description="Required for last_n_years / last_n_days")
+    n: int | None = Field(
+        None, ge=1, description="Required for last_n_years / last_n_days / last_n_years_to_date"
+    )
 
     @model_validator(mode="after")
     def _one_form(self) -> PeriodSpec:
@@ -418,7 +431,11 @@ class PeriodSpec(BaseModel):
             return self
         if self.relative is None:
             raise ValueError("a period needs start/end dates or a relative token")
-        needs_n = self.relative in (RelativePeriod.LAST_N_YEARS, RelativePeriod.LAST_N_DAYS)
+        needs_n = self.relative in (
+            RelativePeriod.LAST_N_YEARS,
+            RelativePeriod.LAST_N_DAYS,
+            RelativePeriod.LAST_N_YEARS_TO_DATE,
+        )
         if needs_n and self.n is None:
             raise ValueError(f"'{self.relative.value}' needs 'n'")
         if not needs_n and self.n is not None:

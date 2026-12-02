@@ -7,7 +7,7 @@
 | Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
 | M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Live golden ranking reproduced; 3 Gemini calls ($0.03); 261 tests pass on `main` |
-| M2 FEMA analytics + filters/top-N | **review** (M3 integration in progress) | `m2-fema-analytics` | All FEMA metrics, compare/analyze/get_metrics, filters + top-N, owner QA-01..03; check.py 6/6 PASS (321 tests); 4 Gemini calls ($0.136) |
+| M2 FEMA analytics + filters/top-N | **review** (M3 integrated, D31-D36) | `m2-fema-analytics` | FEMA metrics, compare/analyze/get_metrics, filters + top-N, QA-01..03; M3 weather unified into one dispatch (E15/E16), D34 comparability, D36 grounding validator; check.py 6/6 PASS (435 tests); integration live 9 Gemini calls ($0.204) |
 | M3 Historical weather + grouping/trends (critical path) | **review** | `m3-weather` | Weather client + year-chunk cache, periods, 6 weather metrics, ranking/comparison/time_series; Denver 2025 = 9.32 % live; compare_hubs wiring after M2 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
@@ -18,7 +18,7 @@
 
 ## Active work (one row per parallel track)
 - M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
-- M2 (worktree `m2-fema-analytics`): M2 committed; merging M3 from `main` and wiring weather into compare_hubs/filters, plus owner decisions D31-D36.
+- M2 (worktree `m2-fema-analytics`): M3 integration + D31-D36 committed on the branch; waiting for orchestrator review and merge.
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
 
 ## Next 3 actions
