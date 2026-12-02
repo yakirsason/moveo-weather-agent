@@ -16,10 +16,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from app import metrics
 from app.contracts import (
     AgentAnswer,
     Category,
     Cell,
+    CellStatus,
     Column,
     ComparisonContext,
     GroupBy,
@@ -79,6 +81,11 @@ class TurnObservation:
     tool_calls: list[ToolCall] = field(default_factory=list)
     model_requests: int = 0
     model_ms: int = 0
+    model_messages: int | None = None  # D68 (S2): messages the run added (None: not stored)
+    tool_call_sequence: list[list[str] | None] = field(default_factory=list)  # D68: tools per model response
+    output_repairs: list[dict[str, str | None]] = field(
+        default_factory=list
+    )  # D68: rejected outputs + reason
     evidence: dict[str, Matrix] = field(default_factory=dict)  # produced, reused or referenced in the run
     origins: dict[str, list[str]] = field(default_factory=dict)  # evidence id -> produced/reused/referenced
     produced_ids: list[str] = field(default_factory=list)
@@ -211,13 +218,66 @@ def _label(spec: Spec) -> str:
     return text + (f"@{spec['period']}" if spec.get("period") else "")
 
 
-def _column_matches(column: Column, spec: Spec, row_hazard: HazardCode | None = None) -> bool:
-    if column.metric_id != spec["metric_id"]:
-        return False
+# D68 (S3): a category the registry defines as exactly one hazard (e.g. Hurricane = HRCN) states the same FEMA
+# quantity as that hazard: the category's building-loss index equals the hazard's building loss rate, and a
+# category's expected annual loss equals the hazard's. Multi-hazard categories (Flood = IFLD + CFLD) never do.
+_CATEGORY_TO_HAZARD_METRIC = {
+    "aggregate_building_loss_rate": "building_loss_rate",
+    "building_expected_annual_loss": "building_expected_annual_loss",
+}
+EXACT, EQUIVALENT = "exact", "equivalent"
+
+
+def _single_hazard(category: str | None) -> str | None:
+    """The one hazard of a single-hazard category in the Metric Registry, else None."""
+    if category is None:
+        return None
+    hazards = metrics.CATEGORY_HAZARDS.get(Category(category), ())
+    return hazards[0].value if len(hazards) == 1 else None
+
+
+def _canonical(
+    metric_id: str, hazard: str | None, category: str | None
+) -> tuple[str, str | None, str | None]:
+    """(metric, hazard, category) with a single-hazard category rewritten as its hazard (D68, S3)."""
+    single = _single_hazard(category)
+    if single is not None and hazard is None and metric_id in _CATEGORY_TO_HAZARD_METRIC:
+        return _CATEGORY_TO_HAZARD_METRIC[metric_id], single, None
+    return metric_id, hazard, category
+
+
+def _column_match(column: Column, spec: Spec, row_hazard: HazardCode | None = None) -> str | None:
+    """EXACT when the column is spec's metric/hazard/category, EQUIVALENT when it differs only by a
+    single-hazard category standing for its hazard (D68, S3), else None."""
     hazard = column.hazard or row_hazard  # hub_breakdown rows carry the hazard
-    if (hazard.value if hazard else None) != spec.get("hazard"):
-        return False
-    return (column.category.value if column.category else None) == spec.get("category")
+    mine = (
+        column.metric_id,
+        hazard.value if hazard else None,
+        column.category.value if column.category else None,
+    )
+    wanted = (spec["metric_id"], spec.get("hazard"), spec.get("category"))
+    if mine == wanted:
+        return EXACT
+    if _canonical(*mine) == _canonical(*wanted):
+        return EQUIVALENT
+    return None
+
+
+def _column_matches(column: Column, spec: Spec, row_hazard: HazardCode | None = None) -> bool:
+    return _column_match(column, spec, row_hazard) is not None
+
+
+def _equivalent_cell_ok(cell: Cell) -> bool:
+    """An equivalent (single-hazard category) cell counts only as a real value: a category total of 0 can
+    stand for a Not Applicable hazard (counted as 0 in aggregates, D10), which the hazard itself never is."""
+    return cell.status == CellStatus.VALUE
+
+
+def _equivalent_column_ok(matrix: Matrix, column: Column, spec: Spec) -> bool:
+    """An exact column always qualifies; an equivalent one only when every cell in it is a real value."""
+    if _column_match(column, spec) != EQUIVALENT:
+        return True
+    return all(_equivalent_cell_ok(r.cells[column.key]) for r in matrix.rows if column.key in r.cells)
 
 
 def _period_matches(column: Column, period_label: str | None, period: tuple[date, date] | None) -> bool:
@@ -258,12 +318,13 @@ def find_cells(pool: Mapping[str, Matrix], spec: Spec) -> list[Found]:
     for eid, matrix in pool.items():
         for column in matrix.columns:
             for line in _lines(matrix):
-                if line.hub_id != spec["hub_id"] or not _column_matches(column, spec, line.hazard):
+                match = _column_match(column, spec, line.hazard)
+                if line.hub_id != spec["hub_id"] or match is None:
                     continue
                 if not _period_matches(column, line.period_label, period):
                     continue
                 cell = line.cells.get(column.key)
-                if cell is not None:
+                if cell is not None and (match == EXACT or _equivalent_cell_ok(cell)):
                     found.append(Found(eid, column.unit, cell))
         found += _breakdown_cells(eid, matrix, spec)
     return found
@@ -329,7 +390,7 @@ def ordering_evidence(pool: Mapping[str, Matrix], by: Spec, ctx: ScoreContext) -
             (c for c in matrix.columns if _column_matches(c, by) and _period_matches(c, None, period)),
             None,
         )
-        if column is None:
+        if column is None or not _equivalent_column_ok(matrix, column, by):
             continue
         covered = {r.hub_id for r in matrix.rows} | {e.hub_id for e in matrix.excluded}
         limited = isinstance(matrix.context, RankingContext) and matrix.context.limit is not None
@@ -554,6 +615,8 @@ def _rule_ranks(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[R
             if matrix.kind == MatrixKind.TIME_SERIES:
                 continue
             for column in (c for c in matrix.columns if _column_matches(c, spec) and c.period is None):
+                if not _equivalent_column_ok(matrix, column, spec):
+                    continue
                 rank = _rank_in(matrix, column, spec["hub_id"])
                 if rank is not None:
                     seen.append((eid, rank))
@@ -829,11 +892,31 @@ def _rule_forbidden_percentages(expect: Spec, obs: TurnObservation) -> list[Rule
     return results
 
 
+# D68 (S1): Markdown emphasis markers around a number ("**113** freezing days", "_113_ days") are removed
+# before narrative-number matching only: `*` runs anywhere, `_` only where it is not inside a word, so
+# identifiers such as FEMA field names keep their underscores. Required and forbidden patterns still match the
+# raw text.
+EMPHASIS_RE = re.compile(r"\*+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
+
+
+def strip_emphasis(text: str) -> str:
+    return EMPHASIS_RE.sub("", text)
+
+
 def _rule_text(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[RuleResult]:
     text, results = obs.text, []
+    alternatives = {a["mention"]: a for a in expect.get("mention_alternatives", [])}
     for pattern in expect.get("required_mentions", []):
         hit = re.search(pattern, text, re.IGNORECASE)
-        results.append(RuleResult(f"mentions /{pattern}/", PASS if hit else FAIL, "" if hit else "not found"))
+        detail, shown = ("" if hit else "not found"), None
+        alt = alternatives.get(pattern) or {}
+        if not hit and alt.get("satisfied_by_displayed_ranking"):
+            # D68 (R2, QA-05): the hub may be visible in a displayed ranking component of the case's
+            # `ordered_by` metric, within the top N the case requires, instead of being named in prose.
+            shown = _displayed_ranking_with_hub(obs, expect, alt["satisfied_by_displayed_ranking"], ctx)
+            detail = f"shown in component {shown}" if shown else detail
+        ok = bool(hit) or shown is not None
+        results.append(RuleResult(f"mentions /{pattern}/", PASS if ok else FAIL, detail))
     for scope, patterns in (
         ("forbidden", expect.get("forbidden_patterns", [])),
         ("global_forbidden", ctx.global_forbidden),
@@ -843,9 +926,10 @@ def _rule_text(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[Ru
             detail = f"matched: ...{_snippet(hit, text)}..." if hit else ""
             results.append(RuleResult(f"{scope} /{pattern}/", FAIL if hit else PASS, detail))
     results += _rule_forbidden_percentages(expect, obs)
+    plain = strip_emphasis(text)
     for spec in expect.get("narrative_numbers", []):
         name = f"narrative number {_fmt(spec['value'])} /{spec['unit_pattern']}/"
-        ok = narrative_number_satisfied(dict(spec), text)
+        ok = narrative_number_satisfied(dict(spec), plain)
         detail = ""
         if not ok and spec.get("satisfied_by_displayed_exclusion"):
             # D64 (QA-05): the number may be shown in a displayed component instead of being restated in
@@ -855,7 +939,7 @@ def _rule_text(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[Ru
             )
             ok, detail = shown is not None, f"shown in component {shown}" if shown else ""
         if not ok:
-            detail = f"numbers in text: {[_fmt(n) for n, _ in parse_numbers(text)][:20]}"
+            detail = f"numbers in text: {[_fmt(n) for n, _ in parse_numbers(plain)][:20]}"
         results.append(RuleResult(name, PASS if ok else FAIL, detail))
     return results
 
@@ -867,6 +951,33 @@ def _displayed_exclusion_with_value(obs: TurnObservation, hub_id: str, value: fl
     for component in obs.run_view.components:
         for exclusion in component.excluded:
             if exclusion.hub_id == hub_id and any(n == value for n, _ in parse_numbers(exclusion.reason)):
+                return component.evidence_id
+    return None
+
+
+def _displayed_ranking_with_hub(
+    obs: TurnObservation, expect: Spec, spec: Spec, ctx: ScoreContext
+) -> str | None:
+    """D68 (R2): the evidence id of a displayed component that orders the hubs by the case's `ordered_by`
+    metric with `spec['hub_id']` within the first `spec['within_top']` positions, where the order down to that
+    hub equals the case's expected order and that hub and every hub above it are visible in the component."""
+    by = expect.get("ordered_by")
+    if obs.run_view is None or not by:
+        return None
+    hub_id, within_top = spec["hub_id"], spec["within_top"]
+    expected = list(expect.get("ordered_hubs") or [])
+    for component in obs.run_view.components:
+        matrix = obs.evidence.get(component.evidence_id)
+        if matrix is None:
+            continue
+        shown = {row.hub_id for row in component.rows}
+        for found in ordering_evidence({component.evidence_id: matrix}, by, ctx):
+            if hub_id not in found.order[:within_top]:
+                continue
+            above = found.order[: found.order.index(hub_id) + 1]
+            if expected and above != expected[: len(above)]:
+                continue
+            if set(above) <= shown:
                 return component.evidence_id
     return None
 

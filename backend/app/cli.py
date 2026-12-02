@@ -109,9 +109,11 @@ def _run_evals(args: argparse.Namespace) -> int:
         max_cost=args.max_cost,
         force=args.force,
         cost_per_call=args.cost_per_call,
+        cases_file=args.cases_file,
     )
     if args.dry_run:
         plan = runner.dry_run_plan(options)
+        print(f"Cases file: {plan['cases_file']}")
         for chain in plan["chains"]:
             turns = " -> ".join(
                 t["case_id"] + ("" if t["counted"] else "(setup)") + ("" if t["runs"] else "(skip)")
@@ -135,6 +137,8 @@ def _run_evals(args: argparse.Namespace) -> int:
         )
         return 2
     print(f"Model: {settings.model_id}  repeats={options.repeats}  max_cost={options.max_cost}")
+    if options.cases_file:
+        print(f"Cases file: {options.cases_file}")
     report = runner.run_evals(options, settings=settings)
     json_path, md_path = runner.write_report(report, REPORTS_DIR)
     s = report["summary"]
@@ -160,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--dry-run", action="store_true", help="List conversations and estimated calls only")
     ev.add_argument("--force", action="store_true", help="Also run cases that are not ready yet")
     ev.add_argument("--cost-per-call", type=float, default=0.02, help="USD estimate before costs are known")
+    ev.add_argument(
+        "--cases-file", default=None, help="Cases JSON to run (default: evals/product_cases.json)"
+    )
     wc = sub.add_parser("warm-cache", help="Pre-fetch source data into the source cache")
     wc.add_argument("--years", help="Extra Open-Meteo year range, e.g. 2015-2025")
     wc.add_argument("--no-eval-years", action="store_true", help="Skip the years the evaluation cases need")

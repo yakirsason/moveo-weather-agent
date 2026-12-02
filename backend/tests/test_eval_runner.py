@@ -1133,3 +1133,297 @@ def test_parallel_reports_in_the_same_second_never_overwrite_each_other(
     assert paths[0].name == "evals-20261202T180650Z-gemini-3.5-flash-lite-HIGH.json"
     assert paths[2].name == "evals-20261202T180650Z-gemini-3.5-flash-lite-HIGH-2.json"
     assert json.loads(paths[0].read_text(encoding="utf-8"))["model_id"] == "google:gemini-3.5-flash-lite"
+
+
+# ------------------------------------------------------------------------- D68 scorer and rule fixes (M8f)
+# Every rule change has positive examples (live answers the audit classed as evaluation defects) and
+# negative examples (genuinely wrong answers from the saved reports, docs/audit/eval-audit-2026-12-02.md)
+# that still fail.
+
+E09_LIVE_BOLD = (  # C14 (Sonnet MEDIUM) E09: correct, the number in bold
+    "Detroit has the highest winter building-loss index of the four Midwest hubs, at 0.000721 %/yr, and it "
+    "was driven mainly by Ice Storm. Detroit had **113** freezing days in 2025. Minneapolis had the most "
+    "freezing days among the Midwest hubs, with 134."
+)
+
+
+def test_d68_s1_bold_numbers_count_as_narrative_numbers() -> None:
+    """S1: Markdown emphasis around a number no longer hides it from the unit pattern (C5, C6, C14 E09)."""
+    e09 = CASES["E09"]
+    rule = "narrative number 113"
+    for text in (
+        E09_LIVE_BOLD,
+        "Detroit recorded *113* freezing days.",
+        "Detroit had __113__ freezing days.",
+    ):
+        assert statuses(score_turn(e09, observe({}, text=text), ctx()), rule) == {PASS}, text
+    for wrong in (
+        "Detroit had **112** freezing days in 2025.",  # another number
+        "Detroit had **113** snow days in 2025.",  # another quantity
+        "Detroit had **1130** freezing days in 2025.",  # never a substring
+        "Detroit had freezing days in 2025.",  # no number
+    ):
+        assert statuses(score_turn(e09, observe({}, text=wrong), ctx()), rule) == {FAIL}, wrong
+
+
+def test_d68_s1_identifiers_keep_underscores_and_forbidden_patterns_use_raw_text() -> None:
+    from evals.scoring import strip_emphasis
+
+    assert strip_emphasis("**113** and _45_ days") == "113 and 45 days"
+    assert strip_emphasis("HRCN_EALR and TRND_ALR_NPCTL") == "HRCN_EALR and TRND_ALR_NPCTL"
+    results = score_turn(CASES["E09"], observe({}, text="**HRCN_EALR** is 12 for Detroit."), ctx())
+    assert FAIL in statuses(results, "global_forbidden")
+
+
+def _category_comparison(categories: dict[str, dict[str, float]], status: CellStatus | None = None) -> Matrix:
+    cols = {c: column(category=c) for c in categories}
+    hubs = list(next(iter(categories.values())))
+    rows = []
+    for hub in hubs:
+        cells = {
+            col.key: Cell(value=categories[c][hub], status=status or CellStatus.VALUE)
+            for c, col in cols.items()
+        }
+        rows.append(Row(hub_id=hub, hub_name=NAMES[hub], cells=cells))
+    return Matrix(
+        kind=MatrixKind.COMPARISON,
+        columns=list(cols.values()),
+        rows=rows,
+        context={"kind": "comparison"},
+        generated_at=NOW,
+    )
+
+
+def _e02_value(hub: str, hazard: str) -> float:
+    return next(
+        v["value"] for v in CASES["E02"]["expect"]["values"] if (v["hub_id"], v["hazard"]) == (hub, hazard)
+    )
+
+
+def _e02_categories() -> dict[str, dict[str, float]]:
+    """The C2 E02 evidence: the Hurricane and Flood category indices (Flood = IFLD + CFLD, merged)."""
+    hubs = ("miami", "houston")
+    return {
+        "Hurricane": {h: _e02_value(h, "HRCN") for h in hubs},
+        "Flood": {h: _e02_value(h, "IFLD") + _e02_value(h, "CFLD") for h in hubs},
+    }
+
+
+def test_d68_s3_single_hazard_category_equals_its_hazard_but_a_merged_category_never_does() -> None:
+    """S3: the Hurricane category is HRCN only, so its index cell is the HRCN building loss rate (C2 E02);
+    the Flood category (IFLD + CFLD) never satisfies a per-hazard rule: C2/X1 E02 still fail."""
+    e02 = CASES["E02"]
+    results = score_turn(e02, observe({"E1": _category_comparison(_e02_categories())}), ctx())
+    hrcn = [r for r in results if "HRCN" in r.rule]
+    assert hrcn and {r.status for r in hrcn} == {PASS}, hrcn
+    for hazard in ("IFLD", "CFLD"):
+        flood = [r for r in results if hazard in r.rule and r.rule.startswith(("value", "pairwise"))]
+        assert flood and {r.status for r in flood} == {FAIL}, flood
+    assert turn_status(results) == FAIL
+
+
+def test_d68_s3_needs_a_real_value_and_the_exact_single_hazard() -> None:
+    """A category total of 0 (it may stand for a Not Applicable hazard, D10) is not the hazard's value; a
+    wrong value or order still fails; the Winter category (three hazards) never matches one winter hazard."""
+    e02 = CASES["E02"]
+    miami_rule, pair_rule = "value miami/building_loss_rate/HRCN", "pairwise building_loss_rate/HRCN"
+    zero = _category_comparison({"Hurricane": {"miami": 0.0, "houston": 0.0}}, CellStatus.ZERO)
+    assert statuses(score_turn(e02, observe({"E1": zero}), ctx()), miami_rule) == {FAIL}
+    wrong = _category_comparison({"Hurricane": {"miami": 0.09, "houston": _e02_value("houston", "HRCN")}})
+    assert statuses(score_turn(e02, observe({"E1": wrong}), ctx()), miami_rule) == {FAIL}
+    swapped = _category_comparison({"Hurricane": {"miami": 0.04, "houston": 0.05}})
+    assert statuses(score_turn(e02, observe({"E1": swapped}), ctx()), pair_rule) == {FAIL}
+    hurricane = _category_comparison({"Hurricane": _e02_categories()["Hurricane"]})
+    assert statuses(score_turn(e02, observe({"E1": hurricane}), ctx()), pair_rule) == {PASS}
+    spec = {"hub_id": "detroit", "metric_id": "building_loss_rate", "hazard": "WNTW", "value": 0.0001,
+            "unit": "%/yr", "tolerance": 1e-9, "tolerance_kind": "relative"}  # fmt: skip
+    winter_index = _category_comparison({"Winter": {"detroit": 0.0001}})
+    assert statuses(score_turn(case(values=[spec]), observe({"E1": winter_index}), ctx()), "value ") == {FAIL}
+
+
+E03_LIVE_REANALYSIS = (  # C5 (gemini-3.6-flash LOW) E03
+    "In 2025 (January 1, 2025 to December 31, 2025), **9.32%** of days in Denver had snowfall.\n\nThe table "
+    "shows the disruption exposure metric for Denver over the complete 2025 calendar year based on "
+    "Open-Meteo ERA5 reanalysis data. All 365 expected days were covered."
+)
+
+
+def test_d68_r1_e03_accepts_reanalysis_as_the_modelled_disclosure() -> None:
+    """R1: 'ERA5 reanalysis' discloses modelled data (C5, C6 E03); ERA5 is still required, and answers with
+    neither disclosure (the C7 and C10 E03 setup turns) still fail."""
+    e03, rule = CASES["E03"], "mentions /modell?ed|reanalysis/"
+    evidence = {"E1": _snow_matrix("snowfall_percentage", 34 / 365 * 100)}
+    passed = score_turn(e03, observe(evidence, text=E03_LIVE_REANALYSIS), ctx())
+    assert turn_status(passed) == PASS, [r for r in passed if r.status == FAIL]
+    modeled = "Modeled (ERA5) data: 9.32% of 2025 days had snowfall."
+    assert statuses(score_turn(e03, observe(evidence, text=modeled), ctx()), rule) == {PASS}
+    for text in (
+        "In Denver, 9.32% of days in 2025 had snowfall.",  # C7 E03 setup
+        "About 9.32% of days in Denver in 2025 had measurable snowfall (daily snowfall above zero).",  # C10
+    ):
+        results = score_turn(e03, observe(evidence, text=text), ctx())
+        assert statuses(results, rule) == {FAIL} and statuses(results, "mentions /ERA5/") == {FAIL}, text
+    modelled_only = "In 2025, 9.32% of days in Denver had modelled snowfall."  # C15: R1b is not implemented
+    assert statuses(score_turn(e03, observe(evidence, text=modelled_only), ctx()), "mentions /ERA5/") == {
+        FAIL
+    }
+
+
+def _severe_storm_ranking(order: list[str] | None = None) -> Matrix:
+    rest = {"st_louis": 0.02, "chicago": 0.019, "houston": 0.01, "detroit": 0.009, "miami": 0.001}
+    values = golden_values("E10") | rest
+    if order is not None:  # the same values assigned in another order
+        values = dict(zip(order, sorted(values.values(), reverse=True), strict=True))
+    return ranking(values, column(category="Severe Storm"))
+
+
+E10_LIVE_LEADERS = (  # C11 (Haiku MEDIUM) E10, shown with a bar chart of the full ranking
+    "Denver has the highest severe-storm building-loss index of the eight hubs, followed by Dallas, and the "
+    "two are well ahead of the rest. Denver's severe-storm index is driven mainly by Hail, and Dallas's by "
+    "Hail as well; for most other hubs Tornado dominates."
+)
+
+
+@pytest.mark.parametrize("kind", ["table", "bar_chart"])
+def test_d68_r2_e10_third_hub_may_be_shown_in_a_displayed_ranking(kind: str) -> None:
+    """R2 (QA-05): Minneapolis, 3rd, is visible in a displayed Severe Storm ranking (C4 table, C11 bar chart);
+    Denver and Dallas must still be named in prose."""
+    e10, rule = CASES["E10"], "mentions /minneapolis/"
+    for top_n in (None, 3):
+        component = TableComponent(type=kind, evidence_id="E1", top_n=top_n)
+        shown = observe({"E1": _severe_storm_ranking()}, text=E10_LIVE_LEADERS, components=[component])
+        results = score_turn(e10, shown, ctx())
+        assert statuses(results, rule) == {PASS}
+        assert turn_status(results) == PASS, [r for r in results if r.status == FAIL]
+
+
+def test_d68_r2_negative_examples_still_fail() -> None:
+    e10, rule = CASES["E10"], "mentions /minneapolis/"
+    full = {"E1": _severe_storm_ranking()}
+
+    def mention(components: list[TableComponent], evidence: dict | None = None) -> set[str]:
+        obs = observe(evidence or full, text=E10_LIVE_LEADERS, components=components)
+        return statuses(score_turn(e10, obs, ctx()), rule)
+
+    assert mention([]) == {FAIL}, "not displayed"
+    assert mention([TableComponent(evidence_id="E1", top_n=2)]) == {FAIL}, "cut off above Minneapolis"
+    assert mention([TableComponent(evidence_id="E1", hub_ids=["minneapolis"])]) == {FAIL}, "rank not visible"
+    fourth = ["denver", "dallas", "st_louis", "minneapolis", "chicago", "houston", "detroit", "miami"]
+    assert mention([TableComponent(evidence_id="E1")], {"E1": _severe_storm_ranking(fourth)}) == {FAIL}
+    overall = {"E1": ranking(golden_values("E07") | REST_OF_E07)}  # the overall index: Minneapolis 7th
+    assert mention([TableComponent(evidence_id="E1")], overall) == {FAIL}, "another metric"
+    no_dallas = observe(full, text="Denver leads.", components=[TableComponent(evidence_id="E1")])
+    assert statuses(score_turn(e10, no_dallas, ctx()), "mentions /dallas/") == {FAIL}, "leaders stay in prose"
+    blank = observe(full, text="", components=[], status=RunStatus.PARTIAL)  # C2 E10: output retries
+    assert turn_status(score_turn(e10, blank, ctx())) == FAIL
+
+
+def _midwest(metric_id: str, values: dict[str, float], period: PeriodRange = Y2025) -> Matrix:
+    return ranking(values, column(metric_id, unit="days", period=period))
+
+
+def test_d68_r4_e01_accepts_2025_freezing_days_in_the_verified_order() -> None:
+    """R4: 2025 freezing days are a valid D8 disruption-exposure answer; the order and values are the
+    research goldens (Minneapolis 134 > Detroit 113 > Chicago 104 > St. Louis 82)."""
+    e01 = CASES["E01"]
+    good = _midwest("freezing_days", golden_values("E01", 4))
+    text = (
+        "By 2025 freezing days (disruption exposure) Minneapolis leads; by building loss (physical) Detroit."
+    )
+    results = score_turn(e01, observe({"E1": good}, text=text), ctx())
+    assert statuses(results, "ordered_hubs_by_metric freezing_days") == {PASS}
+    assert turn_status(results) == PASS, [r for r in results if r.status == FAIL]
+
+
+def test_d68_r4_negative_examples_still_fail() -> None:
+    """A wrong freezing-days order fails; a multi-year window (C4: 2021-2025) has no verified golden and is
+    not accepted; the physical/asset mention stays required (C4, C11, C15)."""
+    e01 = CASES["E01"]
+    text = "Disruption exposure by freezing days; physical asset risk differs."
+    swapped = golden_values("E01", 4) | {"detroit": 104.0, "chicago": 113.0}
+    results = score_turn(e01, observe({"E1": _midwest("freezing_days", swapped)}, text=text), ctx())
+    assert FAIL in statuses(results, "ordered_hubs_by_metric freezing_days")
+    five_years = PeriodRange(start=date(2021, 1, 1), end=date(2025, 12, 31))
+    multi = {"minneapolis": 700.0, "detroit": 600.0, "chicago": 550.0, "st_louis": 450.0}
+    results = score_turn(e01, observe({"E1": _midwest("freezing_days", multi, five_years)}, text=text), ctx())
+    assert any(r.status == FAIL and "none of the expected metrics" in r.detail for r in results)
+    no_physical = "Minneapolis has the most freezing days in 2025 (disruption exposure)."
+    good = _midwest("freezing_days", golden_values("E01", 4))
+    results = score_turn(e01, observe({"E1": good}, text=no_physical), ctx())
+    assert statuses(results, "mentions /physical") == {FAIL}
+
+
+# ------------------------------------------------------------------------------- D68 report completeness (S2)
+
+
+def scripted_repair(prompt: str, returned: list[str], info: AgentInfo, retries: int) -> ModelResponse:
+    """E10 with one rejected output (an unknown evidence id) before the accepted answer."""
+    text = "Denver, Dallas and Minneapolis lead."
+    if not returned:
+        return call(
+            "rank_hubs", {"metric": {"metric_id": "aggregate_building_loss_rate", "category": "Severe Storm"}}
+        )
+    if retries == 0:
+        return final(info, text, ["E9"], [{"type": "table", "evidence_id": "E9"}])
+    return final(info, text, ["E1"], [{"type": "bar_chart", "evidence_id": "E1", "top_n": 3}])
+
+
+def test_d68_s2_report_keeps_repairs_cells_view_options_and_the_call_sequence(tmp_path: Path) -> None:
+    report = _run(tmp_path, runner.EvalOptions(case_ids=["E10"], repeats=1), script=scripted_repair)
+    run = report["cases"][0]["runs"][0]
+    assert run["status"] == PASS, run["failures"]
+    assert [r["status"] for r in run["output_repairs"]] == ["rejected"]
+    assert "Unknown evidence ids ['E9']" in run["output_repairs"][0]["error"]
+    assert run["tool_call_sequence"][0] == ["rank_hubs"] and len(run["tool_call_sequence"]) == 3
+    assert run["model_messages"] and run["model_messages"] >= 6
+    evidence = run["evidence"][0]
+    assert len(evidence["rows"]) == evidence["row_count"] == 8
+    key = "aggregate_building_loss_rate:severe_storm"
+    assert evidence["rows"][0]["cells"][key]["status"] == "value"
+    assert evidence["rows"][0]["cells"][key]["value"] == evidence["rows"][0]["value"]
+    assert evidence["rows"][0]["rank"] == 1
+    component = run["components"][0]
+    assert component["type"] == "bar_chart" and component["top_n"] == 3 and component["hub_ids"] is None
+    assert [r["hub_id"] for r in component["rows_shown"]] == ["denver", "dallas", "minneapolis"]
+    assert component["excluded"] == []
+
+
+def test_d68_s2_evidence_summary_keeps_every_column_and_excluded_cells() -> None:
+    freezing = column("freezing_days", unit="days", period=Y2025)
+    index = column()
+    rows = [
+        Row(hub_id=h, hub_name=NAMES[h], rank=i + 1, cells={index.key: cell(v), freezing.key: cell(d)})
+        for i, (h, v, d) in enumerate([("st_louis", 0.1419, 82.0), ("denver", 0.1355, 110.0)])
+    ]
+    dallas = Exclusion(hub_id="dallas", reason="29 freezing days, not > 30", cells={freezing.key: cell(29)})
+    matrix = Matrix(
+        kind=MatrixKind.RANKING,
+        columns=[index, freezing],
+        rows=rows,
+        context=RankingContext(sort_column=index.key),
+        excluded=[dallas],
+        generated_at=NOW,
+    )
+    summary = runner._evidence_summary(observe({"E1": matrix}))[0]
+    assert summary["rows"][1]["cells"][freezing.key]["value"] == 110.0
+    assert summary["excluded"][0]["cells"][freezing.key]["value"] == 29
+
+
+# ------------------------------------------------------------------------------- D68 --cases-file
+
+SYNTHETIC = Path(__file__).parent / "fixtures" / "synthetic_cases.json"
+
+
+def test_d68_cases_file_is_run_and_recorded(tmp_path: Path) -> None:
+    report = _run(tmp_path, runner.EvalOptions(repeats=1, cases_file=str(SYNTHETIC)))
+    assert report["cases_file"] == str(SYNTHETIC.resolve())
+    assert [c["id"] for c in report["cases"]] == ["S01"] and report["cases"][0]["status"] == PASS
+    assert "synthetic_cases.json" in runner.render_markdown(report)
+    default = runner.dry_run_plan(runner.EvalOptions(repeats=1), caps=EVERYTHING)
+    assert default["cases_file"].endswith("product_cases.json")
+
+
+def test_d68_cli_dry_run_with_a_cases_file(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["run-evals", "--dry-run", "--repeats", "1", "--cases-file", str(SYNTHETIC)]) == 0
+    out = capsys.readouterr().out
+    assert "synthetic_cases.json" in out and "S01" in out and "E01" not in out

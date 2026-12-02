@@ -31,7 +31,7 @@ from app.config import Settings
 from app.contracts import AgentAnswer, LimitationCode, Matrix, RunView, UsageView
 from app.main import create_app
 from app.usage import estimate_cost_usd
-from evals.goldens import load_cases
+from evals.goldens import CASES_PATH, load_cases
 from evals.scoring import (
     FAIL,
     NOT_READY,
@@ -58,6 +58,7 @@ class EvalOptions:
     max_cost: float | None = None  # USD; stop before a chain would exceed it
     force: bool = False  # also run cases that are not ready (their affected rules become not_ready)
     cost_per_call: float = DEFAULT_COST_PER_CALL
+    cases_file: str | None = None  # D68: None = evals/product_cases.json
 
 
 # =========================================================================== capabilities
@@ -235,6 +236,16 @@ def _event_args(payload_json: str | None) -> tuple[str | None, str | None]:
     return payload_json, None
 
 
+def _requested_tools(payload_json: str | None) -> list[str] | None:
+    """The tool calls (function and output tools) one model response asked for, from its trace event."""
+    try:
+        data = json.loads(payload_json or "")
+    except ValueError:
+        return None
+    tools = data.get("tool_calls") if isinstance(data, dict) else None
+    return [str(t) for t in tools] if isinstance(tools, list) else None
+
+
 def collect_observation(
     db_path: Path,
     case_id: str,
@@ -256,11 +267,19 @@ def collect_observation(
     run = store.get_run(db_path, view.run_id)
     if run is not None and run["answer_json"]:
         obs.answer = AgentAnswer.model_validate_json(run["answer_json"])
+    if run is not None and run["model_messages_json"]:
+        try:
+            obs.model_messages = len(json.loads(run["model_messages_json"]))
+        except ValueError:
+            obs.model_messages = None
     origins: dict[str, list[str]] = {}
     for e in store.list_events(db_path, view.run_id):
         if e["kind"] == "model_request":
             obs.model_requests += 1
             obs.model_ms += e["duration_ms"] or 0
+            obs.tool_call_sequence.append(_requested_tools(e["payload_json"]))
+        if e["kind"] == "output_repair":  # D68 (S2): rejected outputs keep their reason
+            obs.output_repairs.append({"status": e["status"], "error": e["error"]})
         if e["kind"] not in ("tool_call", "tool_validation"):
             continue
         args, reused = _event_args(e["payload_json"])
@@ -286,7 +305,13 @@ def collect_observation(
 # =========================================================================== report entries
 
 
+def _cells(cells: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    return {key: {"value": c.value, "status": c.status.value} for key, c in cells.items()}
+
+
 def _evidence_summary(obs: TurnObservation) -> list[dict[str, Any]]:
+    """Every evidence matrix of the run: all rows and all cells (D68, S2); `value` keeps the first column's
+    value for readers of earlier reports."""
     out = []
     for eid, matrix in obs.evidence.items():
         first = matrix.columns[0].key if matrix.columns else None
@@ -301,13 +326,53 @@ def _evidence_summary(obs: TurnObservation) -> list[dict[str, Any]]:
                     {
                         "hub_id": r.hub_id,
                         **({"period": r.period_label} if r.period_label else {}),
+                        **({"hazard": r.hazard.value} if r.hazard else {}),
+                        **({"rank": r.rank} if r.rank is not None else {}),
                         "value": r.cells[first].value if first and first in r.cells else None,
+                        "cells": _cells(r.cells),
                     }
-                    for r in matrix.rows[:20]
+                    for r in matrix.rows
                 ],
                 "row_count": len(matrix.rows),
-                "excluded": [{"hub_id": e.hub_id, "reason": e.reason} for e in matrix.excluded],
+                "excluded": [
+                    {"hub_id": e.hub_id, "reason": e.reason, "cells": _cells(e.cells)}
+                    for e in matrix.excluded
+                ],
                 "limitations": [c.value for c in matrix.limitation_codes],
+            }
+        )
+    return out
+
+
+def _component_summary(obs: TurnObservation) -> list[dict[str, Any]]:
+    """Each displayed component with the view options the answer asked for (top_n, hub filter, columns,
+    sort) and what it showed: its rows (hub, rank) and its exclusion list (D68, S2)."""
+    view = obs.run_view
+    resolved = list(view.components) if view else []
+    asked = list(obs.answer.components) if obs.answer else []
+    out = []
+    for i, component in enumerate(resolved):
+        spec = asked[i] if len(asked) == len(resolved) else None
+        spec = spec or next((a for a in asked if a.evidence_id == component.evidence_id), None)
+        out.append(
+            {
+                "type": component.type,
+                "evidence_id": component.evidence_id,
+                "title": component.title,
+                "top_n": spec.top_n if spec else None,
+                "hub_ids": spec.hub_ids if spec else None,
+                "columns": spec.columns if spec else None,
+                "sort": spec.sort.model_dump() if spec and spec.sort else None,
+                "rows_shown": [
+                    {
+                        "hub_id": r.hub_id,
+                        **({"rank": r.rank} if r.rank is not None else {}),
+                        **({"period": r.period_label} if r.period_label else {}),
+                        **({"hazard": r.hazard.value} if r.hazard else {}),
+                    }
+                    for r in component.rows
+                ],
+                "excluded": [{"hub_id": e.hub_id, "reason": e.reason} for e in component.excluded],
             }
         )
     return out
@@ -337,6 +402,9 @@ def _turn_entry(
         "latency_ms": obs.latency_ms,
         "trace_duration_ms": view.trace.duration_ms if view else None,
         "model_requests": obs.model_requests,
+        "model_messages": obs.model_messages,  # D68 (S2): messages the run added to the conversation
+        "tool_call_sequence": obs.tool_call_sequence,  # D68 (S2): tools asked for, per model response
+        "output_repairs": obs.output_repairs,  # D68 (S2): rejected outputs with their reason
         "model_ms": obs.model_ms,
         "tool_ms": tool_ms,
         "usage": {
@@ -362,10 +430,7 @@ def _turn_entry(
             for c in obs.tool_calls
         ],
         "evidence": _evidence_summary(obs),
-        "components": [
-            {"type": getattr(c, "type", None), "evidence_id": getattr(c, "evidence_id", None)}
-            for c in (view.components if view else [])
-        ],
+        "components": _component_summary(obs),
         "limitations": [lim.code.value for lim in view.limitations] if view else [],
         "answer": obs.text,
         "rules": [asdict(r) for r in results],
@@ -457,6 +522,14 @@ def _ask(
     return collect_observation(db_path, case["id"], view, latency, counter.count - before, error)
 
 
+def _cases(options: EvalOptions, cases_doc: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], str]:
+    """(cases document, where it came from): an in-memory document, `options.cases_file` or the default."""
+    if cases_doc is not None:
+        return cases_doc, "(in-memory cases document)"
+    path = Path(options.cases_file) if options.cases_file else CASES_PATH
+    return load_cases(path), str(path.resolve())
+
+
 def run_evals(
     options: EvalOptions,
     *,
@@ -470,8 +543,9 @@ def run_evals(
 ) -> dict[str, Any]:
     """Run the selected cases and return the report (JSON-serialisable). `model=None` = configured Gemini;
     `transport=None` = live HTTP. The source cache of `cache_db` (default: the app database) is copied into
-    a fresh temporary database first, so the run starts with a warm cache and no conversations."""
-    doc = cases_doc or load_cases()
+    a fresh temporary database first, so the run starts with a warm cache and no conversations. The cases come
+    from `cases_doc`, else `options.cases_file`, else evals/product_cases.json; the report records which."""
+    doc, cases_file = _cases(options, cases_doc)
     cases = doc["cases"]
     by_id = {c["id"]: c for c in cases}
     caps = caps or detect_capabilities()
@@ -568,6 +642,7 @@ def run_evals(
         "live_model": model is None,
         "live_sources": transport is None,
         "clock": doc["clock"],
+        "cases_file": cases_file,
         "options": asdict(options),
         "settings": eval_settings.redacted(),
         "source_cache_rows_copied": copied,
@@ -606,7 +681,7 @@ def dry_run_plan(
     options: EvalOptions, *, caps: Capabilities | None = None, cases_doc: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """The conversations, readiness and estimated model requests, without starting the app or a model."""
-    doc = cases_doc or load_cases()
+    doc, cases_file = _cases(options, cases_doc)
     by_id = {c["id"]: c for c in doc["cases"]}
     caps = caps or detect_capabilities()
     plan, total = [], 0
@@ -633,6 +708,7 @@ def dry_run_plan(
             }
         )
     return {
+        "cases_file": cases_file,
         "chains": plan,
         "repeats": options.repeats,
         "estimated_calls": total,
@@ -646,6 +722,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     cost = f"${s['cost_usd']:.4f}" if s["cost_usd"] is not None else "n/a"
     lines = [
         f"# Product evaluation {report['generated_utc']}",
+        "",
+        f"Cases file: `{report.get('cases_file', 'evals/product_cases.json')}`.",
         "",
         f"Model `{report['model_id']}` (live: {report['live_model']}), "
         f"live sources: {report['live_sources']}, "

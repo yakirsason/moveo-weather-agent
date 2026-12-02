@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic cases file for the runner's --cases-file option (D68). Not evaluation content: one made-up case that the offline scripted model answers.",
+  "clock": {
+    "TODAY_OVERRIDE": "2026-12-02"
+  },
+  "global_forbidden_patterns": [],
+  "cases": [
+    {
+      "id": "S01",
+      "title": "Synthetic ranking smoke case",
+      "priority": "P3",
+      "follows": null,
+      "prompt": "Synthetic smoke check: rank the hubs by severe storms.",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs"
+        ],
+        "values": [],
+        "required_mentions": [
+          "denver"
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Synthetic: checks only that the runner loads and records an alternative cases file."
+        ]
+      }
+    }
+  ]
+}

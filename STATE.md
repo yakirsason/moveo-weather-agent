@@ -17,6 +17,7 @@
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
+- M8f (`m8f-eval-fixes`): D68 eval fixes (S1–S3, R1, R2, R4, S2 reports, `--cases-file`) + D69 instructions I1–I5 and repeated-call guard P3/P4; implemented offline, pending owner review (not merged).
 - M8: full 16-case evaluation on gemini-3.8-flash MEDIUM (D66), for comparison with flash-lite and hydrogen.
 
 ## Next 3 actions

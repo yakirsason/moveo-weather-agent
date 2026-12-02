@@ -402,6 +402,22 @@ def internal_identifiers(text: str, ids: Identifiers) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+# [D69, P4] A final answer that only announces a retrieval ("I need to pull Denver's data before I can tell
+# you") instead of giving one. First person + an intention + a retrieval verb; "let me know", "I can check" or
+# "once you tell me" never match, so clarification questions and refusals pass.
+FETCH_PROMISE_RE = re.compile(
+    r"\b(?:I\s+(?:need|have|want|would\s+need)\s+to|I(?:'ll|\s+will|\s+must|\s+am\s+going\s+to|'m\s+going\s+to)"
+    r"|let\s+me|first,?\s+I(?:'ll|\s+will)?)\s+(?:first\s+|now\s+|quickly\s+)?"
+    r"(?:pull|fetch|retrieve|look\s+up|query|gather|load|obtain|download)\b",
+    re.IGNORECASE,
+)
+
+
+def fetch_promises(text: str) -> list[str]:
+    """Announcements of a data retrieval that has not happened (used only for answers citing no evidence)."""
+    return list(dict.fromkeys(m.group(0) for m in FETCH_PROMISE_RE.finditer(text)))
+
+
 def recency_claims(text: str) -> list[str]:
     """Claims that weather data runs until today / yesterday / the present or is up to date (QA-12). ERA5 is
     published about 5 days late; the answer must state the effective period and coverage as computed (D33)."""

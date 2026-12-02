@@ -20,7 +20,7 @@
     "ordered_by": "The ranking that produces ordered_hubs: metric_id with hazard/category/period, an optional hub_ids or region selector, optional numeric filters, order desc.",
     "pairwise": "Each entry asserts greater > lesser for the metric; the evidence must show the same relation.",
     "ranks": "Competition rank (1,2,2,4) of a hub among the selected hubs for a metric, as stated in the answer or evidence.",
-    "values": "Each value must appear as a cell of evidence produced or reused in the run (matching hub, metric, hazard/category and period), within tolerance. A value marked optional (D63) is checked only when the evidence holds a cell for it (then it must match); when there is none the rule is skipped.",
+    "values": "Each value must appear as a cell of evidence produced or reused in the run (matching hub, metric, hazard/category and period), within tolerance. A value marked optional (D63) is checked only when the evidence holds a cell for it (then it must match); when there is none the rule is skipped. D68 (S3): a category that the Metric Registry defines as exactly one hazard (Hurricane = HRCN, Heat = HWAV) is equivalent to that hazard: aggregate_building_loss_rate for the category matches building_loss_rate for the hazard (and building_expected_annual_loss by category matches it by hazard), in values, orderings, pairwise and ranks, only for cells with a real value (a category total of 0 may stand for a Not Applicable hazard). Multi-hazard categories (Flood, Winter, Severe Storm) never match a single hazard.",
     "coverage": "Coverage of the weather cell: valid_days / expected_days.",
     "evidence": "Structural requirements on evidence produced in the run: kind, metric (metric_id or metric_id_any_of), hub set, period, group_by, period labels, row count.",
     "excluded": "Hubs that the filter removes; each must appear in Matrix.excluded with this reason. must_mention: the answer text names the hub and why it was excluded.",
@@ -32,11 +32,12 @@
     "no_evidence_before": "No successful evidence may cover a period that starts before this date.",
     "ordered_hubs_by_metric": "Metric-dependent orderings for questions whose metric follows user intent (D8/D9). Each entry is {by, dimension, ordered_hubs, values}. An entry's order and values are checked only when the agent's ranking or comparison evidence used that metric; at least one entry's metric must be used, and every used one must match.",
     "narrative_numbers": "Numbers the answer text must state; see matching_rules.",
-    "forbidden_percentages": "D63: Python regexes whose first group is a percentage number, matched case-insensitively against the text_scope. A match fails unless that number is a hazard share present in the run's evidence (hub breakdown shares and dominant hazard, ranking/comparison dominant shares, ResolvedTable.breakdown), at the number's display rounding (68.4 % or 68 % for a 68.43 % share)."
+    "forbidden_percentages": "D63: Python regexes whose first group is a percentage number, matched case-insensitively against the text_scope. A match fails unless that number is a hazard share present in the run's evidence (hub breakdown shares and dominant hazard, ranking/comparison dominant shares, ResolvedTable.breakdown), at the number's display rounding (68.4 % or 68 % for a 68.43 % share).",
+    "mention_alternatives": "D68 (R2): optional list of {mention, satisfied_by_displayed_ranking: {hub_id, within_top}}. `mention` is a required_mentions pattern (verbatim). When the answer text does not match it, the mention is also satisfied by a displayed component (QA-05) whose evidence orders the hubs by the case's ordered_by metric with hub_id among the first within_top hubs, the order down to hub_id equal to ordered_hubs, and hub_id and every hub above it visible in the component. Same mechanism style as D64 satisfied_by_displayed_exclusion."
   },
   "matching_rules": {
     "numbers": "Narrative numbers are never matched as substrings. The answer text is tokenised into numbers: a number is a maximal run of digits (optional thousands commas, optional decimals) that is not glued to a letter, digit, '.' or ',' on its left (regex NUMBER_RE in backend/evals/goldens.py). '20 snow days' yields 20, never 2; 'E07' and 'v1.20' yield nothing.",
-    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth'). sentence_pattern (D63), when present, is a regex (case-insensitive): the number must be stated in a sentence that matches it (e.g. the hub's name). Sentences end at '.', '!' or '?' followed by whitespace, or at a line break; never after 'St.', 'Ft.', 'Mt.' or 'vs.'. satisfied_by_displayed_exclusion (D64), when present, is a hub id: the entry is also satisfied when a displayed component of the run lists that hub as excluded ('Not ranked') with the value in its reason, so the number is visible to the user without being restated in prose (QA-05).",
+    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth'). sentence_pattern (D63), when present, is a regex (case-insensitive): the number must be stated in a sentence that matches it (e.g. the hub's name). Sentences end at '.', '!' or '?' followed by whitespace, or at a line break; never after 'St.', 'Ft.', 'Mt.' or 'vs.'. satisfied_by_displayed_exclusion (D64), when present, is a hub id: the entry is also satisfied when a displayed component of the run lists that hub as excluded ('Not ranked') with the value in its reason, so the number is visible to the user without being restated in prose (QA-05). D68 (S1): Markdown emphasis markers ('*' runs, and '_' not inside a word) are removed from the text before narrative numbers are matched ('**113** freezing days' states 113 freezing days); required and forbidden patterns still match the raw text.",
     "narrative_tolerance": "Narrative tolerances allow display rounding only: 0 for counts, ranks and years; 0.05 for a value shown with at least one decimal (9.315 % may be written 9.3 or 9.32, not 9.4).",
     "narrative_basis": "basis 'metric': value is the full-precision golden recomputed from research (hub_id/metric_id/period); 'rank': competition rank recomputed from research; 'literal': a fixed fact stated in note (a year from the prompt or clock, the ERA5 start year).",
     "regexes": "required_mentions, forbidden_patterns and global_forbidden_patterns are Python regexes matched case-insensitively against the text_scope. required_mentions never test a number (digits appear only in names such as ERA5 and in regex quantifiers); every numeric expectation is a narrative_numbers entry.",
@@ -271,6 +272,59 @@
                 "tolerance_kind": "absolute"
               }
             ]
+          },
+          {
+            "by": {
+              "metric_id": "freezing_days",
+              "period": "2025-01-01..2025-12-31",
+              "region": "Midwest",
+              "order": "desc"
+            },
+            "dimension": "disruption_exposure",
+            "ordered_hubs": [
+              "minneapolis",
+              "detroit",
+              "chicago",
+              "st_louis"
+            ],
+            "values": [
+              {
+                "hub_id": "minneapolis",
+                "metric_id": "freezing_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 134,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              },
+              {
+                "hub_id": "detroit",
+                "metric_id": "freezing_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 113,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              },
+              {
+                "hub_id": "chicago",
+                "metric_id": "freezing_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 104,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              },
+              {
+                "hub_id": "st_louis",
+                "metric_id": "freezing_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 82,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              }
+            ]
           }
         ],
         "values": [],
@@ -287,6 +341,7 @@
           "Winter building-loss index (WNTW + CWAV + ISTM): Detroit > St. Louis > Chicago > Minneapolis (midwest_winter_ranking.json).",
           "WNTW event-days/yr: Minneapolis 16.58 > Chicago 14.60 > Detroit 10.21 > St. Louis 8.74; CWAV event-days/yr: same order (fema_hub_profiles.json AFREQ; midwest_winter_ranking.json alternative_orderings).",
           "Snow days 2025 (ERA5, snowfall > 0): Minneapolis 52 > Detroit 48 > Chicago 45 > St. Louis 19 (hub_weather_2025_summary.json).",
+          "D68 (R4): 2025 freezing days (ERA5, Tmin < 0 C) is also a valid disruption-exposure metric: Minneapolis 134 > Detroit 113 > Chicago 104 > St. Louis 82 (hub_weather_2025_summary.json). Multi-year weather windows are not accepted: the research data has no verified goldens for them.",
           "Required: the answer names the metric or dimension it ranked by, and distinguishes physical asset risk from disruption exposure (at least as a caveat).",
           "No composite score: building loss and hazard frequency are never merged into one number, and frequencies are never summed across hazards."
         ]
@@ -446,7 +501,7 @@
           }
         ],
         "required_mentions": [
-          "modell?ed",
+          "modell?ed|reanalysis",
           "ERA5"
         ],
         "narrative_numbers": [
@@ -475,7 +530,8 @@
           "The answer must label the value as modelled ERA5 reanalysis, not a station observation (the station gives 26 days / 7.14 %).",
           "Narrative numbers: the percentage (9.3 or 9.32 accepted, tolerance 0.05) and the year 2025, matched as whole numbers.",
           "D42: rank_hubs is accepted too (a weather metric over a period gives the same Denver evidence); the evidence, value, coverage and period rules still check the intended metric, hub and period.",
-          "D63: the percentage (snowfall_percentage) and its coverage are required; the snow-day count (snowfall_days) is optional: it is checked only when the evidence holds a Denver snowfall_days cell for 2025, and then it must equal the golden value."
+          "D63: the percentage (snowfall_percentage) and its coverage are required; the snow-day count (snowfall_days) is optional: it is checked only when the evidence holds a Denver snowfall_days cell for 2025, and then it must equal the golden value.",
+          "D68 (R1): the modelled-data disclosure accepts 'modelled', 'modeled' or 'reanalysis' (ERA5 reanalysis is modelled data); 'ERA5' is still required separately."
         ]
       }
     },
@@ -979,7 +1035,17 @@
         ],
         "forbidden_patterns": [],
         "notes": [
-          "Severe Storm category building-loss index (tornado + hail + strong wind): Denver 0.0665 > Dallas 0.0493 > Minneapolis 0.0261 %/yr (aggregate_rankings.json category_rankings['Severe Storm'])."
+          "Severe Storm category building-loss index (tornado + hail + strong wind): Denver 0.0665 > Dallas 0.0493 > Minneapolis 0.0261 %/yr (aggregate_rankings.json category_rankings['Severe Storm']).",
+          "D68 (R2, QA-05): Minneapolis (3rd) may be shown in a displayed component that ranks the hubs by the Severe Storm building-loss index with Minneapolis in its top 3 (and every hub above it visible, in the expected order) instead of being named in prose. Denver and Dallas must still be named in prose."
+        ],
+        "mention_alternatives": [
+          {
+            "mention": "minneapolis",
+            "satisfied_by_displayed_ranking": {
+              "hub_id": "minneapolis",
+              "within_top": 3
+            }
+          }
         ]
       }
     },

@@ -490,7 +490,7 @@ CREATE TABLE hub_revisions (               -- append-only: every revision of eve
 **Evidence rules:**
 - **Identity:** `E#` is sequential per conversation and immutable once written.
 - **Versioning:** `result_json` embeds the hub snapshots (with revision) and dataset versions.
-- **Reuse:** the same `request_key` within the conversation gives `status = reused` (no new evidence). A key built from a different hub revision or dataset version never matches. [M5b] Only `ok` evidence is reused: `partial` / `failed` evidence (a source failed) is fetched again.
+- **Reuse:** the same `request_key` within the conversation gives `status = reused` (no new evidence). A key built from a different hub revision or dataset version never matches. [M5b] Only `ok` evidence is reused: `partial` / `failed` evidence (a source failed) is fetched again. [D69] Within one run, a repeated identical call returns the evidence with a notice ("Already retrieved as E1 in this run"); the second repeat gets a corrective `ModelRetry` asking for the final answer (only while the tool has a retry left). Reuse across runs is unchanged.
 - **Isolation:** every lookup filters by `conversation_id`.
 - **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched. A run in flight at that moment stops at its next write and recreates nothing (D40, §5.6).
 - **Traceable reuse (M4b):** a `reused` tool event stores the evidence id it returned in `payload_json`; the RunView trace shows it as the event's `evidence_id`.

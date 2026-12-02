@@ -41,6 +41,7 @@ EXPECT_KEYS = {
     "components_any_of", "component_top_n", "limitations_required", "answer_fields_required",
     "required_mentions", "forbidden_patterns", "forbidden_hub_ids", "no_evidence_before",
     "reuse_evidence_of", "notes", "ordered_hubs_by_metric", "narrative_numbers", "forbidden_percentages",
+    "mention_alternatives",  # D68 (R2)
 }  # fmt: skip
 VALUE_KEYS = {
     "hub_id",
@@ -151,6 +152,14 @@ def test_case_structure(case: dict) -> None:
         assert isinstance(item["must_mention"], bool)
     for key in ("components_required", "components_any_of"):
         assert set(expect.get(key, [])) <= COMPONENT_TYPES
+    for alt in expect.get(
+        "mention_alternatives", []
+    ):  # D68 (R2): a displayed ranking within the case's top N
+        assert set(alt) == {"mention", "satisfied_by_displayed_ranking"}
+        assert alt["mention"] in expect["required_mentions"]
+        shown = alt["satisfied_by_displayed_ranking"]
+        assert set(shown) == {"hub_id", "within_top"} and expect.get("ordered_by")
+        assert shown["hub_id"] in expect["ordered_hubs"][: shown["within_top"]]
     if "reuse_evidence_of" in expect:
         assert expect["reuse_evidence_of"] == case["follows"]
 
@@ -364,6 +373,7 @@ def test_e01_frequency_units_and_values_come_from_fema_afreq(research) -> None:
         ("hazard_frequency", "WNTW"),
         ("hazard_frequency", "CWAV"),
         ("snowfall_days", None),
+        ("freezing_days", None),  # D68 (R4)
     ]
     assert BY_ID["E01"]["expect"]["values"] == [], "E01 values are conditional on the metric used"
     for entry in by_metric[1:3]:
@@ -376,6 +386,30 @@ def test_e01_frequency_units_and_values_come_from_fema_afreq(research) -> None:
     assert {v["hub_id"]: v["value"] for v in by_metric[3]["values"]} == {
         h: raw[h] for h in ("minneapolis", "detroit", "chicago", "st_louis")
     }
+    freezing = {h["hub_id"]: h["freezing_days_tmin_lt_0C"] for h in research.weather_2025.values()}
+    assert {v["hub_id"]: v["value"] for v in by_metric[4]["values"]} == {
+        h: freezing[h] for h in ("minneapolis", "detroit", "chicago", "st_louis")
+    }
+
+
+def test_d68_e01_freezing_days_order_is_recounted_from_the_raw_era5_days() -> None:
+    """D68 (R4): the 2025 freezing-days order accepted for E01 is recounted from the raw ERA5 daily evidence
+    (Tmin < 0 C, every day valid), independently of the summary file the golden values come from."""
+    entry = next(
+        e for e in BY_ID["E01"]["expect"]["ordered_hubs_by_metric"] if e["by"]["metric_id"] == "freezing_days"
+    )
+    raw_dir = goldens.RESULTS_DIR.parent / "evidence" / "openmeteo"
+    counts = {}
+    for hub_id in entry["ordered_hubs"]:
+        daily = json.loads((raw_dir / f"hub_2025_daily_era5_{hub_id}.json").read_text(encoding="utf-8"))[
+            "daily"
+        ]
+        tmin = daily["temperature_2m_min"]
+        assert len(tmin) == 365 and None not in tmin
+        counts[hub_id] = sum(1 for t in tmin if t < 0)
+    assert counts == {v["hub_id"]: v["value"] for v in entry["values"]}
+    assert sorted(counts, key=counts.__getitem__, reverse=True) == entry["ordered_hubs"]
+    assert entry["ordered_hubs"] == ["minneapolis", "detroit", "chicago", "st_louis"]
 
 
 def test_fema_profiles_agree_with_the_ranking_files(research) -> None:
@@ -424,6 +458,10 @@ def _research_order(research, by: dict) -> list[str]:
         ]
     if by["metric_id"] == "snowfall_days":
         rows = sorted(research.weather_2025.values(), key=lambda h: h["snow_days_gt0"], reverse=True)
+    elif by["metric_id"] == "freezing_days":  # D68 (R4)
+        rows = sorted(
+            research.weather_2025.values(), key=lambda h: h["freezing_days_tmin_lt_0C"], reverse=True
+        )
     elif by.get("category"):
         rows = research.aggregate_rankings["category_rankings"][by["category"]]
     else:

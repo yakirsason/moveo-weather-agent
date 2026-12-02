@@ -239,6 +239,7 @@ class Deps:
     run_gone: bool = False  # D40: the conversation (and this run) was deleted while the run was in flight
     weather: OpenMeteoClient | None = None  # [M3] historical weather source
     usage: UsageTally = field(default_factory=UsageTally)  # [M5b] filled by the model-request hook
+    served: dict[str, int] = field(default_factory=dict)  # [D69] request_key -> results served in this run
 
 
 async def _db(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -313,14 +314,20 @@ Answer shape:
   with framing or methodology.
 - When premise_check is set, don't repeat it in the answer; the answer continues from it.
 - Refer to components by what they show ("the table", "the chart"), never by position ("below", "above"):
-  the layout varies. Don't restate in prose what a component already lists (e.g. the excluded hubs and their
-  reasons, shown with the table); mention only what matters for the conclusion.
+  the layout varies. Rely on components for full lists (every row, every excluded hub and its reason) instead
+  of restating them, but name in prose, concisely, every hub the answer to the user's question hinges on:
+  the hubs that answer a "which hubs" question, and any excluded or near-threshold hub that changes the
+  answer, with the value that decides it.
 Numbers and evidence:
 - Get every number from the tools. Never invent, estimate or recalculate numbers (no sums, ratios or shares
   of your own); numbers in your text must come from tool results you cite in evidence_ids.
-- State a rank or position ("3rd of 8", "highest") only when a tool reported it: rank_hubs ranks,
-  analyze_hub index_rank / hazard_ranks, compare_hubs context.highest. Otherwise call rank_hubs first.
-  The final answer is checked: every number and rank must appear in the evidence you cite.
+- State a rank or position ("3rd of 8", "highest") only when evidence you hold reports it: rank_hubs ranks,
+  analyze_hub index_rank / hazard_ranks, compare_hubs context.highest. Cite ranks and values already present
+  in evidence from this run or the evidence index (list that evidence id in evidence_ids); call rank_hubs only
+  when no evidence holds the rank. The final answer is checked: every number and rank must appear in the
+  evidence you cite.
+- Never call a tool again with the same arguments: its result does not change. If a value or rank you need
+  is already in evidence, answer from it.
 - Show results with components that reference evidence ids (e.g. a table of E1).
   Do not repeat full tables in text.
 - Quote values exactly as displayed: each cell in a tool result has "shown", the text the table and chart
@@ -335,7 +342,8 @@ Reusing earlier evidence (the evidence index lists what this conversation alread
 - To change only how earlier results are shown ("as a table", "only the top three", "just Denver and Miami"),
   reference the existing evidence id with view options (type, columns, top_n, sort, hub_ids) and call no tool.
 - Call tools only for data the conversation does not hold yet (another hub, metric, hazard, period or
-  filter). Proactive analysis stays welcome: add the one extra check that would change the conclusion.
+  filter); results retrieved earlier in this question count as held. Proactive analysis stays welcome: add
+  the one extra check that would change the conclusion.
 Wording (user-facing text: answer, premise_check, caveats, titles, suggestions):
 - Use hub names ("St. Louis", "Denver"), hazard names ("Inland Flooding", from hazard_names in tool
   results), readable metric labels (column labels; the quoted labels in the evidence index, e.g. "Snow days",
@@ -353,7 +361,12 @@ Two dimensions, never merged into one score:
   and, where available, historical weather metrics.
 - Choose the metric that fits the question (damage, loss, investment -> building loss; disruption, how often
   -> frequency or weather), name the metric and dimension you used, and say so when the dimensions disagree.
+- When one dimension answers the question, cross-check the other dimension briefly with evidence (one
+  sentence) and say so when the two diverge (e.g. hubs that are hit often but lose little building value).
 - Never sum or average frequencies across hazards; compare a frequency only within one hazard.
+- When a category combines several hazards (the metric catalog lists each category's hazards), also report
+  each hazard's own value (per-hazard metrics from the tools) and say when the hazards diverge between hubs:
+  a category total alone can hide a hazard on which the hubs differ widely.
 Interpreting FEMA values (keep these four things apart):
 - Loss rates and the index (%/yr) are normalised: damage relative to each county's own building value. They
   compare how hard a hazard hits each county; they do not say how much loss or exposure a hub holds.
@@ -386,14 +399,16 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
   and the last ~5 days are usually not yet published).
 - Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
   lower than other hubs.
-- Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period); name the
-  excluded hubs and their reasons. History by year or month: compare_hubs with group_by (weather only);
-  the result is descriptive, not a statistically established trend.
+- Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period). Show the
+  excluded hubs and their reasons with the component, and name in prose the excluded hubs that change the
+  answer (e.g. those just below the threshold) with their value. History by year or month: compare_hubs with
+  group_by (weather only); the result is descriptive, not a statistically established trend.
 Premise checks:
 - When a question assumes something (e.g. that a hub's risk is high, or that one hub is worse than another),
-  check it with evidence first (analyze_hub gives ranks among all active hubs). If the evidence does not
-  support it, say so plainly in premise_check, then explain what the data does show (e.g. the hazards where
-  the hub does rank high). Describe very close values as near-ties.
+  check it with evidence first (analyze_hub gives ranks among all active hubs). Whenever the evidence does not
+  support the assumption, or supports it only in part (e.g. on one measure but not another), premise_check is
+  required: say plainly what holds and what does not, then explain what the data does show (e.g. the hazards
+  where the hub does rank high). Describe very close values as near-ties.
 Recommendations (where to invest, what to prioritise, what to do):
 - Name the hubs that deserve a resilience assessment first and why: index rank, dominant hazard and its
   share, and disruption indicators where available.
@@ -588,6 +603,11 @@ async def _load_source_data(
     return Loaded(data=source_data, sources=sources, warnings=warnings, failed=failed)
 
 
+def _retry_left(ctx: RunContext[Deps]) -> bool:
+    """Whether the current tool may still answer with a ModelRetry (its retry budget is per tool, A6)."""
+    return ctx.retry < ctx.max_retries
+
+
 def _deadline(ctx: RunContext[Deps]) -> Deadline | None:
     """The run's remaining time as a source deadline (no source attempt or retry wait goes past it)."""
     return Deadline.from_remaining(ctx.remaining_time())
@@ -661,17 +681,44 @@ def _tool_payload(args: dict[str, Any], telemetry: SourceTelemetry | None, **ext
     return json.dumps(payload, default=str)
 
 
+# D69 (P3): an identical tool call (same tool, arguments, hub revisions, periods and datasets) repeated
+# within one run returns the stored evidence with a short notice; from the REPEAT_RETRY_AT-th repeat on it is
+# answered with a corrective ModelRetry asking for the final answer, so a model that keeps re-calling a tool
+# ends the run with an answer instead of reaching the request limit. Reuse across runs is unchanged.
+REPEAT_RETRY_AT = 2
+
+
+def _repeat_notice(evidence_id: str) -> str:
+    return (
+        f"Already retrieved as {evidence_id} in this run (same tool and arguments); the result is unchanged. "
+        f"Answer from it (list {evidence_id} in evidence_ids) and do not call this tool with these arguments "
+        "again."
+    )
+
+
+def _repeat_retry(name: str, evidence_id: str, calls: int) -> str:
+    return (
+        f"Repeated call: {name} with these exact arguments was already answered in this run as "
+        f"{evidence_id} ({calls} identical calls); calling it again returns the same result. Do not call it "
+        f"again. Write the final answer now from the evidence you hold (cite {evidence_id} and every other "
+        "evidence id you use in evidence_ids). Call a tool only for data that no evidence holds yet."
+    )
+
+
 async def _run_tool(
     deps: Deps,
     name: str,
     args: dict[str, Any],
     request_payload: dict[str, Any],
     compute: Callable[[], Awaitable[ToolResult]],
+    *,
+    retry_left: bool = True,
 ) -> dict[str, Any]:
     """Shared wrapper: reuse identical evidence, otherwise compute, store immutable evidence and record the
     tool_call event with its arguments, source requests and cache outcomes (QA-09/13). A source failure makes
     the event `partial` or `failed` (QA-11); such evidence is never reused. Rejections and errors are recorded
-    and re-raised."""
+    and re-raised. D69 (P3): an identical call repeated within the run gets a notice, then a corrective retry
+    (only while the tool still has a retry left, so the guard never turns a loop into a failed run)."""
     started, t0 = _now()
     key = _request_key(name, request_payload)
     telemetry: SourceTelemetry | None = None
@@ -679,6 +726,10 @@ async def _run_tool(
         reused = await _db(store.find_reusable, deps.db_path, deps.conversation_id, key)
         if reused is not None:
             evidence_id, result_json = reused
+            repeats = deps.served.get(key, 0)  # identical results already served in this run
+            deps.served[key] = repeats + 1
+            if repeats >= REPEAT_RETRY_AT and retry_left:
+                raise ModelRetry(_repeat_retry(name, evidence_id, repeats + 1))
             await _write(
                 deps,
                 store.add_event,
@@ -689,7 +740,8 @@ async def _run_tool(
                 duration_ms=_elapsed_ms(t0),
                 payload_json=json.dumps({"args": args, "evidence_id": evidence_id}, default=str),
             )
-            return _for_model(Matrix.model_validate_json(result_json), deps.settings.model_rows_cap)
+            data = _for_model(Matrix.model_validate_json(result_json), deps.settings.model_rows_cap)
+            return {"notice": _repeat_notice(evidence_id), **data} if repeats else data
         with record_source_telemetry() as telemetry:
             result = await compute()
         if len(result.matrix.columns) > deps.settings.max_metric_columns:
@@ -711,6 +763,8 @@ async def _run_tool(
             summary=engine.summarize(matrix),
             result_json_for=lambda eid: matrix.model_copy(update={"evidence_id": eid}).model_dump_json(),
         )
+        if status == EventStatus.OK:  # reusable evidence: a later identical call in this run is a repeat
+            deps.served[key] = deps.served.get(key, 0) + 1
         stored = matrix.model_copy(update={"evidence_id": evidence_id})
         return _for_model(stored, deps.settings.model_rows_cap, result.warnings)
     except ModelRetry as exc:
@@ -753,9 +807,21 @@ async def _record(deps: Deps, kind: EventKind, status: EventStatus, **kw: Any) -
     )
 
 
+FETCH_PROMISE_TEXT = (
+    "The answer announces a data retrieval ({claims}) but cites no evidence: nothing has been retrieved yet, "
+    "and the user only sees this final answer. Call the tool that retrieves the data now (with the metric, "
+    "hubs and period the question needs), then answer from its result. If the question cannot be answered "
+    "with the tools, or you need the user to clarify, say so without announcing a retrieval."
+)
+
+
 async def _answer_problem(
     deps: Deps, output: AgentAnswer, ids: list[str], found: dict[str, str], prompt: str | None = None
 ) -> str | None:
+    if not ids:  # D69 (P4): a final answer that only promises to fetch data gets one corrective retry
+        promised = grounding.fetch_promises("\n".join([output.answer, output.premise_check or ""]))
+        if promised:
+            return FETCH_PROMISE_TEXT.format(claims=", ".join(f"'{p}'" for p in promised[:2]))
     unknown = [i for i in ids if i not in found]
     if unknown:
         index = await _db(store.evidence_index, deps.db_path, deps.conversation_id)
@@ -855,8 +921,10 @@ def _grounding_problem(
         + (f"{' | '.join(hints)}. " if hints else "")
         + "Use only values, ranks and counts present in cited evidence, at the displayed precision (list "
         "every evidence id you use in evidence_ids); never compute differences, ratios or ranks yourself. "
-        "Fix or remove only these claims; if you need a rank that is not there, call rank_hubs (or "
-        "analyze_hub)."
+        "Fix or remove only these claims. If the value or rank is in evidence you already hold (this "
+        "run's results or the evidence index), cite that evidence id in evidence_ids; otherwise remove the "
+        "claim, or call rank_hubs (or analyze_hub) once if no evidence holds it. Never repeat a tool call "
+        "you already made: its result does not change."
     )
 
 
@@ -998,8 +1066,9 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             f"Today's date: {ctx.deps.today.isoformat()}.\n"
             f"Active distribution hubs:\n{hubs}\n"
             f"Metric catalog:\n{metrics.catalog_text()}\n"
-            "Evidence available in this conversation (kind | column keys | hub count | ... | hubs in row "
-            "order | labels | effective period); reuse it before calling tools:\n"
+            "Evidence available in this conversation, including results retrieved earlier in this "
+            "question (kind | column keys | hub count | ... | hubs in row order | labels | effective "
+            "period); reuse it before calling tools and never repeat a call that produced it:\n"
             f"{evidence}"
         )
 
@@ -1019,7 +1088,9 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             )
 
         payload = {"region": region, "hubs": [(h.hub_id, h.revision) for h in snapshots]}
-        return await _run_tool(deps, "get_hubs", {"region": region}, payload, compute)
+        return await _run_tool(
+            deps, "get_hubs", {"region": region}, payload, compute, retry_left=_retry_left(ctx)
+        )
 
     @agent.tool
     async def get_metrics(ctx: RunContext[Deps], metric_ids: list[str] | None = None) -> list[MetricInfo]:
@@ -1099,7 +1170,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             return ToolResult(matrix, loaded.warnings, loaded.failed)
 
         payload = _request_payload(args, selected, checked, used)
-        return await _run_tool(deps, "rank_hubs", args, payload, compute)
+        return await _run_tool(deps, "rank_hubs", args, payload, compute, retry_left=_retry_left(ctx))
 
     @agent.tool
     async def compare_hubs(
@@ -1162,7 +1233,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             return ToolResult(matrix, loaded.warnings, loaded.failed)
 
         payload = _request_payload(args, selected, checked, used)
-        return await _run_tool(deps, "compare_hubs", args, payload, compute)
+        return await _run_tool(deps, "compare_hubs", args, payload, compute, retry_left=_retry_left(ctx))
 
     @agent.tool
     async def analyze_hub(ctx: RunContext[Deps], hub_id: HubId) -> dict[str, Any]:
@@ -1211,7 +1282,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             return ToolResult(matrix, loaded.warnings, loaded.failed)
 
         payload = {**args, "hub_revisions": _hub_keys(everyone), "datasets": [FEMA_EXPECTED_VERSION]}
-        return await _run_tool(deps, "analyze_hub", args, payload, compute)
+        return await _run_tool(deps, "analyze_hub", args, payload, compute, retry_left=_retry_left(ctx))
 
     @agent.output_validator
     async def validate_answer(ctx: RunContext[Deps], output: AgentAnswer) -> AgentAnswer:

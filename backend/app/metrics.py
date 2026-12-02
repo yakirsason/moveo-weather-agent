@@ -276,6 +276,19 @@ class MetricValidationError(ValueError):
     """Invalid metric request; the message is written to be returned to the model as a correction."""
 
 
+def _per_hazard_request(metric_id: str, category: Category) -> str:
+    """[D69, I1] How to ask for a category per hazard, from the registry (e.g. Flood = IFLD + CFLD)."""
+    hazards = CATEGORY_HAZARDS[category]
+    if len(hazards) == 1:
+        only = hazards[0].value
+        return f"{category.value} is the single hazard {only}: request {metric_id} with hazard {only}."
+    each = ", ".join(f"hazard {h.value}" for h in hazards)
+    return (
+        f"{category.value} = {' + '.join(h.value for h in hazards)}: request {metric_id} once per hazard as "
+        f"separate metrics ({each}) and compare the hubs hazard by hazard."
+    )
+
+
 def validate(request: MetricRequest) -> MetricDefinition:
     definition = REGISTRY.get(request.metric_id)
     if definition is None:
@@ -290,21 +303,29 @@ def validate(request: MetricRequest) -> MetricDefinition:
             "for a particular year) and takes no 'period': remove it. Use a weather metric for a period."
         )
     if request.category is not None and not definition.allows_category:
+        per_hazard = _per_hazard_request(definition.metric_id, request.category)
         if definition.metric_id == "hazard_frequency":
             raise MetricValidationError(
                 "hazard_frequency is reported per hazard only: each hazard has its own unit (events/yr or "
                 "event-days/yr) and record period, so frequencies are never summed across hazards or "
-                "categories. Request each hazard as a separate metric (e.g. WNTW, CWAV and ISTM for winter)."
+                f"categories. {per_hazard}"
             )
+        category_total = (
+            " For the category total use aggregate_building_loss_rate with the category, and still report "
+            "the per-hazard values."
+            if definition.metric_id == "building_loss_rate"
+            else ""
+        )
         raise MetricValidationError(
-            f"{definition.metric_id} does not take a 'category'; request one hazard at a time."
+            f"{definition.metric_id} does not take a 'category'; request one hazard at a time. "
+            f"{per_hazard}{category_total}"
         )
     if definition.requires_hazard and request.hazard is None:
         raise MetricValidationError(f"{definition.metric_id} requires a 'hazard' (one of {_hazard_list()}).")
     if definition.hazard_param == "none" and request.hazard is not None:
         raise MetricValidationError(
-            f"{definition.metric_id} does not take a 'hazard'; use 'category' instead, or use "
-            "building_loss_rate for a single hazard."
+            f"{definition.metric_id} does not take a 'hazard'; use 'category' instead, or for the single "
+            f"hazard {request.hazard.value} use building_loss_rate with hazard {request.hazard.value}."
         )
     if request.hazard is not None and request.category is not None:
         raise MetricValidationError(f"{definition.metric_id}: give either 'hazard' or 'category', not both.")
