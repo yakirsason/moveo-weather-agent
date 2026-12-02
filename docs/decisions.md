@@ -9,6 +9,8 @@
 | D22–D30: Phase 3 review owner decisions | **Approved** 2026-12-02 (Gemini, progress policy, unified results, engine capabilities, hub UI, evidence reuse, E2E, roadmap, optional scope) |
 | D31–D36: wave 2 (M2/M3) owner decisions | **Approved** 2026-12-02; D34 approved as revised (comparability policy) |
 | D37–D43: wave 2 implementation decisions | **Approved** 2026-12-02 (D40, D42, D43 with conditions) |
+| D44: scope additions (bar labels, hub restore, hide cost) | **Approved** 2026-12-02 |
+| D45–D55: wave 3 implementation decisions | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -266,9 +268,11 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | Restore an archived hub (API + Hubs UI; earlier evidence unchanged; restore follows the D37 revision rules) | M7b (after M6b) |
 | Model cost and tokens hidden from the end-user view; still available in the trace details | M5b |
 
-### Proposed (awaiting owner): M4b, M6b, M8b
+### Wave 3 implementation decisions (D45–D55)
 
-| ID | Proposal | Source |
+**Status:** approved by the owner on 2026-12-02. D50 and D51 are implemented in M5b.
+
+| ID | Decision | Source |
 |---|---|---|
 | D45 | **Scope of the QA-10 identifier check (deterministic):** rejected in answer, premise check, caveats, component titles and suggestions: known snake_case identifiers anywhere (metric ids, hub ids with `_`, period tokens, tool names, matrix kinds, cell statuses, hence column keys), any snake_case or `key:value` token in inline code, a known identifier in inline code, a bare hub id in parentheses/brackets, FEMA hazard codes (HRCN) and evidence ids (E1) anywhere (live QA: evidence is linked through components, not cited in prose). Not rejected: lowercase single-word hub ids in plain prose (a user-added hub such as "reading" or "mobile" is also an English word). The QA-12 recency check applies to every answer (live QA 7a had no weather evidence) | M4b agent |
 | D46 | **History replay:** the latest 20 runs are replayed (no token-based trimming yet); stored messages stay as recorded and are repaired on load (`repair_messages`); a run that ended without an answer gets a short synthetic model note ("ended without a final answer"), so the next question is not read as its continuation | M4b agent |

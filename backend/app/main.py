@@ -155,6 +155,19 @@ def create_app(
         except HubStateError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
 
+    @app.post("/api/hubs/{hub_id}/restore", response_model=Hub)
+    async def restore_hub(hub_id: str, request: Request) -> Hub:
+        """Reactivate an archived hub under the same id as a new revision (D44). The stored location is
+        re-validated first (FEMA record, weather availability); earlier evidence is unchanged."""
+        try:
+            return await request.app.state.hub_service.restore(hub_id)
+        except UnknownHubError:
+            raise HTTPException(status_code=404, detail="Hub not found") from None
+        except HubStateError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except HubRejectedError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
     @app.post("/api/conversations", response_model=Conversation, status_code=201)
     async def create_conversation(
         request: Request, body: CreateConversationRequest | None = None

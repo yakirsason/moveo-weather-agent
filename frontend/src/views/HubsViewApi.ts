@@ -50,6 +50,8 @@ export const hubsApi = {
     request<Hub>(`/api/hubs/${encodeURIComponent(hubId)}`, json('PATCH', { candidate })),
   archive: (hubId: string) =>
     request<Hub>(`/api/hubs/${encodeURIComponent(hubId)}`, { method: 'DELETE' }),
+  restore: (hubId: string) =>
+    request<Hub>(`/api/hubs/${encodeURIComponent(hubId)}/restore`, { method: 'POST' }),
 }
 
 export function errorText(err: unknown): string {

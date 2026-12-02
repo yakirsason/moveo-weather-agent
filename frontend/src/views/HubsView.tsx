@@ -1,5 +1,5 @@
 // Hub management (M7, D26; architecture §9.4): list active and archived hubs, add, rename, relocate,
-// archive. Every location goes through the backend resolver: search -> explicit selection -> validation.
+// archive, restore (M7b, D44). Every location goes through the backend resolver: search -> explicit selection -> validation.
 // M6b layout: a header with the primary action, an inline add/relocate flow whose validation opens under
 // the selected candidate, then the hub list. Confirmations are in-app (no browser dialogs) and every change
 // is acknowledged by a short status line and a highlighted row.
@@ -47,6 +47,8 @@ const BUTTON =
   'rounded-control border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
 const PRIMARY =
   'rounded-control bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
+const CONFIRM =
+  'rounded-control bg-accent px-2.5 py-0.5 text-caption font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
 const DANGER =
   'rounded-control bg-danger px-2.5 py-0.5 text-caption font-medium text-white hover:opacity-90 disabled:opacity-40'
 const INPUT =
@@ -73,6 +75,10 @@ export function HubsView() {
   const [mode, setMode] = useState<Mode | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [confirmArchive, setConfirmArchive] = useState<string | null>(null)
+  // Restore (D44): an inline confirmation like Archive; a refusal (409 county taken, 422 re-validation
+  // failed) is shown inside that confirmation, next to the hub it concerns.
+  const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
+  const [restoreError, setRestoreError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState(false)
@@ -135,6 +141,34 @@ export function HubsView() {
       setConfirmArchive(null)
       return { text: `Archived ${hub.name}. Earlier answers keep its data.`, hubId: hub.hub_id }
     })
+  }
+
+  async function restore(hub: Hub) {
+    setBusy(true)
+    setActionError(null)
+    setRestoreError(null)
+    setNotice(null)
+    try {
+      const restored = await hubsApi.restore(hub.hub_id)
+      setConfirmRestore(null)
+      setNotice({
+        text: `Restored ${restored.name} as revision ${restored.revision}. It is available to the analyst again.`,
+        hubId: restored.hub_id,
+      })
+      reload()
+    } catch (err) {
+      setRestoreError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openRestore(hub: Hub) {
+    setRenaming(null)
+    setConfirmArchive(null)
+    setRestoreError(null)
+    setNotice(null)
+    setConfirmRestore(hub.hub_id)
   }
 
   const activeCount = hubs?.filter((h) => h.status === 'active').length ?? 0
@@ -244,11 +278,18 @@ export function HubsView() {
                 const archived = hub.status === 'archived'
                 const changed = notice?.hubId === hub.hub_id
                 const confirming = confirmArchive === hub.hub_id
+                const restoring = archived && confirmRestore === hub.hub_id
                 return (
                   <Fragment key={hub.hub_id}>
                     <tr
                       className={`border-t border-line/70 align-top first:border-t-0 ${
-                        changed ? 'bg-accent-soft' : confirming ? 'bg-danger-soft/60' : ''
+                        changed
+                          ? 'bg-accent-soft'
+                          : confirming
+                            ? 'bg-danger-soft/60'
+                            : restoring
+                              ? 'bg-accent-soft/50'
+                              : ''
                       } ${archived ? 'text-muted' : 'text-ink'}`}
                     >
                       <td className="py-2 pr-3 pl-4">
@@ -345,6 +386,18 @@ export function HubsView() {
                             </button>
                           </div>
                         )}
+                        {archived && !restoring && (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              className={BUTTON}
+                              disabled={busy}
+                              onClick={() => openRestore(hub)}
+                            >
+                              Restore
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                     {confirming && (
@@ -373,6 +426,48 @@ export function HubsView() {
                                 Archive {hub.name}
                               </button>
                             </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    {restoring && (
+                      <tr className="bg-accent-soft/50">
+                        <td colSpan={5} className="px-4 pt-0 pb-2.5">
+                          <div className="space-y-2 rounded-control border border-accent/20 bg-surface px-3 py-2">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <p className="text-meta text-ink-2">
+                                Restore <span className="font-medium text-ink">{hub.name}</span>?
+                                Its FEMA record and weather data are checked again, then it returns
+                                to the analysis catalog as a new revision. Earlier answers keep
+                                their data.
+                              </p>
+                              <div className="flex gap-1.5">
+                                <button
+                                  type="button"
+                                  className={BUTTON}
+                                  onClick={() => {
+                                    setConfirmRestore(null)
+                                    setRestoreError(null)
+                                  }}
+                                >
+                                  Keep archived
+                                </button>
+                                <button
+                                  type="button"
+                                  className={CONFIRM}
+                                  disabled={busy}
+                                  onClick={() => void restore(hub)}
+                                  autoFocus
+                                >
+                                  {busy ? 'Checking…' : `Restore ${hub.name}`}
+                                </button>
+                              </div>
+                            </div>
+                            {restoreError && (
+                              <p role="alert" className="text-meta text-danger">
+                                Not restored: {restoreError}
+                              </p>
+                            )}
                           </div>
                         </td>
                       </tr>
