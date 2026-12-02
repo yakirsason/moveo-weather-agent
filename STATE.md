@@ -18,8 +18,8 @@
 
 ## Active work (one row per parallel track)
 - M4b (`m4b-conversations-reuse` worktree): history replay, evidence index, view options, QA-08/10/12, conversation sidebar UI.
-- M8b (`m8b-e2e` worktree): Playwright E2E suite in scripted mode (system Chrome) + D42 eval tool rules.
-- M6b (`m6b-design-system` worktree): **done, awaiting review/merge** — design tokens (`index.css` `@theme static`), data components, welcome and hubs screens, D44 bar value labels, coordinator QA items; shell/AnswerView/ChatView recommendations and the breakdown-context blocker in the M6b progress-log entry.
+- M8b (`m8b-e2e` worktree): **done, awaiting review/merge.** Playwright 1.65.2 E2E suite (system Chrome, scripted mode, recorded fixtures): J1–J4, J6–J8 pass (8 tests), J5 `fixme` until M4b; `npm run e2e`. D42 applied (E03/E06/E14 also accept `rank_hubs`). Scripted model: threshold filter (J4) + comparison-context fix.
+- M6b (`m6b-design-system` worktree): design tokens + data components, welcome and hubs screens, per owner design direction and the design skills.
 - Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 
 ## Next 3 actions

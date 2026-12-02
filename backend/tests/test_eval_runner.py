@@ -512,16 +512,16 @@ def test_forbidden_hubs_and_no_evidence_before() -> None:
 
 
 def test_tools_rule_counts_successful_calls_and_reports_not_ready() -> None:
-    e03 = CASES["E03"]  # compare_hubs or analyze_hub
+    e02 = CASES["E02"]  # compare_hubs or analyze_hub
     rank_call = [ToolCall("tool_call", "rank_hubs", "ok", "{}", "E1", None, 3)]
-    assert statuses(score_turn(e03, observe({}, tool_calls=rank_call), ctx(M1_CAPS)), "tools_any_of") == {
+    assert statuses(score_turn(e02, observe({}, tool_calls=rank_call), ctx(M1_CAPS)), "tools_any_of") == {
         NOT_READY
     }
-    assert statuses(score_turn(e03, observe({}, tool_calls=rank_call), ctx()), "tools_any_of") == {FAIL}
+    assert statuses(score_turn(e02, observe({}, tool_calls=rank_call), ctx()), "tools_any_of") == {FAIL}
     compare = [ToolCall("tool_call", "compare_hubs", "ok", "{}", "E1", None, 3)]
-    assert statuses(score_turn(e03, observe({}, tool_calls=compare), ctx()), "tools_any_of") == {PASS}
+    assert statuses(score_turn(e02, observe({}, tool_calls=compare), ctx()), "tools_any_of") == {PASS}
     rejected = [ToolCall("tool_call", "compare_hubs", "rejected", "{}", None, "bad period", 1)]
-    assert statuses(score_turn(e03, observe({}, tool_calls=rejected), ctx()), "tools_any_of") == {FAIL}
+    assert statuses(score_turn(e02, observe({}, tool_calls=rejected), ctx()), "tools_any_of") == {FAIL}
 
     e09 = CASES["E09"]  # min_tool_calls 2
     assert statuses(score_turn(e09, observe({}, tool_calls=rank_call), ctx()), "tools_any_of") == {FAIL}
@@ -547,6 +547,30 @@ def test_view_change_needs_no_tools_no_sources_and_reuses_evidence() -> None:
     assert statuses(score_turn(e08, obs, ctx()), "reuses evidence of E07") == {FAIL}  # E07 did not run first
 
 
+def test_d42_rank_hubs_is_accepted_but_the_evidence_still_checks_the_intent() -> None:
+    """D42: E03/E06/E14 accept rank_hubs, yet the evidence rules still require the intended metric, hub and
+    period: a rank_hubs call over the wrong period or metric fails."""
+    e03, e14 = CASES["E03"], CASES["E14"]
+    rank_call = [ToolCall("tool_call", "rank_hubs", "ok", "{}", "E1", None, 3)]
+    pct = ranking(
+        {"denver": 34 / 365 * 100}, column("snowfall_percentage", unit="%", period=Y2025), coverage=(365, 365)
+    )
+    good = score_turn(e03, observe({"E1": pct}, tool_calls=rank_call), ctx())
+    assert statuses(good, "tools_any_of") == {PASS} and statuses(good, "evidence") == {PASS}
+
+    y2024 = PeriodRange(start=date(2024, 1, 1), end=date(2024, 12, 31))
+    wrong_period = ranking(
+        {"denver": 29 / 366 * 100}, column("snowfall_percentage", unit="%", period=y2024), coverage=(366, 366)
+    )
+    results = score_turn(e03, observe({"E1": wrong_period}, tool_calls=rank_call), ctx())
+    assert statuses(results, "tools_any_of") == {PASS} and statuses(results, "evidence") == {FAIL}
+    results = score_turn(e14, observe({"E1": wrong_period}, tool_calls=rank_call), ctx())
+    assert statuses(results, "tools_any_of") == {PASS} and statuses(results, "evidence") == {PASS}
+    freezing = ranking({"denver": 150.0}, column("freezing_days", unit="days", period=y2024))
+    results = score_turn(e14, observe({"E1": freezing}, tool_calls=rank_call), ctx())
+    assert statuses(results, "evidence") == {FAIL}
+
+
 def test_failed_run_fails_run_status() -> None:
     results = score_turn(case(), observe({}, status=RunStatus.PARTIAL), ctx())
     assert by_rule(results, "run_status")[0].status == FAIL
@@ -559,8 +583,9 @@ def test_failed_run_fails_run_status() -> None:
 def test_readiness_against_the_m1_application() -> None:
     reasons = {cid: readiness_reasons(c["expect"], M1_CAPS) for cid, c in CASES.items()}
     ready = sorted(cid for cid, r in reasons.items() if not r)
-    assert ready == ["E01", "E04", "E05", "E07", "E09", "E10", "E11", "E12", "E13"]
-    assert any("compare_hubs" in r for r in reasons["E03"])
+    # D42: E03/E06/E14 also accept rank_hubs, so they are ready without compare_hubs/analyze_hub.
+    assert ready == ["E01", "E03", "E04", "E05", "E06", "E07", "E09", "E10", "E11", "E12", "E13", "E14"]
+    assert any("compare_hubs" in r for r in reasons["E02"])
     assert any("filters" in r for r in reasons["E15"])
     assert any("bar_chart" in r for r in reasons["E08"])
     assert any("group_by" in r for r in reasons["E16"]) and any("line_chart" in r for r in reasons["E16"])
@@ -740,17 +765,18 @@ def test_runner_skips_not_ready_cases_without_model_calls(tmp_path: Path) -> Non
     assert report["summary"]["turns_run"] == 1
 
 
-def test_forced_multi_turn_weather_case_scores_every_other_rule(tmp_path: Path) -> None:
-    """Under an application profile without compare_hubs/analyze_hub (M1_CAPS), Denver 2025 snowfall via
-    rank_hubs is forced: only the tool rule is not_ready; every other rule is scored and passes."""
-    options = runner.EvalOptions(case_ids=["E03", "E06"], repeats=1, force=True)
+def test_multi_turn_weather_case_through_rank_hubs_passes(tmp_path: Path) -> None:
+    """D42: Denver then Minneapolis 2025 snowfall via rank_hubs is accepted (even without compare_hubs and
+    analyze_hub, M1_CAPS) and every rule is scored and passes; nothing is not_ready."""
+    options = runner.EvalOptions(case_ids=["E03", "E06"], repeats=1)
     report = _run(tmp_path, options, caps=M1_CAPS)
     cases = {c["id"]: c for c in report["cases"]}
     for cid in ("E03", "E06"):
         run = cases[cid]["runs"][0]
         assert run["failures"] == [], run["failures"]
-        assert cases[cid]["status"] == NOT_READY
-        assert {r["rule"] for r in run["rules"] if r["status"] == NOT_READY} == {"tools_any_of"}
+        assert cases[cid]["status"] == PASS
+        assert not [r["rule"] for r in run["rules"] if r["status"] == NOT_READY]
+        assert run["tool_calls"][0]["name"] == "rank_hubs"
     e03 = cases["E03"]["runs"][0]
     assert e03["conversation_id"] == cases["E06"]["runs"][0]["conversation_id"]  # one conversation
     passed = {r["rule"] for r in e03["rules"] if r["status"] == PASS}
