@@ -653,3 +653,11 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - a run left `running` became `failed` ("interrupted", retryable) after `docker restart`;
   - a hub renamed to `=HYPERLINK(...)` was exported as `'=HYPERLINK(...)`; a name with a newline got 422.
 - **Gemini:** $0.
+
+## 2026-12-02 First cloud deployment (Render)
+- **Owner approved** the paid Render deployment (Starter instance, 1 GB disk, Frankfurt, auto-deploy off) and entered `GOOGLE_API_KEY` and `ACCESS_TOKEN` in the dashboard (Claude never handled secret values).
+- **Blueprint** `exs-dc88eo1ksfps738ughv0` (auto-sync off) created service `srv-dc88g4lg1s2s739329b0`. The first plan failed (`autoDeploy` + `autoDeployTrigger` both set): fixed in `9e80c6c`.
+- **First deploy** (blueprint sync) ran before the secrets were applied: health showed `access: token_not_configured` and every route returned 503 (fail-closed, D72, worked). A manual deploy `dep-dc88jbe7bikc738pnnb0` applied the secrets.
+- **Live checks:** health shows `model_id: google:gemini-3.6-flash`, `api_key_configured: true`, `access: token_required`. Without or with a wrong token: `/`, `/api/hubs`, `/api/conversations`, `/openapi.json`, `/docs` return 401 (Basic auth challenge). A cross-site POST without the token returns 401.
+- **URL:** https://weather-risk-analyst-hr6l.onrender.com (sign in with any username and the `ACCESS_TOKEN` as the password).
+- **Next:** owner cloud Product QA; Voice (M10) and Alerts (M11) merge after the deployed build is verified, then a manual redeploy on owner approval.
