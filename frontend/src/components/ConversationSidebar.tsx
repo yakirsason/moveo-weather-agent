@@ -7,11 +7,12 @@ export type ConversationList =
   | { state: 'ready'; items: ConversationSummary[] }
   | { state: 'error'; message: string }
 
-export type ViewId = 'analyst' | 'hubs'
+export type ViewId = 'analyst' | 'hubs' | 'alerts'
 
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'analyst', label: 'Analyst' },
   { id: 'hubs', label: 'Hubs' },
+  { id: 'alerts', label: 'Alerts' },
 ]
 
 type Props = {
@@ -26,7 +27,7 @@ type Props = {
   onRetry: () => void
 }
 
-/** Linear-style navigation column: product name, "New analysis", the two views, then the conversation list
+/** Linear-style navigation column: product name, "New analysis", the views (Analyst, Hubs, Alerts), then the conversation list
  * (newest activity first) with resume, rename and delete (with confirmation). */
 export function ConversationSidebar(props: Props) {
   const { view, onView, list, activeId, onSelect, onNew, onRetry } = props

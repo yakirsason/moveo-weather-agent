@@ -42,6 +42,18 @@ At delivery (M8), a short design document for the assignment (`docs/design.md`, 
 - Do **not** use FEMA `_ALR_NPCTL`, `_RISKS`, `_EALR` or composite `ALR_VALB` to compare hubs. `_ALR_NPCTL` blends building, population and agriculture percentiles.
 - FEMA frequency units differ by hazard (events vs event-days, different record periods). Never sum them across hazards.
 
+## Bonus: alerts (M11, D70)
+
+<!-- Section owned by the M11 alerts track; kept separate for the README rewrite (M9b). -->
+Deterministic alerts with no AI model: each rule in `backend/alerts.json` watches one metric over a set of hubs
+(never a merged score) and reports changes in displayed value, rank, data status or hub revision against the
+last good snapshot. A failed source never alerts; a weather coverage change is reported as coverage, not risk.
+- In the app: **Alerts** view → **Check now** (`POST /api/alerts/check`; `GET /api/alerts` lists them).
+- From a scheduler (Task Scheduler, cron): `python -m app.cli check-alerts` from `backend/` (exit code 1 when a
+  rule could not be compared).
+- Demo: Check now (baseline) → archive Minneapolis in **Hubs** → Check now → "Detroit, MI: rank #8 → #7".
+- Design: [docs/architecture.md](docs/architecture.md) §12.
+
 ## Attribution
 
 This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s).

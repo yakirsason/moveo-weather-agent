@@ -1,0 +1,422 @@
+// Alerts (D70, bonus A1; architecture §9.6). Deterministic rule checks from backend/alerts.json: one metric
+// over a set of hubs per rule (never a merged score, D8), recomputed by the engine with no AI model.
+// Layout (chosen to match the Hubs view; dashboard-design "monitor" order): a header with the one action
+// ("Check now"), then one panel per rule: its last check (status chip + time), the latest alerts for that rule
+// (what changed, before -> after), and the last good snapshot behind a disclosure.
+// Numbers: every value is a Cell from the backend snapshot, formatted only by format.ts (CellText); missing
+// data is a status chip, never 0 (D10). Alerts raised by the check just run are highlighted.
+import { useCallback, useEffect, useState } from 'react'
+import {
+  api,
+  isNetworkError,
+  type AlertChange,
+  type AlertEvent,
+  type AlertHubState,
+  type AlertMetricView,
+  type AlertRuleStatus,
+  type AlertsView as AlertsData,
+} from '../api/client'
+import { CellText } from '../components/StatusBadge'
+import { dateRange, metricLabel } from '../display'
+import type { NumberSpec } from '../format'
+import { activityLabel, activityTitle } from '../time'
+
+const PRIMARY =
+  'rounded-control bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
+const BUTTON =
+  'rounded-control border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
+
+/** Latest alerts shown per rule; the API returns the 50 most recent overall. */
+const EVENTS_PER_RULE = 6
+
+const CHANGE_LABEL: Record<AlertChange, string> = {
+  rank: 'Rank',
+  value: 'Value',
+  status: 'Status',
+  revision: 'Revision',
+  coverage: 'Coverage',
+  joined: 'Joined',
+  left: 'Left',
+}
+
+const CHANGE_HINT: Record<AlertChange, string> = {
+  rank: 'The rank among the rule’s hubs changed',
+  value: 'The displayed value changed',
+  status: 'The data status changed (missing data is never 0)',
+  revision: 'The hub was renamed, relocated or restored (new revision)',
+  coverage: 'Observed days changed: a change in data coverage, not in risk',
+  joined: 'The hub entered the rule’s hubs (added or restored)',
+  left: 'The hub left the rule’s hubs (archived)',
+}
+
+// Coverage is a data-quality note (warn); everything else is a neutral fact about the change.
+const CHANGE_STYLE: Partial<Record<AlertChange, string>> = {
+  coverage: 'bg-warn-soft text-warn ring-warn/25',
+}
+
+type CheckState =
+  | { state: 'idle' }
+  | { state: 'running' }
+  | { state: 'done'; rules: number; alerts: number; incomplete: number; ids: Set<string> }
+  | { state: 'failed'; message: string }
+
+function errorText(err: unknown): string {
+  if (isNetworkError(err))
+    return 'The server could not be reached. Check that the backend is running.'
+  return err instanceof Error ? err.message : String(err)
+}
+
+function spec(metric: AlertMetricView): NumberSpec {
+  return { decimals: metric.decimals, significant_digits: metric.significant_digits }
+}
+
+function ruleSubtitle(status: AlertRuleStatus): string {
+  const metric = status.metric
+  // Before the first check there is no column yet: the rule label already names the metric.
+  const parts = metric ? [`${metricLabel(metric)}, ${metric.unit}`] : []
+  if (metric?.period) parts.push(dateRange(metric.period.start, metric.period.end))
+  parts.push(status.rule.hub_ids ? `${status.rule.hub_ids.length} listed hubs` : 'all active hubs')
+  return parts.join(' · ')
+}
+
+export function AlertsView() {
+  const [data, setData] = useState<AlertsData | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [check, setCheck] = useState<CheckState>({ state: 'idle' })
+
+  const load = useCallback(
+    () =>
+      api.alerts().then(
+        (view) => {
+          setData(view)
+          setLoadError(null)
+        },
+        (err: unknown) => setLoadError(errorText(err)),
+      ),
+    [],
+  )
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function runCheck() {
+    setCheck({ state: 'running' })
+    try {
+      const result = await api.checkAlerts()
+      setCheck({
+        state: 'done',
+        rules: result.rules.length,
+        alerts: result.events?.length ?? 0,
+        incomplete: result.rules.filter(
+          (r) => r.last_status === 'incomplete' || r.last_status === 'error',
+        ).length,
+        ids: new Set((result.events ?? []).map((e) => e.id)),
+      })
+      await load()
+    } catch (err) {
+      setCheck({ state: 'failed', message: errorText(err) })
+    }
+  }
+
+  const running = check.state === 'running'
+  const rules = data?.rules ?? []
+  const events = data?.events ?? []
+  const fresh = check.state === 'done' ? check.ids : new Set<string>()
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-title font-semibold text-ink">Alerts</h2>
+          <p className="mt-0.5 text-meta text-muted">
+            Rule checks recomputed from the source data, without the AI model
+          </p>
+        </div>
+        <button
+          type="button"
+          className={PRIMARY}
+          onClick={() => void runCheck()}
+          disabled={running || !data}
+        >
+          {running ? 'Checking…' : 'Check now'}
+        </button>
+      </div>
+
+      {check.state === 'done' && (
+        <p
+          role="status"
+          className={`flex items-center gap-2 rounded-control border px-3 py-2 text-body ${
+            check.incomplete
+              ? 'border-warn/20 bg-warn-soft text-warn'
+              : 'border-ok/20 bg-ok-soft text-ok'
+          }`}
+        >
+          <span aria-hidden="true">{check.incomplete ? '!' : '✓'}</span>
+          Checked {check.rules} {check.rules === 1 ? 'rule' : 'rules'}:{' '}
+          {check.alerts === 0
+            ? 'no new alerts'
+            : `${check.alerts} new ${check.alerts === 1 ? 'alert' : 'alerts'}`}
+          {check.incomplete > 0 && `, ${check.incomplete} not compared`}.
+        </p>
+      )}
+      {check.state === 'failed' && <ErrorNote text={`The check did not run: ${check.message}`} />}
+
+      {loadError && (
+        <div className="space-y-2">
+          <ErrorNote text={`Alerts could not be loaded: ${loadError}`} />
+          <button type="button" className={BUTTON} onClick={() => void load()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!data && !loadError && (
+        <div className="space-y-3" aria-busy="true">
+          <span className="sr-only">Loading alerts…</span>
+          {[0, 1].map((i) => (
+            <div key={i} className="h-28 rounded-panel bg-subtle" />
+          ))}
+        </div>
+      )}
+      {data && rules.length === 0 && (
+        <p className="rounded-panel border border-dashed border-line-strong px-4 py-6 text-center text-body text-muted">
+          No alert rules are configured. Add rules to backend/alerts.json and restart the backend.
+        </p>
+      )}
+      {rules.map((status) => (
+        <RulePanel
+          key={status.rule.id}
+          status={status}
+          events={events.filter((e) => e.rule_id === status.rule.id).slice(0, EVENTS_PER_RULE)}
+          fresh={fresh}
+        />
+      ))}
+    </div>
+  )
+}
+
+function ErrorNote({ text }: { text: string }) {
+  return (
+    <p
+      role="alert"
+      className="rounded-control border border-danger/20 bg-danger-soft px-3 py-2 text-body text-danger"
+    >
+      {text}
+    </p>
+  )
+}
+
+const STATUS_CHIP: Record<string, { text: string; style: string }> = {
+  baseline: { text: 'Baseline set', style: 'bg-accent-soft text-accent ring-accent/20' },
+  ok: { text: 'Checked', style: 'bg-ok-soft text-ok ring-ok/25' },
+  incomplete: { text: 'Not compared', style: 'bg-warn-soft text-warn ring-warn/25' },
+  error: { text: 'Error', style: 'bg-danger-soft text-danger ring-danger/25' },
+}
+
+function RulePanel({
+  status,
+  events,
+  fresh,
+}: {
+  status: AlertRuleStatus
+  events: AlertEvent[]
+  fresh: Set<string>
+}) {
+  const chip = status.last_status ? STATUS_CHIP[status.last_status] : null
+  const dimension =
+    status.metric?.dimension === 'physical_asset_risk'
+      ? 'Physical asset risk'
+      : 'Disruption exposure'
+  const hubs = status.hubs ?? []
+  const headingId = `alert-rule-${status.rule.id}`
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="overflow-hidden rounded-panel border border-line bg-surface shadow-panel"
+    >
+      <header className="flex flex-wrap items-start justify-between gap-3 px-4 pt-3 pb-2.5">
+        <div className="min-w-0">
+          <h3 id={headingId} className="text-body font-semibold text-ink">
+            {status.rule.label}
+          </h3>
+          <p className="mt-0.5 text-caption text-muted">
+            {status.metric && <span className="text-ink-2">{dimension}</span>}
+            {status.metric && ' · '}
+            {ruleSubtitle(status)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 text-caption">
+          {chip ? (
+            <span className={`rounded-chip px-1.5 py-px ring-1 ring-inset ${chip.style}`}>
+              {chip.text}
+            </span>
+          ) : (
+            <span className="rounded-chip bg-subtle px-1.5 py-px text-ink-2">Not checked</span>
+          )}
+          {status.last_checked_at && (
+            <time
+              dateTime={status.last_checked_at}
+              title={activityTitle(status.last_checked_at)}
+              className="tabular-nums text-muted"
+            >
+              {activityLabel(status.last_checked_at)}
+            </time>
+          )}
+        </div>
+      </header>
+
+      {(status.last_status === 'incomplete' || status.last_status === 'error') &&
+        status.last_detail && (
+          <p
+            className={`mx-4 mb-2.5 rounded-control px-3 py-2 text-meta ${
+              status.last_status === 'error'
+                ? 'bg-danger-soft text-danger'
+                : 'bg-warn-soft text-warn'
+            }`}
+          >
+            {status.last_detail}
+          </p>
+        )}
+
+      <div className="border-t border-line/70">
+        {events.length > 0 ? (
+          <ul aria-label={`Alerts for ${status.rule.label}`}>
+            {events.map((event) => (
+              <EventRow key={event.id} event={event} fresh={fresh.has(event.id)} />
+            ))}
+          </ul>
+        ) : (
+          <p className="px-4 py-3 text-meta text-muted">
+            {status.last_status == null
+              ? 'Not checked yet. The first check stores a baseline; later checks report changes.'
+              : 'No alerts. Values and ranks match the baseline.'}
+          </p>
+        )}
+      </div>
+
+      {hubs.length > 0 && status.metric && (
+        <details className="border-t border-line/70 text-meta">
+          <summary className="cursor-pointer px-4 py-2 text-muted hover:text-ink">
+            Last good snapshot ({hubs.length} hubs)
+          </summary>
+          <SnapshotTable hubs={hubs} metric={status.metric} />
+        </details>
+      )}
+    </section>
+  )
+}
+
+function rankText(state: AlertHubState | null | undefined): string {
+  if (!state) return '—'
+  return state.rank != null ? `#${state.rank}` : 'Not ranked'
+}
+
+function EventRow({ event, fresh }: { event: AlertEvent; fresh: boolean }) {
+  const s = spec(event.metric)
+  const prev = event.previous ?? null
+  const cur = event.current ?? null
+  const showsRank = event.changes.some((c) => ['rank', 'joined', 'left', 'coverage'].includes(c))
+  const showsValue = event.changes.some((c) =>
+    ['value', 'status', 'coverage', 'joined', 'left'].includes(c),
+  )
+  return (
+    <li
+      title={event.message}
+      className={`grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-t border-line/50 px-4 py-2 text-body first:border-t-0 sm:grid-cols-[11rem_minmax(0,1fr)_auto] ${
+        fresh ? 'bg-accent-soft' : ''
+      }`}
+    >
+      <span className="truncate font-medium text-ink">{event.hub_name}</span>
+      <span className="col-span-2 row-start-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 sm:col-span-1 sm:row-start-auto">
+        <span className="flex gap-1">
+          {event.changes.map((c) => (
+            <span
+              key={c}
+              title={CHANGE_HINT[c]}
+              className={`rounded-chip px-1.5 py-px text-caption ring-1 ring-inset ${
+                CHANGE_STYLE[c] ?? 'bg-subtle text-ink-2 ring-line'
+              }`}
+            >
+              {CHANGE_LABEL[c]}
+            </span>
+          ))}
+        </span>
+        {showsRank && (
+          <span className="tabular-nums text-ink-2">
+            {prev && cur ? (
+              <>
+                {rankText(prev)} <Arrow /> {rankText(cur)}
+              </>
+            ) : cur ? (
+              rankText(cur)
+            ) : (
+              `was ${rankText(prev)}`
+            )}
+          </span>
+        )}
+        {showsValue && (
+          <span className="tabular-nums text-ink">
+            {prev && <CellText cell={prev.cell} spec={s} coverage={false} />}
+            {prev && cur && <Arrow />}
+            {cur && <CellText cell={cur.cell} spec={s} coverage={false} />}
+            <span className="ml-1 text-caption text-muted">{event.metric.unit}</span>
+          </span>
+        )}
+        {event.changes.includes('revision') && prev && cur && (
+          <span className="tabular-nums text-ink-2">
+            Revision {prev.revision} <Arrow /> {cur.revision}
+          </span>
+        )}
+        {event.changes.includes('coverage') && prev?.cell.coverage && cur?.cell.coverage && (
+          <span className="tabular-nums text-warn">
+            {prev.cell.coverage.valid_days}/{prev.cell.coverage.expected_days} <Arrow />{' '}
+            {cur.cell.coverage.valid_days}/{cur.cell.coverage.expected_days} days
+          </span>
+        )}
+      </span>
+      <time
+        dateTime={event.checked_at}
+        title={activityTitle(event.checked_at)}
+        className="text-right text-caption tabular-nums text-muted"
+      >
+        {activityLabel(event.checked_at)}
+      </time>
+    </li>
+  )
+}
+
+function Arrow() {
+  return (
+    <span aria-label="to" className="mx-0.5 text-faint">
+      →
+    </span>
+  )
+}
+
+function SnapshotTable({ hubs, metric }: { hubs: AlertHubState[]; metric: AlertMetricView }) {
+  const s = spec(metric)
+  return (
+    <table className="w-full text-body">
+      <thead className="text-left text-caption text-muted">
+        <tr className="border-t border-line/70">
+          <th className="w-16 py-1.5 pl-4 font-medium">Rank</th>
+          <th className="px-3 py-1.5 font-medium">Hub</th>
+          <th className="py-1.5 pr-4 text-right font-medium">
+            {metricLabel(metric)} <span className="font-normal">{metric.unit}</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {hubs.map((h) => (
+          <tr key={h.hub_id} className="border-t border-line/50">
+            <td className="py-1.5 pl-4 tabular-nums text-ink-2">{h.rank ?? '—'}</td>
+            <td className="px-3 py-1.5 text-ink">{h.hub_name}</td>
+            <td className="py-1.5 pr-4 text-right tabular-nums text-ink">
+              <CellText cell={h.cell} spec={s} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

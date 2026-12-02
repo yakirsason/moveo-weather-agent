@@ -991,3 +991,114 @@ class UpdateHubRequest(BaseModel):
         if self.name is None and self.candidate is None:
             raise ValueError("provide a new name, a new location candidate, or both")
         return self
+
+
+# --------------------------------------------------------------------------- alerts (D70, bonus A1)
+# Deterministic alert rules: one metric over a set of hubs (never a merged score, D8), recomputed by the
+# engine with no LLM and compared with the last good snapshot by displayed value and rank. Additive.
+
+
+class AlertCondition(StrEnum):
+    """What a rule alerts on. `rank` also reports hubs joining or leaving the rule's hub set (they shift the
+    ranks); a weather value or rank whose coverage changed is reported as `coverage` (D34), never as risk."""
+
+    VALUE = "value"  # the displayed value changed (the shared formatter: float noise never alerts)
+    RANK = "rank"  # the rank among the rule's hubs changed
+    STATUS = "status"  # the cell status changed (e.g. value -> insufficient_data)
+    REVISION = "revision"  # the hub's revision changed (rename, relocation, restore)
+
+
+class AlertChange(StrEnum):
+    VALUE = "value"
+    RANK = "rank"
+    STATUS = "status"
+    REVISION = "revision"
+    COVERAGE = "coverage"  # weather: observed days or ranking eligibility changed (D34)
+    JOINED = "joined"  # the hub entered the rule's hub set (added, restored, listed)
+    LEFT = "left"  # the hub left the rule's hub set (archived)
+
+
+class AlertCheckStatus(StrEnum):
+    BASELINE = "baseline"  # first good check (or the rule's definition changed): snapshot stored, no alert
+    OK = "ok"  # compared with the last good snapshot
+    INCOMPLETE = "incomplete"  # a source failed: no alert, the last good snapshot is kept
+    ERROR = "error"  # the rule could not be evaluated (e.g. an unsupported period)
+
+
+class AlertRule(BaseModel):
+    """One rule from `backend/alerts.json`, validated against the Metric Registry at startup."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z0-9_]+$", max_length=40)
+    label: str = Field(min_length=1, max_length=120)
+    metric: MetricRequest  # exactly one metric; weather metrics need a period (e.g. last_n_days n=90)
+    hub_ids: list[HubId] | None = Field(None, description="Hubs to watch; omit for every active hub")
+    order: Literal["desc", "asc"] = "desc"  # rank 1 = highest value (desc) or lowest (asc)
+    conditions: list[AlertCondition] = Field(default_factory=lambda: list(AlertCondition), min_length=1)
+
+
+class AlertMetricView(BaseModel):
+    """The watched column as the engine built it (label, unit, display precision, effective period)."""
+
+    metric_id: str
+    label: str
+    unit: str
+    dimension: Dimension
+    decimals: int
+    significant_digits: int | None = None  # same display rule as ResolvedColumn (QA-07)
+    period: PeriodRange | None = None  # weather: the effective period of the check
+    dataset_version: str | None = None
+
+
+class AlertHubState(BaseModel):
+    """One hub in a rule's snapshot. `cell` is copied from the engine's Matrix; `display` is the value as the
+    UI shows it (presentation.display_text), which is what a value change is compared on."""
+
+    hub_id: HubId
+    hub_name: str
+    revision: int
+    cell: Cell
+    display: str
+    rank: int | None = Field(None, ge=1)  # None: not ranked (no value, or not comparable: D34)
+    ranked_of: int = Field(0, ge=0)  # hubs that received a rank in this check
+    comparable: bool = True  # False: a value that is set aside from ranking for its coverage (D34)
+    period: PeriodRange | None = None  # weather: the effective period of this snapshot
+
+
+class AlertEvent(BaseModel):
+    id: str
+    rule_id: str
+    rule_label: str
+    checked_at: datetime
+    hub_id: HubId
+    hub_name: str
+    changes: list[AlertChange] = Field(min_length=1)
+    previous: AlertHubState | None = None  # None: the hub joined the rule's hub set
+    current: AlertHubState | None = None  # None: the hub left the rule's hub set
+    metric: AlertMetricView
+    message: str  # deterministic text (values through the shared display rule; no LLM)
+
+
+class AlertRuleStatus(BaseModel):
+    rule: AlertRule
+    last_checked_at: datetime | None = None  # None: never checked
+    last_status: AlertCheckStatus | None = None
+    last_detail: str | None = None  # incomplete: which hubs' source failed and why; error: the reason
+    last_good_at: datetime | None = None  # the snapshot below was taken then
+    metric: AlertMetricView | None = None  # of the last good check
+    hubs: list[AlertHubState] = Field(default_factory=list)  # last good snapshot, rank order
+
+
+class AlertCheckResult(BaseModel):
+    """`POST /api/alerts/check`: every rule's status after this check and the alerts it produced."""
+
+    checked_at: datetime
+    rules: list[AlertRuleStatus]
+    events: list[AlertEvent] = Field(default_factory=list)
+
+
+class AlertsView(BaseModel):
+    """`GET /api/alerts`: the rules with their last check, and the most recent alerts (newest first)."""
+
+    rules: list[AlertRuleStatus]
+    events: list[AlertEvent] = Field(default_factory=list)

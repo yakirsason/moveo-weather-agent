@@ -45,6 +45,7 @@ class Settings(BaseModel):
     max_group_months: int = Field(60, ge=1)  # [M3] longest period for group_by=month
     db_path: Path = BACKEND_DIR / "data" / "app.db"
     today_override: date | None = None
+    alerts_file: Path = BACKEND_DIR / "alerts.json"  # [D70] alert rules (bonus A1)
 
     @property
     def provider(self) -> str:
@@ -147,6 +148,7 @@ _ENV_FIELDS = {
     "MAX_GROUP_MONTHS": "max_group_months",
     "DB_PATH": "db_path",
     "TODAY_OVERRIDE": "today_override",
+    "ALERTS_FILE": "alerts_file",
 }
 
 

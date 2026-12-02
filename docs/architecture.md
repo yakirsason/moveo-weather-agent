@@ -67,6 +67,7 @@ flowchart LR
 - `main → agent → engine → (metrics, hubs, sources) → store`.
 - `presentation` reads `store` and `metrics`.
 - **Only `agent.py` imports Pydantic AI** (A1 condition).
+- [D70] `loading.py` (source-data loading shared by the tools and the alert check) and `alerts.py` sit below the agent: neither imports `agent`, `main` or Pydantic AI (enforced by `tests/test_architecture.py`).
 - **Only modules under `app/sources/` make outbound HTTP calls** (enforced by `tests/test_architecture.py`).
 - No module depends on the frontend.
 
@@ -97,10 +98,13 @@ backend/
                           # availability probe for onboarding
       geocoding.py        # [M7] hub location resolution (Open-Meteo geocoding + Census)
     agent.py              # Pydantic AI agent, tools, dynamic instructions, output validator, Hooks → run_events
+    loading.py            # [D70] weather-period resolution + per-source loading → engine.SourceData (no LLM)
+    alerts.py             # [D70] alert rules, check (loader → engine → compare), single-flight checker
     presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
     store.py              # SQLite schema + queries (stdlib sqlite3)
     usage.py              # [M5] token usage -> estimated USD cost from config.MODEL_PRICES (pure)
     cli.py                # compat-check (M0 live Gemini check) · export-openapi · [M8] warm-cache, run-evals
+                          # · [D70] check-alerts
     warm_cache.py         # [M8] pre-fetch FEMA records + Open-Meteo year chunks into the source cache
   tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
   evals/
@@ -131,6 +135,7 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 | `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive (strict validation, year-chunk cache, stale-on-outage); hub location resolution | Ranking | `OpenMeteoClient.daily(lat, lon, tz, start, end, *, today, deadline=None) -> (DailyWeather, SourceRef)`, `OpenMeteoClient.check_availability(lat, lon, tz, *, today, deadline=None) -> WeatherAvailability`, `GeocodingClient.geocode_place(q)` / `census_address(a)` / `census_county(lat, lon)` (geocoding not cached) | Recorded JSON + MockTransport; `-m live` |
 | `periods.py` | [M3] `resolve_period(spec, today, max_years) -> ResolvedPeriod` (dates, label, clipping, disclosure notes); `group_buckets(start, end, group_by, max_months)` | HTTP, persistence | Pure functions; `PeriodError` = correction text | Unit with fixed clock |
 | `weather.py` | [M3] Fetch every distinct period per hub (concurrently, cached), then `engine.build_weather_ranking` / `build_weather_comparison` / `build_time_series`; per-hub source failures become `unavailable` cells + warnings | LLM, HTTP details, persistence | `ranking(...)`, `comparison(...)`, `time_series(...)` → `(Matrix, warnings)` | MockTransport + fixtures |
+| `loading.py`, `alerts.py` | [D70] Shared source loading (weather periods against the clock; one FEMA request, Open-Meteo year chunks; failures → typed per-hub codes) for the tools and the alert check · alert rules, check and comparison (§12) | LLM, HTTP details, SQL | `load_source_data(clients, hubs, requests, checked, deadline)`; `AlertChecker.check() -> AlertCheckResult`, `.view(limit) -> AlertsView` | Fake source clients + MockTransport, temp DB |
 | `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, …) -> run_id` (the RunView is built from the store) | `FunctionModel` / `TestModel` |
 | `presentation.py` | `AgentAnswer` + evidence → `RunView` components; CSV; sources and attribution; limitations; degraded answer | LLM, HTTP | `build_run_view(db_path, run_id)`, [M6] `matrix_csv(evidence, view)` | Unit (rendered = CSV = evidence) |
 | `store.py` | Schema and queries; cascade deletes; evidence lookup scoped to a conversation | Domain rules | Small functions per entity | Integration (temp DB) |
@@ -237,10 +242,13 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 | `GET /api/conversations/{id}/evidence/{eid}.csv` | CSV of a `Matrix` (same view options as the component) | P2 |
 | `POST /api/hubs/resolve` · `POST /api/hubs/validate` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` · `POST /api/hubs/{id}/restore` | Onboarding candidates · validation report (stores nothing) · create (re-validated) · rename or relocate · archive · restore (M7b, D44: same id, revision n+1, stored location re-validated; → `Hub`). Errors: 422 rejected location or bad query, 404 unknown hub, 409 archived hub / last active hub / restore into a county occupied by another active hub, 503 search source unavailable | P2 |
 | `GET /api/runs/{id}` | Run status + events so far (polling for live progress, C8) | P2 |
+| `POST /api/alerts/check` · `GET /api/alerts` | [D70, bonus A1] Run every alert rule now (single-flight; also the inbound webhook for an external scheduler) → `AlertCheckResult` · rules with their last check and last good snapshot + the latest alerts, newest first (`?limit=1..200`, default 50) → `AlertsView`. No model call (§12) | P3 |
 
 Errors use HTTP 4xx only for bad API input. Agent and run failures are reported inside `RunView` (§5.6).
 
 **Hub management contracts (M7):** `ResolveHubRequest{query}` → `ResolveHubResponse{query, kind, candidates: [HubCandidate], selection_required, attribution: [SourceRef]}`; `ValidateHubRequest{candidate, hub_id?}` → `HubValidation{ok, checks: [ValidationCheck{check, status: passed|failed|warning|skipped, detail}], proposed?: HubLocation, attribution}`; `CreateHubRequest{candidate, name?}` → `Hub`; `UpdateHubRequest{name?, candidate?}` (at least one) → `Hub`. `HubCandidate` carries `kind` (place | address | coordinates), label, suggested name, lat/lon, country, state, county, timezone, population, source and `eligible` / `ineligible_reason`.
+
+**Alert contracts (D70, additive):** `AlertRule{id, label, metric: MetricRequest, hub_ids?, order, conditions: [value|rank|status|revision]}` (exactly one metric: no merged score, D8); `AlertMetricView{metric_id, label, unit, dimension, decimals, significant_digits?, period?, dataset_version?}`; `AlertHubState{hub_id, hub_name, revision, cell: Cell, display, rank?, ranked_of, comparable, period?}` (`cell` copied from the engine's `Matrix`; `display` = `presentation.display_text`); `AlertEvent{id, rule_id, rule_label, checked_at, hub_id, hub_name, changes: [value|rank|status|revision|coverage|joined|left], previous?, current?, metric, message}`; `AlertRuleStatus{rule, last_checked_at?, last_status?: baseline|ok|incomplete|error, last_detail?, last_good_at?, metric?, hubs: [AlertHubState]}`; `AlertCheckResult{checked_at, rules, events}`; `AlertsView{rules, events}`.
 
 ### 5.2 Tool requests (LLM → app)
 
@@ -474,6 +482,15 @@ CREATE TABLE hub_revisions (               -- append-only: every revision of eve
   hub_id TEXT REFERENCES hubs(id), revision INTEGER, name TEXT, lat REAL, lon REAL, county_fips TEXT,
   county_name TEXT, state TEXT, census_region TEXT, census_division TEXT, timezone TEXT,
   resolution_json TEXT, created_at TEXT, PRIMARY KEY (hub_id, revision));
+-- [D70] alerts (bonus A1; migration 3, IF NOT EXISTS; independent of conversations):
+CREATE TABLE alert_rule_state (rule_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,  -- metric+hubs+order hash
+  last_checked_at TEXT, last_status TEXT, last_detail TEXT, last_good_at TEXT, metric_json TEXT);
+CREATE TABLE alert_snapshots (             -- the last GOOD snapshot per (rule, hub); replaced on each good check
+  rule_id TEXT, hub_id TEXT, hub_name TEXT, revision INTEGER, status TEXT, value REAL, display TEXT,
+  rank INTEGER, ranked_of INTEGER, comparable INTEGER, state_json TEXT, checked_at TEXT,
+  PRIMARY KEY (rule_id, hub_id));
+CREATE TABLE alert_events (id TEXT PRIMARY KEY, rule_id TEXT, checked_at TEXT, hub_id TEXT,
+  changes TEXT, event_json TEXT);           -- append-only
 ```
 
 **What each requirement needs:**
@@ -593,7 +610,7 @@ The visual style is professional, quiet and data-focused: neutral palette, one a
 - New conversation, list (newest first), select to resume **[P1]**.
 - Rename and delete with confirmation **[P2]**.
 
-[M4b] Implemented as one Linear-style navigation column (`ConversationSidebar.tsx`, 16 rem, left): product name, "New analysis", the Analyst/Hubs views, then the conversations (title + last activity: time today, "Yesterday", weekday within a week, else the date; full timestamp in the tooltip; latest question as the item tooltip). Rename is inline (Enter saves, Escape cancels); delete asks for confirmation inline (focus on Cancel). Rename and delete buttons appear on hover or keyboard focus. The active conversation is a soft tinted fill with a faint ring. States: loading rows, empty ("No conversations yet. Ask a question to start one."), error with Retry. Below the `md` breakpoint the column becomes a drawer opened from a slim top bar. Resuming loads `GET /api/conversations/{id}` (all RunViews; loading and error states in the workspace); the list refreshes after every answer; deleting the open conversation starts a new analysis. The analyst view stays mounted when switching to Hubs; "New analysis" lives in the column, so the navigation never shifts between views. The open conversation is remembered per browser (`localStorage`, guarded), so a reload lands on it (a deleted one falls back to a new analysis). A new question scrolls its turn to the top of the workspace, so the question and the "Analyzing" indicator are never behind the sticky input.
+[M4b] Implemented as one Linear-style navigation column (`ConversationSidebar.tsx`, 16 rem, left): product name, "New analysis", the Analyst/Hubs/Alerts views, then the conversations (title + last activity: time today, "Yesterday", weekday within a week, else the date; full timestamp in the tooltip; latest question as the item tooltip). Rename is inline (Enter saves, Escape cancels); delete asks for confirmation inline (focus on Cancel). Rename and delete buttons appear on hover or keyboard focus. The active conversation is a soft tinted fill with a faint ring. States: loading rows, empty ("No conversations yet. Ask a question to start one."), error with Retry. Below the `md` breakpoint the column becomes a drawer opened from a slim top bar. Resuming loads `GET /api/conversations/{id}` (all RunViews; loading and error states in the workspace); the list refreshes after every answer; deleting the open conversation starts a new analysis. The analyst view stays mounted when switching to Hubs; "New analysis" lives in the column, so the navigation never shifts between views. The open conversation is remembered per browser (`localStorage`, guarded), so a reload lands on it (a deleted one falls back to a new analysis). A new question scrolls its turn to the top of the workspace, so the question and the "Analyzing" indicator are never behind the sticky input.
 
 ### 9.4 Hub management [P2]
 A Hubs view with these functions:
@@ -615,6 +632,9 @@ A Hubs view with these functions:
 | [M5b] Analysis trace | `AnalysisTrace`: collapsed; steps with status glyph and word, duration, arguments, cache/fetch chips, source requests with retries; tokens and cost only in its collapsed "Usage details" (D44) |
 | Network or backend unreachable | Inline error |
 | Empty conversation | The welcome screen |
+
+### 9.6 Alerts [bonus, D70]
+An **Alerts** view in the navigation column (`views/AlertsView.tsx`): a header with **Check now** (`POST /api/alerts/check`), a status line after each check ("Checked 2 rules: 3 new alerts."; amber when a rule was not compared), then one panel per rule: label, dimension and metric (unit, effective period), the last check (chip: Not checked / Baseline set / Checked / Not compared / Error, with the time), the reason when a rule was not compared, the latest alerts for that rule (change chips, hub, rank and value before → after; alerts raised by the check just run are highlighted; the deterministic message is the row tooltip) and the last good snapshot behind a disclosure. Values are the snapshot `Cell`s through `format.ts` (`CellText`), so missing data is a status chip, never 0. States: loading skeleton, load error with Retry, check failure, no rules configured, "Not checked yet", "No alerts". No model request.
 
 ## 10. Reliability and configuration
 
@@ -642,7 +662,7 @@ A Hubs view with these functions:
 | Unit | Engine (golden values from `research/data-feasibility/results`), ranks and ties, filters, grouping and descriptive stats, D10 statuses, period resolution, request keys, view slicing, CSV = display | pytest, fixed clock, recorded fixtures |
 | Integration | Source clients (httpx `MockTransport` + recorded JSON, including the onboarding fixtures); store (cascade, isolation, reuse); agent ↔ tools via `FunctionModel` scripts (parallel, dependent, invalid arguments → retry, timeout → partial, view change with no tool call); API with `TestClient` + OpenAPI snapshot | `models.ALLOW_MODEL_REQUESTS=False`; live checks only with `-m live` |
 | AI evaluation | M0 minimal live compatibility check (Gemini: tool calling, structured output) and the final product evaluation (live tools, persistence, API) | `python -m app.cli compat-check` · `python -m app.cli run-evals` |
-| End-to-end | A small, focused browser suite over the acceptance journeys (D28): `frontend/e2e/j1…j8-*.spec.ts` | Playwright (`@playwright/test`, exact pin) on the installed Google Chrome, scripted-model mode (deterministic) + a short live run before delivery |
+| End-to-end | A small, focused browser suite over the acceptance journeys (D28): `frontend/e2e/j1…j8-*.spec.ts`, plus [D70] `j10-alerts.spec.ts` | Playwright (`@playwright/test`, exact pin) on the installed Google Chrome, scripted-model mode (deterministic) + a short live run before delivery |
 
 **Scripted-model mode (M6):** `MODEL_ID=function:scripted` runs the real agent, tools, store and API with a deterministic keyword script (`app/scripted.py`, pure; adapted to a `FunctionModel` in `agent.py`) instead of Gemini. It calls the real tools, so every number still comes from the engine; its narrative contains no numbers. Test triggers: `[scripted-fail]` (provider failure before any tool → `failed`) and `[scripted-partial]` (failure after the first tool → `partial`). Frontend unit tests run with `npm test` (Node's built-in test runner with type stripping; no dependency).
 
@@ -653,3 +673,59 @@ A Hubs view with these functions:
 It uses the installed Chrome (`channel: 'chrome'`, no browser download), one worker (the journeys share one database; J7 archives the hub it adds), user-visible role and text selectors (shared steps in `e2e/support.ts`), and asserts against both the rendered UI and the `RunView` the page received (tool calls, statuses). J5 (M8c) reopens the last conversation in a fresh tab, continues it with a presentation change that re-uses its evidence (no tool call), renames it, checks a new analysis is isolated, resumes it from the navigation column and deletes it; "Compare that with Chicago" needs a real model and is left to the live evaluation. The suite is not part of `scripts/check.py` by default (it needs Chrome and takes about a minute).
 
 The cases and journeys are in [implementation-plan.md](implementation-plan.md) §5–§6.
+
+## 12. Alerts (bonus A1, D70)
+
+The brief's bonus "a scheduled or webhook-triggered alert when a hub's risk score changes", built without an
+LLM and without a merged score (D8). Plan: `docs/plans/bonus-plan.md` §2 (option A1, shared loading option a).
+
+**Rules** (`backend/alerts.json`, path `ALERTS_FILE`; loaded and validated against the Metric Registry at
+startup, so an unknown metric or a duplicate id stops the app): `id`, `label`, ONE `metric` (`MetricRequest`:
+the building-loss index, or one weather metric over a rolling period such as `last_n_days` n=90), optional
+`hub_ids` (default: every active hub), `order`, and `conditions` ⊆ {value, rank, status, revision}. The
+committed rules: the building-loss index over all active hubs (Physical Asset Risk) and freezing days over the
+last 90 days (Disruption Exposure); two rules, never combined.
+
+**Check** (`alerts.AlertChecker.check`, no LLM, $0 model cost): for each rule, the rule's hubs (archived or
+unknown listed hubs are not in the set) → `loading.resolve_weather_periods` + `loading.load_source_data` (the
+same loader, source clients, cache and hub registry as the agent's tools) → `engine.build_ranking` →
+`engine.apply_source_failures` → one `AlertHubState` per hub (the engine's `Cell`, its displayed text, rank,
+`ranked_of`, D34 comparability, effective period). Then, inside one store transaction, the comparison with the
+rule's last good snapshot:
+
+| Situation | Outcome |
+|---|---|
+| No snapshot yet, or the rule's metric / hub list / order changed (new fingerprint) | **Baseline**: snapshot stored, no alert |
+| Displayed value changed (`presentation.display_text`, the shared formatter's rule) | `value` alert; float noise below the display precision never alerts |
+| Rank among the rule's hubs changed (engine competition rank, ties share a rank) | `rank` alert |
+| A hub joined or left the set (added, restored, archived) | `joined` / `left` (reported with the rank condition, since they shift ranks) |
+| Status changed (e.g. value → insufficient data) | `status` alert; the new state keeps `value = null` and the status word (D10: never 0) |
+| Hub revision changed (rename D37, relocation, restore D44) | `revision` alert |
+| Weather: the hub's observed days or ranking eligibility changed, or another hub's eligibility moved its rank | `coverage` (D34): reported as a change in data coverage, never as a value or rank (risk) change |
+| Any source request for the rule's hubs failed | **Incomplete**: nothing compared, no alert, the last good snapshot and its time are kept; the reason names the source and hubs |
+| The rule cannot be evaluated (e.g. a period beyond `MAX_WEATHER_YEARS`) | **Error** status with the reason; snapshot kept |
+
+A partial source failure makes the whole rule incomplete (comparing a partial set would shift ranks). Each
+alert has a deterministic ASCII message built from the displayed values ("Detroit, MI: rank #8 of 8 -> #7 of
+7.").
+
+**Triggers:** `POST /api/alerts/check` (in-app "Check now", or an inbound webhook from any external scheduler
+or CI) and `python -m app.cli check-alerts [--json]` (Windows Task Scheduler / cron; exit code 1 when a rule
+was incomplete or failed). **Concurrency:** single-flight per process (a check requested while one runs joins it
+and receives the same result); across processes the comparison runs inside the write transaction (`BEGIN
+IMMEDIATE`), so a CLI run and a server check never store the same alert twice. **Delivery:** `GET /api/alerts`
+and the Alerts view (§9.6). **Not built** (plan A2/A3): an in-process timer, an outbound webhook, rules created
+in chat, LLM-written alert text.
+
+**Store** (§6): fixed statement counts: a good check = 6 statements in one transaction (read state, read
+snapshots, upsert state, delete the rule's snapshots, batched insert of snapshots, batched insert of events); a
+failed check = 1; listing = 3. Alert tables are independent of conversations (deleting one leaves them).
+
+**Demo recipe** (scripted mode is enough; no API key):
+1. Start the backend and the frontend, open **Alerts** and press **Check now**: both rules show "Baseline set".
+2. Open **Hubs** and archive Minneapolis (building-loss index #7 of 8).
+3. Back in **Alerts**, press **Check now**: "Checked 2 rules: N new alerts." The building-loss rule shows
+   Detroit, MI "Rank #8 → #7" and Minneapolis, MN "Left"; the snapshot lists 7 hubs.
+4. Restore Minneapolis in **Hubs** and check again: Minneapolis "Joined", Detroit "#7 → #8", and the restored
+   revision is the new baseline for that hub. The same flow runs from a terminal with
+   `python -m app.cli check-alerts`. E2E: `frontend/e2e/j10-alerts.spec.ts`.

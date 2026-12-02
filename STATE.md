@@ -23,6 +23,7 @@
 - M9b (`m9b-docs`): README, design.md, submission checklist, evaluation summary placeholders, demo script.
 - UI/UX final review (read-only, scripted instance).
 - Bonus assessment (plan only): Voice, Alerts, Streaming.
+- M11 Alerts (`m11-alerts`, D70 A1): done on the branch (loading refactor + rules/check/API/CLI/Alerts view, J10); checks 8/8, E2E 11/11; awaiting review and merge.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.

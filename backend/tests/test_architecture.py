@@ -68,3 +68,11 @@ def test_deterministic_core_is_pure(name: str) -> None:
         "httpx",
     ):
         assert not _uses(path, forbidden), f"{name} must not import {forbidden}"
+
+
+@pytest.mark.parametrize("name", ["loading.py", "alerts.py"])
+def test_shared_loading_and_alerts_stay_below_the_agent(name: str) -> None:
+    """D70: the alert check reuses the tools' source loading without the Pydantic AI layer."""
+    path = APP / name
+    for forbidden in ("app.agent", "app.main", "pydantic_ai"):
+        assert not _uses(path, forbidden), f"{name} must not import {forbidden}"

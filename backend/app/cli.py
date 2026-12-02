@@ -5,6 +5,8 @@ export-openapi   Write the OpenAPI schema to frontend/src/api/openapi.json (inpu
 run-evals        Product evaluation (M8): cases E01-E16 through the API with the configured model. PAID calls.
                  `--dry-run` lists the conversations and estimated calls without any model call.
 warm-cache       Pre-fetch FEMA records and Open-Meteo year chunks into the source cache (no model calls).
+check-alerts     Run every alert rule (backend/alerts.json) once and print new alerts (no model calls; D70).
+                 For Windows Task Scheduler or cron. Exit code 1 when a rule is incomplete or failed.
 """
 
 from __future__ import annotations
@@ -93,6 +95,22 @@ def _warm_cache(args: argparse.Namespace) -> int:
     return 1 if report.failed else 0
 
 
+def _check_alerts(args: argparse.Namespace) -> int:
+    from app import alerts
+    from app.contracts import AlertCheckStatus
+
+    settings = load_settings()
+    result = asyncio.run(alerts.check_once(settings))
+    if args.json:
+        print(result.model_dump_json(indent=2))
+    else:
+        print(f"Checked {len(result.rules)} alert rules at {result.checked_at:%Y-%m-%d %H:%M:%S} UTC")
+        for line in alerts.format_result(result):
+            print(line)
+    bad = (AlertCheckStatus.INCOMPLETE, AlertCheckStatus.ERROR)
+    return 1 if any(r.last_status in bad for r in result.rules) else 0
+
+
 def _evals_module():  # evals/ sits next to app/ (backend/); importable when run from backend/
     if str(BACKEND_DIR) not in sys.path:
         sys.path.insert(0, str(BACKEND_DIR))
@@ -170,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     wc = sub.add_parser("warm-cache", help="Pre-fetch source data into the source cache")
     wc.add_argument("--years", help="Extra Open-Meteo year range, e.g. 2015-2025")
     wc.add_argument("--no-eval-years", action="store_true", help="Skip the years the evaluation cases need")
+    ca = sub.add_parser("check-alerts", help="Run the alert rules once (no model calls)")
+    ca.add_argument("--json", action="store_true", help="Print the full result as JSON")
     args = parser.parse_args(argv)
     if args.command == "compat-check":
         return _compat_check()
@@ -179,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_evals(args)
     if args.command == "warm-cache":
         return _warm_cache(args)
+    if args.command == "check-alerts":
+        return _check_alerts(args)
     return 2
 
 

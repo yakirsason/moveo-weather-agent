@@ -20,6 +20,14 @@ export type ConversationSummary = Schemas['ConversationSummary']
 export type ConversationDetail = Schemas['ConversationDetail']
 export type HealthResponse = Schemas['HealthResponse']
 export type HazardCode = Schemas['HazardCode']
+// Alerts (D70, bonus A1)
+export type AlertsView = Schemas['AlertsView']
+export type AlertCheckResult = Schemas['AlertCheckResult']
+export type AlertRuleStatus = Schemas['AlertRuleStatus']
+export type AlertEvent = Schemas['AlertEvent']
+export type AlertHubState = Schemas['AlertHubState']
+export type AlertMetricView = Schemas['AlertMetricView']
+export type AlertChange = Schemas['AlertChange']
 
 export class ApiError extends Error {
   readonly status: number
@@ -80,4 +88,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
+  // Alerts (D70): deterministic rule checks, no model request
+  alerts: (limit = 50) => request<AlertsView>(`/api/alerts?limit=${limit}`),
+  checkAlerts: () => request<AlertCheckResult>('/api/alerts/check', { method: 'POST' }),
 }

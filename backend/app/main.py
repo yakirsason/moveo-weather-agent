@@ -16,8 +16,11 @@ from pydantic import ValidationError
 
 from app import __version__, presentation, store
 from app.agent import run_question
+from app.alerts import AlertChecker, load_rules
 from app.config import Settings, load_settings
 from app.contracts import (
+    AlertCheckResult,
+    AlertsView,
     Conversation,
     ConversationDetail,
     ConversationSummary,
@@ -88,6 +91,11 @@ def create_app(
         app.state.hub_service = await anyio.to_thread.run_sync(HubService.open, s.db_path, resolver)
         # Active hubs reach the agent catalog automatically: the agent reads this same registry object.
         app.state.registry = registry or app.state.hub_service.registry
+        # ----- alerts (D70): rules validated at startup; the checker shares the clients, cache and registry
+        rules = await anyio.to_thread.run_sync(load_rules, s.alerts_file)
+        app.state.alerts = AlertChecker(
+            s, rules, fema=app.state.fema, weather=app.state.weather, registry=app.state.registry
+        )
         yield
 
     app = FastAPI(title="AI Weather Risk Analyst API", version=__version__, lifespan=lifespan)
@@ -167,6 +175,19 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from None
         except HubRejectedError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    # ----------------------------------------------------------------- alerts (D70, bonus A1)
+
+    @app.post("/api/alerts/check", response_model=AlertCheckResult)
+    async def check_alerts(request: Request) -> AlertCheckResult:
+        """Run every alert rule now (deterministic engine, no LLM) and return the new alerts. Also the inbound
+        webhook for an external scheduler. Single-flight: a check requested while one runs joins it."""
+        return await request.app.state.alerts.check()
+
+    @app.get("/api/alerts", response_model=AlertsView)
+    async def list_alerts(request: Request, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> AlertsView:
+        """The rules with their last check and last good snapshot, and the latest alerts (newest first)."""
+        return await anyio.to_thread.run_sync(request.app.state.alerts.view, limit)
 
     @app.post("/api/conversations", response_model=Conversation, status_code=201)
     async def create_conversation(

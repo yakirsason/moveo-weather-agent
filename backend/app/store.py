@@ -58,6 +58,23 @@ MIGRATIONS: list[str] = [
       resolution_json TEXT, created_at TEXT NOT NULL,
       PRIMARY KEY (hub_id, revision));
     """,
+    # ----- alerts (D70, bonus A1): per-rule check state, the last good snapshot per (rule, hub) and the alert
+    # events. Independent of the other tables and of conversations (IF NOT EXISTS, like the hubs migration).
+    """
+    CREATE TABLE IF NOT EXISTS alert_rule_state (
+      rule_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+      last_checked_at TEXT, last_status TEXT, last_detail TEXT,
+      last_good_at TEXT, metric_json TEXT);
+    CREATE TABLE IF NOT EXISTS alert_snapshots (
+      rule_id TEXT NOT NULL, hub_id TEXT NOT NULL, hub_name TEXT NOT NULL, revision INTEGER NOT NULL,
+      status TEXT NOT NULL, value REAL, display TEXT NOT NULL, rank INTEGER, ranked_of INTEGER NOT NULL,
+      comparable INTEGER NOT NULL, state_json TEXT NOT NULL, checked_at TEXT NOT NULL,
+      PRIMARY KEY (rule_id, hub_id));
+    CREATE TABLE IF NOT EXISTS alert_events (
+      id TEXT PRIMARY KEY, rule_id TEXT NOT NULL, checked_at TEXT NOT NULL, hub_id TEXT NOT NULL,
+      changes TEXT NOT NULL, event_json TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS alert_events_recent ON alert_events (checked_at, rule_id);
+    """,
 ]
 
 
@@ -779,3 +796,181 @@ def copy_source_cache(src_db: Path, dst_db: Path) -> int:
             ).rowcount
         finally:
             conn.execute("DETACH DATABASE src")
+
+
+# --------------------------------------------------------------------------- alerts (D70, bonus A1)
+# Owned by the alerts track (`app/alerts.py` builds the rows; this module only stores them). Fixed statement
+# counts per action:
+#   check (good)   = 6 in one transaction: read state, read snapshots, upsert state, delete the rule's
+#                    snapshots, insert snapshots (batched), insert events (batched). The comparison runs
+#                    inside the transaction, so two processes checking at once never alert twice;
+#   check (failed) = 1: the state's last-check fields are updated; snapshots and events are untouched;
+#   load state     = 2 (states, snapshots) · recent events = 1.
+
+
+@dataclass(frozen=True)
+class AlertRuleStateRow:
+    rule_id: str
+    fingerprint: str
+    last_checked_at: str | None
+    last_status: str | None
+    last_detail: str | None
+    last_good_at: str | None
+    metric_json: str | None
+
+
+@dataclass(frozen=True)
+class AlertSnapshotRow:
+    rule_id: str
+    hub_id: str
+    hub_name: str
+    revision: int
+    status: str
+    value: float | None
+    display: str
+    rank: int | None
+    ranked_of: int
+    comparable: bool
+    state_json: str  # the full typed state (contracts.AlertHubState)
+    checked_at: str
+
+
+@dataclass(frozen=True)
+class AlertEventRow:
+    id: str
+    rule_id: str
+    checked_at: str
+    hub_id: str
+    changes: str  # comma-separated change kinds
+    event_json: str  # contracts.AlertEvent
+
+
+@dataclass(frozen=True)
+class AlertCheckWrite:
+    """What one good check stores: the rule's new snapshot (replaces the old one) and its alert events."""
+
+    status: str
+    detail: str | None
+    metric_json: str
+    snapshots: list[AlertSnapshotRow]
+    events: list[AlertEventRow]
+
+
+_SNAPSHOT_FIELDS = (
+    "rule_id",
+    "hub_id",
+    "hub_name",
+    "revision",
+    "status",
+    "value",
+    "display",
+    "rank",
+    "ranked_of",
+    "comparable",
+    "state_json",
+    "checked_at",
+)
+_EVENT_FIELDS = ("id", "rule_id", "checked_at", "hub_id", "changes", "event_json")
+_STATE_FIELDS = (
+    "rule_id",
+    "fingerprint",
+    "last_checked_at",
+    "last_status",
+    "last_detail",
+    "last_good_at",
+    "metric_json",
+)
+
+
+def _snapshot_row(r: sqlite3.Row) -> AlertSnapshotRow:
+    return AlertSnapshotRow(**{**dict(r), "comparable": bool(r["comparable"])})
+
+
+def record_alert_check(
+    db_path: Path,
+    *,
+    rule_id: str,
+    fingerprint: str,
+    checked_at: str,
+    compare: Callable[[AlertRuleStateRow | None, list[AlertSnapshotRow]], AlertCheckWrite],
+) -> AlertCheckWrite:
+    """Store a good check of one rule. `compare(state, snapshots)` receives the rule's stored state and last
+    good snapshot (None and [] when the rule's definition changed: a new fingerprint means a new baseline)
+    and returns what to write. It runs inside the write transaction (6 statements)."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            r = conn.execute(
+                f"SELECT {', '.join(_STATE_FIELDS)} FROM alert_rule_state WHERE rule_id = ?", (rule_id,)
+            ).fetchone()
+            state = AlertRuleStateRow(**dict(r)) if r else None
+            rows = conn.execute(
+                f"SELECT {', '.join(_SNAPSHOT_FIELDS)} FROM alert_snapshots WHERE rule_id = ?"
+                " ORDER BY hub_id",
+                (rule_id,),
+            ).fetchall()
+            same_rule = state is not None and state.fingerprint == fingerprint
+            write = compare(
+                state if same_rule else None, [_snapshot_row(x) for x in rows] if same_rule else []
+            )
+            conn.execute(
+                "INSERT INTO alert_rule_state (rule_id, fingerprint, last_checked_at, last_status,"
+                " last_detail, last_good_at, metric_json) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(rule_id) DO UPDATE SET"
+                " fingerprint = excluded.fingerprint, last_checked_at = excluded.last_checked_at,"
+                " last_status = excluded.last_status, last_detail = excluded.last_detail,"
+                " last_good_at = excluded.last_good_at, metric_json = excluded.metric_json",
+                (rule_id, fingerprint, checked_at, write.status, write.detail, checked_at, write.metric_json),
+            )
+            conn.execute("DELETE FROM alert_snapshots WHERE rule_id = ?", (rule_id,))
+            conn.executemany(
+                f"INSERT INTO alert_snapshots ({', '.join(_SNAPSHOT_FIELDS)})"
+                f" VALUES ({', '.join('?' for _ in _SNAPSHOT_FIELDS)})",
+                [tuple(getattr(s, f) for f in _SNAPSHOT_FIELDS) for s in write.snapshots],
+            )
+            conn.executemany(
+                f"INSERT INTO alert_events ({', '.join(_EVENT_FIELDS)})"
+                f" VALUES ({', '.join('?' for _ in _EVENT_FIELDS)})",
+                [tuple(getattr(e, f) for f in _EVENT_FIELDS) for e in write.events],
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    return write
+
+
+def record_alert_failure(
+    db_path: Path, *, rule_id: str, fingerprint: str, checked_at: str, status: str, detail: str
+) -> None:
+    """A check that could not be compared (a source failed, or an error): only the rule's last-check fields
+    change. The last good snapshot, its fingerprint and the events are kept (1 statement)."""
+    with connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO alert_rule_state (rule_id, fingerprint, last_checked_at, last_status, last_detail)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT(rule_id) DO UPDATE SET"
+            " last_checked_at = excluded.last_checked_at, last_status = excluded.last_status,"
+            " last_detail = excluded.last_detail",
+            (rule_id, fingerprint, checked_at, status, detail),
+        )
+
+
+def load_alert_state(db_path: Path) -> tuple[list[AlertRuleStateRow], list[AlertSnapshotRow]]:
+    """Every rule's state and snapshot rows (2 statements)."""
+    with connect(db_path) as conn:
+        states = conn.execute(f"SELECT {', '.join(_STATE_FIELDS)} FROM alert_rule_state").fetchall()
+        snapshots = conn.execute(
+            f"SELECT {', '.join(_SNAPSHOT_FIELDS)} FROM alert_snapshots ORDER BY rule_id, hub_id"
+        ).fetchall()
+    return [AlertRuleStateRow(**dict(r)) for r in states], [_snapshot_row(r) for r in snapshots]
+
+
+def list_alert_events(db_path: Path, limit: int = 50) -> list[AlertEventRow]:
+    """The most recent alert events, newest first (1 statement)."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"SELECT {', '.join(_EVENT_FIELDS)} FROM alert_events"
+            " ORDER BY checked_at DESC, rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [AlertEventRow(**dict(r)) for r in rows]

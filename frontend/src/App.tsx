@@ -6,6 +6,7 @@ import {
   type ConversationList,
   type ViewId,
 } from './components/ConversationSidebar'
+import { AlertsView } from './views/AlertsView'
 import { HubsView } from './views/HubsView'
 
 // Layout (M4b, ui-design.md): a Linear-style navigation column (product, "New analysis", views, conversations)
@@ -157,6 +158,7 @@ export default function App() {
             />
           </div>
           {view === 'hubs' && <HubsView />}
+          {view === 'alerts' && <AlertsView />}
         </div>
       </main>
     </div>

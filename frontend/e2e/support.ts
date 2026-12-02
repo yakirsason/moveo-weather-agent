@@ -36,8 +36,8 @@ export function nav(page: Page): Locator {
   return page.getByRole('navigation', { name: 'Main' })
 }
 
-/** Switch view from the navigation column ("Analyst" or "Hubs"). */
-export async function showView(page: Page, view: 'Analyst' | 'Hubs'): Promise<void> {
+/** Switch view from the navigation column ("Analyst", "Hubs" or "Alerts"). */
+export async function showView(page: Page, view: 'Analyst' | 'Hubs' | 'Alerts'): Promise<void> {
   await nav(page).getByRole('button', { name: view, exact: true }).click()
 }
 

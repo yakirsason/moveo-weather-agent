@@ -4,6 +4,47 @@
  */
 
 export interface paths {
+    "/api/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Alerts
+         * @description The rules with their last check and last good snapshot, and the latest alerts (newest first).
+         */
+        get: operations["list_alerts_api_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Alerts
+         * @description Run every alert rule now (deterministic engine, no LLM) and return the new alerts. Also the inbound
+         *     webhook for an external scheduler. Single-flight: a check requested while one runs joins it.
+         */
+        post: operations["check_alerts_api_alerts_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -219,6 +260,160 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AlertChange
+         * @enum {string}
+         */
+        AlertChange: "value" | "rank" | "status" | "revision" | "coverage" | "joined" | "left";
+        /**
+         * AlertCheckResult
+         * @description `POST /api/alerts/check`: every rule's status after this check and the alerts it produced.
+         */
+        AlertCheckResult: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Events */
+            events?: components["schemas"]["AlertEvent"][];
+            /** Rules */
+            rules: components["schemas"]["AlertRuleStatus"][];
+        };
+        /**
+         * AlertCheckStatus
+         * @enum {string}
+         */
+        AlertCheckStatus: "baseline" | "ok" | "incomplete" | "error";
+        /**
+         * AlertCondition
+         * @description What a rule alerts on. `rank` also reports hubs joining or leaving the rule's hub set (they shift the
+         *     ranks); a weather value or rank whose coverage changed is reported as `coverage` (D34), never as risk.
+         * @enum {string}
+         */
+        AlertCondition: "value" | "rank" | "status" | "revision";
+        /** AlertEvent */
+        AlertEvent: {
+            /** Changes */
+            changes: components["schemas"]["AlertChange"][];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            current?: components["schemas"]["AlertHubState"] | null;
+            /** Hub Id */
+            hub_id: string;
+            /** Hub Name */
+            hub_name: string;
+            /** Id */
+            id: string;
+            /** Message */
+            message: string;
+            metric: components["schemas"]["AlertMetricView"];
+            previous?: components["schemas"]["AlertHubState"] | null;
+            /** Rule Id */
+            rule_id: string;
+            /** Rule Label */
+            rule_label: string;
+        };
+        /**
+         * AlertHubState
+         * @description One hub in a rule's snapshot. `cell` is copied from the engine's Matrix; `display` is the value as the
+         *     UI shows it (presentation.display_text), which is what a value change is compared on.
+         */
+        AlertHubState: {
+            cell: components["schemas"]["Cell"];
+            /**
+             * Comparable
+             * @default true
+             */
+            comparable: boolean;
+            /** Display */
+            display: string;
+            /** Hub Id */
+            hub_id: string;
+            /** Hub Name */
+            hub_name: string;
+            period?: components["schemas"]["PeriodRange"] | null;
+            /** Rank */
+            rank?: number | null;
+            /**
+             * Ranked Of
+             * @default 0
+             */
+            ranked_of: number;
+            /** Revision */
+            revision: number;
+        };
+        /**
+         * AlertMetricView
+         * @description The watched column as the engine built it (label, unit, display precision, effective period).
+         */
+        AlertMetricView: {
+            /** Dataset Version */
+            dataset_version?: string | null;
+            /** Decimals */
+            decimals: number;
+            dimension: components["schemas"]["Dimension"];
+            /** Label */
+            label: string;
+            /** Metric Id */
+            metric_id: string;
+            period?: components["schemas"]["PeriodRange"] | null;
+            /** Significant Digits */
+            significant_digits?: number | null;
+            /** Unit */
+            unit: string;
+        };
+        /**
+         * AlertRule
+         * @description One rule from `backend/alerts.json`, validated against the Metric Registry at startup.
+         */
+        AlertRule: {
+            /** Conditions */
+            conditions?: components["schemas"]["AlertCondition"][];
+            /**
+             * Hub Ids
+             * @description Hubs to watch; omit for every active hub
+             */
+            hub_ids?: string[] | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            metric: components["schemas"]["MetricRequest"];
+            /**
+             * Order
+             * @default desc
+             * @enum {string}
+             */
+            order: "desc" | "asc";
+        };
+        /** AlertRuleStatus */
+        AlertRuleStatus: {
+            /** Hubs */
+            hubs?: components["schemas"]["AlertHubState"][];
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /** Last Detail */
+            last_detail?: string | null;
+            /** Last Good At */
+            last_good_at?: string | null;
+            last_status?: components["schemas"]["AlertCheckStatus"] | null;
+            metric?: components["schemas"]["AlertMetricView"] | null;
+            rule: components["schemas"]["AlertRule"];
+        };
+        /**
+         * AlertsView
+         * @description `GET /api/alerts`: the rules with their last check, and the most recent alerts (newest first).
+         */
+        AlertsView: {
+            /** Events */
+            events?: components["schemas"]["AlertEvent"][];
+            /** Rules */
+            rules: components["schemas"]["AlertRuleStatus"][];
+        };
         /**
          * CandidateKind
          * @enum {string}
@@ -597,6 +792,20 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** MetricRequest */
+        MetricRequest: {
+            /** @description Optional hazard category for aggregate metrics */
+            category?: components["schemas"]["Category"] | null;
+            /** @description Required for per-hazard metrics */
+            hazard?: components["schemas"]["HazardCode"] | null;
+            /**
+             * Metric Id
+             * @description Metric id from the catalog, e.g. 'aggregate_building_loss_rate'
+             */
+            metric_id: string;
+            /** @description Required for weather metrics; not allowed for FEMA (release-based) metrics */
+            period?: components["schemas"]["PeriodSpec"] | null;
+        };
         /** PeriodRange */
         PeriodRange: {
             /**
@@ -611,6 +820,29 @@ export interface components {
             start: string;
         };
         /**
+         * PeriodSpec
+         * @description [M3] A weather period: explicit inclusive ISO dates OR a relative token (never both).
+         */
+        PeriodSpec: {
+            /**
+             * End
+             * @description Inclusive end date (with 'start'), e.g. 2024-12-31
+             */
+            end?: string | null;
+            /**
+             * N
+             * @description Required for last_n_years / last_n_days / last_n_years_to_date
+             */
+            n?: number | null;
+            /** @description Relative period resolved by the server instead of explicit dates */
+            relative?: components["schemas"]["RelativePeriod"] | null;
+            /**
+             * Start
+             * @description Inclusive start date (with 'end'), e.g. 2024-01-01
+             */
+            start?: string | null;
+        };
+        /**
          * RankAmongHubs
          * @description Competition rank (1, 2, 2, 4) of one hub among the hubs that have a comparable value.
          */
@@ -622,6 +854,12 @@ export interface components {
             /** Tied With */
             tied_with?: string[];
         };
+        /**
+         * RelativePeriod
+         * @description [M3] Relative period tokens, resolved on the server against the clock (A7).
+         * @enum {string}
+         */
+        RelativePeriod: "last_calendar_year" | "year_to_date" | "last_n_years" | "last_n_days" | "last_n_years_to_date";
         /** RenameConversationRequest */
         RenameConversationRequest: {
             /** Title */
@@ -1021,6 +1259,57 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_alerts_api_alerts_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_alerts_api_alerts_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCheckResult"];
+                };
+            };
+        };
+    };
     list_conversations_api_conversations_get: {
         parameters: {
             query?: {

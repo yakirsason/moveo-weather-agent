@@ -1,0 +1,540 @@
+"""Alerts (D70, bonus A1): deterministic rules recomputed through the shared loader and the engine, compared
+with the last good snapshot by displayed value and rank. Offline: fake source clients (exact control of the
+values, failures and timing) for the rule logic, and the recorded MockTransport for the API and the CLI."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import alerts, cli, store
+from app.config import Settings
+from app.contracts import (
+    AlertChange,
+    AlertCheckStatus,
+    AlertRule,
+    CellStatus,
+    DailyWeather,
+    SourceErrorCode,
+    SourceRef,
+    WeatherVariable,
+)
+from app.hubs import HubRegistry, load_registry
+from app.main import create_app
+from app.sources import SourceError
+from app.sources.fema import normalise
+from tests import fema_fixture
+from tests import geocoding_fixture as fx
+
+TODAY = date(2026, 12, 2)
+GOLDEN = ["houston", "miami", "st_louis", "denver", "dallas", "chicago", "minneapolis", "detroit"]
+INDEX_RULE = AlertRule(
+    id="index", label="Building-loss index", metric={"metric_id": "aggregate_building_loss_rate"}
+)
+FREEZE_RULE = AlertRule(
+    id="freeze",
+    label="Freezing days, last 90 days",
+    metric={"metric_id": "freezing_days", "period": {"relative": "last_n_days", "n": 90}},
+)
+
+
+# --------------------------------------------------------------------------- fakes
+
+
+class FakeFema:
+    """`FemaClient.counties` over the recorded attributes, editable per test; can fail or block."""
+
+    def __init__(self) -> None:
+        self.attrs = fema_fixture.attributes_by_fips()
+        self.fail: SourceErrorCode | None = None
+        self.calls = 0
+        self.gate: asyncio.Event | None = None
+
+    async def counties(self, fips_codes, *, deadline=None):
+        self.calls += 1
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.fail is not None:
+            raise SourceError("FEMA is down", code=self.fail)
+        wanted = set(fips_codes)
+        records = {f: normalise(copy.deepcopy(a)) for f, a in self.attrs.items() if f in wanted}
+        ref = SourceRef(name="FEMA NRI", dataset_version="1.20", url="https://example", attribution_text="t")
+        return records, ref
+
+
+class FakeWeather:
+    """`OpenMeteoClient.daily`: Tmin -1 C every `step[hub]`-th day (a different count per hub), else 5 C;
+    days on or after `null_from[hub]` are null (ERA5 delay); hubs in `fail` raise a source error."""
+
+    def __init__(self, registry: HubRegistry) -> None:
+        self.by_location = {(h.lat, h.lon): h.hub_id for h in registry.list_all()}
+        self.step = {h: i + 2 for i, h in enumerate(GOLDEN)}
+        self.null_from: dict[str, date] = {}
+        self.fail: set[str] = set()
+
+    async def daily(self, lat, lon, timezone, start, end, *, today, deadline=None):
+        hub_id = self.by_location[(lat, lon)]
+        if hub_id in self.fail:
+            raise SourceError("Open-Meteo timed out", code=SourceErrorCode.TIMEOUT)
+        days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+        cutoff = self.null_from.get(hub_id)
+
+        def tmin(d: date) -> float | None:
+            if cutoff is not None and d >= cutoff:
+                return None
+            return -1.0 if d.toordinal() % self.step[hub_id] == 0 else 5.0
+
+        values = {v: [0.0 if not cutoff or d < cutoff else None for d in days] for v in WeatherVariable}
+        values[WeatherVariable.TEMPERATURE_2M_MIN] = [tmin(d) for d in days]
+        series = DailyWeather(grid_lat=lat, grid_lon=lon, timezone=timezone, dates=days, values=values)
+        return series, SourceRef(name="Open-Meteo", url="https://example", attribution_text="t")
+
+
+@pytest.fixture
+def registry() -> HubRegistry:
+    return HubRegistry(load_registry().list_all())
+
+
+@pytest.fixture
+def settings(tmp_path) -> Settings:
+    s = Settings(db_path=tmp_path / "app.db", today_override=TODAY, alerts_file=tmp_path / "alerts.json")
+    store.init_db(s.db_path)
+    return s
+
+
+@pytest.fixture
+def fema() -> FakeFema:
+    return FakeFema()
+
+
+@pytest.fixture
+def weather(registry) -> FakeWeather:
+    return FakeWeather(registry)
+
+
+def checker(settings, registry, fema, weather, *rules: AlertRule) -> alerts.AlertChecker:
+    return alerts.AlertChecker(settings, list(rules), fema=fema, weather=weather, registry=registry)
+
+
+def check(c: alerts.AlertChecker):
+    return asyncio.run(c.check())
+
+
+def set_status(registry: HubRegistry, hub_id: str, **changes) -> None:
+    """Archive / restore / rename a hub in the in-memory registry (the Hubs API does the same via the DB)."""
+    hubs = [h.model_copy(update=changes) if h.hub_id == hub_id else h for h in registry.list_all()]
+    registry.replace(hubs)
+
+
+def fips(registry: HubRegistry, hub_id: str) -> str:
+    return registry.get(hub_id, include_archived=True).county_fips
+
+
+def by_hub(events) -> dict:
+    return {e.hub_id: e for e in events}
+
+
+# --------------------------------------------------------------------------- baseline and changes
+
+
+def test_first_check_sets_the_baseline_without_alerting(settings, registry, fema, weather):
+    result = check(checker(settings, registry, fema, weather, INDEX_RULE))
+    assert result.events == []
+    (status,) = result.rules
+    assert status.last_status == AlertCheckStatus.BASELINE
+    assert status.last_good_at is not None and status.metric is not None
+    assert status.metric.label == "Building-loss index" and status.metric.significant_digits == 3
+    assert [h.hub_id for h in status.hubs] == GOLDEN  # the engine's ranking, highest first
+    assert [h.rank for h in status.hubs] == list(range(1, 9))
+    assert store.list_alert_events(settings.db_path) == []
+
+
+def test_unchanged_values_do_not_alert(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE, FREEZE_RULE)
+    check(c)
+    result = check(c)
+    assert result.events == []
+    assert {r.last_status for r in result.rules} == {AlertCheckStatus.OK}
+
+
+def test_archiving_a_hub_shifts_ranks_and_alerts(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")  # #7 of 8
+    result = check(c)
+    events = by_hub(result.events)
+    assert set(events) == {"minneapolis", "detroit"}  # hubs above #7 keep their rank: no alert
+    assert events["minneapolis"].changes == [AlertChange.LEFT] and events["minneapolis"].current is None
+    detroit = events["detroit"]
+    assert detroit.changes == [AlertChange.RANK]
+    assert (detroit.previous.rank, detroit.current.rank) == (8, 7)
+    assert detroit.previous.display == detroit.current.display  # same value, new rank
+    assert "rank #8 of 8 -> #7 of 7" in detroit.message
+    assert result.rules[0].hubs[-1].hub_id == "detroit"  # the new snapshot replaced the old one
+    stored = store.list_alert_events(settings.db_path)
+    assert {e.hub_id for e in stored} == {"minneapolis", "detroit"}
+
+
+def test_adding_or_restoring_a_hub_joins_and_shifts_the_ranks_below_it(settings, registry, fema, weather):
+    set_status(registry, "houston", status="archived")
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)  # baseline without Houston: Miami is #1
+    set_status(registry, "houston", status="active", revision=2)  # restored as revision 2 (D44)
+    events = by_hub(check(c).events)
+    assert events["houston"].changes == [AlertChange.JOINED]
+    assert events["houston"].previous is None and events["houston"].current.rank == 1
+    assert "joined" in events["houston"].message
+    for i, hub_id in enumerate(GOLDEN[1:], start=1):  # every other hub moved down one place
+        assert events[hub_id].changes == [AlertChange.RANK]
+        assert (events[hub_id].previous.rank, events[hub_id].current.rank) == (i, i + 1)
+
+
+def test_float_noise_below_display_precision_does_not_alert(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    first = check(c)
+    houston = fema.attrs[fips(registry, "houston")]
+    houston["HRCN_ALRB"] *= 1 + 1e-9  # changes the stored float, not the displayed value
+    result = check(c)
+    assert result.events == []
+    assert result.rules[0].hubs[0].cell.value != first.rules[0].hubs[0].cell.value
+    assert result.rules[0].hubs[0].display == first.rules[0].hubs[0].display
+    houston["HRCN_ALRB"] *= 1.5  # a change the user can see
+    (event,) = check(c).events
+    assert event.hub_id == "houston" and event.changes == [AlertChange.VALUE]
+    assert event.previous.display != event.current.display
+    assert f"{event.previous.display} %/yr -> {event.current.display} %/yr" in event.message
+
+
+def test_revision_change_alerts(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "dallas", name="Dallas-Fort Worth, TX", revision=2)  # a rename is a revision (D37)
+    (event,) = check(c).events
+    assert event.hub_id == "dallas" and event.changes == [AlertChange.REVISION]
+    assert event.hub_name == "Dallas-Fort Worth, TX" and "revision 1 -> 2" in event.message
+
+
+def test_conditions_limit_what_alerts(settings, registry, fema, weather):
+    rule = INDEX_RULE.model_copy(update={"conditions": ["value"]})
+    c = checker(settings, registry, fema, weather, rule)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")
+    assert check(c).events == []  # rank and membership changes are not watched by this rule
+
+
+# --------------------------------------------------------------------------- missing data and failures
+
+
+def test_insufficient_data_is_a_status_never_zero(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    dallas = fema.attrs[fips(registry, "dallas")]  # #5
+    dallas["TRND_EALR"], dallas["TRND_ALRB"] = "Insufficient Data", None
+    result = check(c)
+    events = by_hub(result.events)
+    event = events["dallas"]
+    assert event.changes == [AlertChange.STATUS, AlertChange.RANK]
+    now = event.current
+    assert now.cell.status == CellStatus.INSUFFICIENT_DATA and now.cell.value is None
+    assert now.display == "Insufficient data" and now.rank is None
+    assert "-> Insufficient data" in event.message and "-> 0 " not in event.message
+    # the hubs below Dallas move up; the stored snapshot keeps no number for Dallas
+    assert [events[h].current.rank for h in ("chicago", "minneapolis", "detroit")] == [5, 6, 7]
+    _, rows = store.load_alert_state(settings.db_path)
+    row = next(r for r in rows if r.hub_id == "dallas")
+    assert row.value is None and row.status == "insufficient_data" and row.display == "Insufficient data"
+
+
+def test_failed_source_never_alerts_and_keeps_the_last_good_snapshot(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    baseline = check(c).rules[0]
+    set_status(registry, "minneapolis", status="archived")  # would alert if compared
+    fema.fail = SourceErrorCode.UNAVAILABLE
+    failed = check(c)
+    assert failed.events == []
+    status = failed.rules[0]
+    assert status.last_status == AlertCheckStatus.INCOMPLETE
+    assert (
+        "FEMA National Risk Index" in status.last_detail
+        and "last good snapshot is kept" in status.last_detail
+    )
+    assert status.last_good_at == baseline.last_good_at
+    assert status.hubs == baseline.hubs  # nothing overwritten, nothing set to unavailable
+    assert store.list_alert_events(settings.db_path) == []
+    fema.fail = None  # the source is back: compared with the last GOOD snapshot
+    events = by_hub(check(c).events)
+    assert set(events) == {"minneapolis", "detroit"}
+
+
+def test_a_hub_whose_weather_failed_makes_the_rule_incomplete(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, FREEZE_RULE)
+    baseline = check(c).rules[0]
+    weather.fail = {"denver"}
+    status = check(c).rules[0]
+    assert status.last_status == AlertCheckStatus.INCOMPLETE
+    assert "Open-Meteo" in status.last_detail and "Denver, CO" in status.last_detail
+    assert status.hubs == baseline.hubs
+    assert store.list_alert_events(settings.db_path) == []
+
+
+def test_weather_coverage_change_is_reported_as_coverage_not_risk(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, FREEZE_RULE)
+    baseline = check(c).rules[0]
+    assert {h.cell.coverage.valid_days for h in baseline.hubs} == {90}
+    weather.null_from["houston"] = TODAY - timedelta(days=20)  # Houston now has fewer observed days
+    result = check(c)
+    events = by_hub(result.events)
+    houston = events["houston"]
+    assert houston.changes == [AlertChange.COVERAGE]  # not "value" or "rank"
+    assert houston.current.comparable is False and houston.current.rank is None
+    assert houston.current.cell.coverage.valid_days < 90
+    assert "not in risk" in houston.message
+    # the other hubs' ranks moved only because Houston left the ranking: also coverage, never risk
+    others = [e for h, e in events.items() if h != "houston"]
+    assert others and all(e.changes == [AlertChange.COVERAGE] for e in others)
+    assert all(
+        AlertChange.RANK not in e.changes and AlertChange.VALUE not in e.changes for e in events.values()
+    )
+
+
+def test_unsupported_period_is_an_error_status(settings, registry, fema, weather):
+    rule = AlertRule(
+        id="too_long",
+        label="A 99-year window",
+        metric={"metric_id": "freezing_days", "period": {"relative": "last_n_years", "n": 99}},
+    )
+    status = check(checker(settings, registry, fema, weather, rule)).rules[0]
+    assert status.last_status == AlertCheckStatus.ERROR and status.last_detail
+    assert status.hubs == []
+
+
+def test_a_changed_rule_definition_starts_a_new_baseline(settings, registry, fema, weather):
+    check(checker(settings, registry, fema, weather, INDEX_RULE))
+    narrowed = INDEX_RULE.model_copy(update={"hub_ids": ["houston", "miami", "detroit"]})
+    result = check(checker(settings, registry, fema, weather, narrowed))
+    assert result.events == [] and result.rules[0].last_status == AlertCheckStatus.BASELINE
+    assert [h.hub_id for h in result.rules[0].hubs] == ["houston", "miami", "detroit"]
+
+
+# --------------------------------------------------------------------------- single flight and store
+
+
+def test_concurrent_checks_are_single_flight(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")
+
+    async def two_at_once():
+        fema.gate = asyncio.Event()
+        first = asyncio.ensure_future(c.check())
+        second = asyncio.ensure_future(c.check())
+        await asyncio.sleep(0.05)
+        fema.gate.set()
+        return await asyncio.gather(first, second)
+
+    calls_before = fema.calls
+    first, second = asyncio.run(two_at_once())
+    assert fema.calls - calls_before == 1  # the second request joined the running check
+    assert first == second and len(first.events) == 2
+    assert len(store.list_alert_events(settings.db_path)) == 2  # stored once
+
+
+class _CountingConnection:
+    def __init__(self, conn, seen: list[str]) -> None:
+        self._conn, self._seen = conn, seen
+
+    def execute(self, sql: str, *args):
+        self._seen.append(sql)
+        return self._conn.execute(sql, *args)
+
+    def executemany(self, sql: str, *args):
+        self._seen.append(sql)
+        return self._conn.executemany(sql, *args)
+
+    def __getattr__(self, name: str):
+        return getattr(self._conn, name)
+
+
+@pytest.fixture
+def statements(monkeypatch) -> list[str]:
+    seen: list[str] = []
+    real_connect = store.connect
+
+    @contextmanager
+    def counting(db_path) -> Iterator:
+        with real_connect(db_path) as conn:
+            yield _CountingConnection(conn, seen)
+
+    monkeypatch.setattr(store, "connect", counting)
+    return seen
+
+
+@pytest.mark.parametrize("hubs", [3, 8])
+def test_store_statement_counts_are_fixed(settings, statements, hubs):
+    def write(state, rows):
+        snap = [
+            store.AlertSnapshotRow("r", f"h{i}", f"H{i}", 1, "value", 1.0, "1", i + 1, hubs, True, "{}", "t")
+            for i in range(hubs)
+        ]
+        events = [
+            store.AlertEventRow(f"e{i}{len(rows)}", "r", "t", f"h{i}", "rank", "{}") for i in range(hubs)
+        ]
+        return store.AlertCheckWrite("ok", None, "{}", snap, events)
+
+    def count(action) -> int:
+        statements.clear()
+        action()
+        return len([s for s in statements if s not in ("BEGIN IMMEDIATE", "COMMIT")])
+
+    db = settings.db_path
+    assert (
+        count(
+            lambda: store.record_alert_check(db, rule_id="r", fingerprint="f", checked_at="t", compare=write)
+        )
+        == 6
+    )
+    assert (
+        count(
+            lambda: store.record_alert_check(db, rule_id="r", fingerprint="f", checked_at="u", compare=write)
+        )
+        == 6
+    )
+    assert (
+        count(
+            lambda: store.record_alert_failure(
+                db, rule_id="r", fingerprint="f", checked_at="v", status="incomplete", detail="x"
+            )
+        )
+        == 1
+    )
+    assert count(lambda: store.load_alert_state(db)) == 2
+    assert count(lambda: store.list_alert_events(db)) == 1
+
+
+def test_alert_tables_are_independent_of_conversations(settings, registry, fema, weather):
+    conversation = store.create_conversation(settings.db_path, "c")
+    check(checker(settings, registry, fema, weather, INDEX_RULE))
+    assert store.delete_conversation(settings.db_path, conversation.id)
+    states, rows = store.load_alert_state(settings.db_path)
+    assert len(states) == 1 and len(rows) == 8
+
+
+# --------------------------------------------------------------------------- rules file
+
+
+def write_rules(path: Path, rules: list[dict]) -> Path:
+    path.write_text(json.dumps({"rules": rules}), encoding="utf-8")
+    return path
+
+
+def test_rules_file_is_validated_against_the_metric_registry(tmp_path):
+    good = {"id": "a", "label": "A", "metric": {"metric_id": "aggregate_building_loss_rate"}}
+    assert [r.id for r in alerts.load_rules(write_rules(tmp_path / "ok.json", [good]))] == ["a"]
+    assert alerts.load_rules(tmp_path / "missing.json") == []
+    bad = [
+        {**good, "metric": {"metric_id": "risk_score"}},  # unknown metric
+        {**good, "metric": {"metric_id": "freezing_days"}},  # a weather metric without a period
+        {**good, "metrics": [{"metric_id": "building_loss_rate"}]},  # no merged / multi-metric rules (D8)
+        {**good, "conditions": ["vibes"]},
+    ]
+    for i, rule in enumerate(bad):
+        with pytest.raises(alerts.AlertRuleError):
+            alerts.load_rules(write_rules(tmp_path / f"bad{i}.json", [rule]))
+    with pytest.raises(alerts.AlertRuleError, match="duplicate"):
+        alerts.load_rules(write_rules(tmp_path / "dup.json", [good, good]))
+
+
+def test_committed_rules_file_is_valid():
+    rules = alerts.load_rules(Settings().alerts_file)
+    assert {r.metric.metric_id for r in rules} == {"aggregate_building_loss_rate", "freezing_days"}
+
+
+# --------------------------------------------------------------------------- API and CLI (recorded sources)
+
+
+@pytest.fixture
+def api(tmp_path):
+    settings = Settings(db_path=tmp_path / "app.db", today_override=TODAY)  # the committed alerts.json
+    with TestClient(create_app(settings, transport=fx.transport())) as client:
+        yield client
+
+
+def test_api_check_and_list(api):
+    empty = api.get("/api/alerts").json()
+    assert [r["rule"]["id"] for r in empty["rules"]] == ["building_loss_index", "freezing_days_90d"]
+    assert all(r["last_status"] is None for r in empty["rules"]) and empty["events"] == []
+
+    baseline = api.post("/api/alerts/check")
+    assert baseline.status_code == 200
+    assert baseline.json()["events"] == []
+    assert {r["last_status"] for r in baseline.json()["rules"]} == {"baseline"}
+
+    archived = api.delete("/api/hubs/minneapolis")
+    assert archived.status_code == 200
+    result = api.post("/api/alerts/check").json()
+    index_events = {e["hub_id"]: e for e in result["events"] if e["rule_id"] == "building_loss_index"}
+    assert set(index_events) == {"minneapolis", "detroit"}
+    assert index_events["detroit"]["changes"] == ["rank"]
+    assert index_events["detroit"]["metric"]["unit"] == "%/yr"
+
+    listed = api.get("/api/alerts", params={"limit": 10}).json()
+    assert {e["id"] for e in result["events"]} <= {e["id"] for e in listed["events"]}
+    index = next(r for r in listed["rules"] if r["rule"]["id"] == "building_loss_index")
+    assert index["last_status"] == "ok" and len(index["hubs"]) == 7
+    assert api.get("/api/alerts", params={"limit": 0}).status_code == 422
+
+
+def test_api_check_after_adding_a_hub(api):
+    api.post("/api/alerts/check")
+    resolved = api.post("/api/hubs/resolve", json={"query": "Memphis"}).json()
+    candidate = next(c for c in resolved["candidates"] if c["admin1"] == "Tennessee")
+    assert api.post("/api/hubs", json={"candidate": candidate}).status_code == 201
+    events = [
+        e for e in api.post("/api/alerts/check").json()["events"] if e["rule_id"] == "building_loss_index"
+    ]
+    joined = next(e for e in events if e["hub_id"] == "memphis")
+    assert joined["changes"] == ["joined"] and joined["current"]["rank"] is not None
+    below = [e for e in events if e["hub_id"] != "memphis"]
+    assert below and all(e["changes"] == ["rank"] for e in below)
+    assert all(e["current"]["rank"] == e["previous"]["rank"] + 1 for e in below)
+
+
+def test_cli_check_alerts(tmp_path, monkeypatch, capsys):
+    settings = Settings(db_path=tmp_path / "app.db", today_override=TODAY)
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    real = alerts.check_once
+    monkeypatch.setattr(alerts, "check_once", lambda s: real(s, transport=fx.transport()))
+
+    assert cli.main(["check-alerts"]) == 0
+    out = capsys.readouterr().out
+    assert "baseline set" in out and "No new alerts." in out
+
+    assert store.archive_hub(settings.db_path, "minneapolis")
+    assert cli.main(["check-alerts"]) == 0
+    out = capsys.readouterr().out
+    assert "ALERT  [Building-loss index, all active hubs] Detroit, MI: rank #8 of 8 -> #7 of 7." in out
+
+    assert cli.main(["check-alerts", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["events"] == []  # nothing changed since
+
+    broken = write_rules(
+        tmp_path / "rules.json",
+        [
+            {
+                "id": "too_long",
+                "label": "A 99-year window",
+                "metric": {"metric_id": "freezing_days", "period": {"relative": "last_n_years", "n": 99}},
+            }
+        ],
+    )
+    monkeypatch.setattr(cli, "load_settings", lambda: settings.model_copy(update={"alerts_file": broken}))
+    assert cli.main(["check-alerts"]) == 1  # a rule that cannot be evaluated: non-zero exit for schedulers
+    assert "ERROR" in capsys.readouterr().out

@@ -1,6 +1,442 @@
 {
   "components": {
     "schemas": {
+      "AlertChange": {
+        "enum": [
+          "value",
+          "rank",
+          "status",
+          "revision",
+          "coverage",
+          "joined",
+          "left"
+        ],
+        "title": "AlertChange",
+        "type": "string"
+      },
+      "AlertCheckResult": {
+        "description": "`POST /api/alerts/check`: every rule's status after this check and the alerts it produced.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AlertEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AlertRuleStatus"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "rules"
+        ],
+        "title": "AlertCheckResult",
+        "type": "object"
+      },
+      "AlertCheckStatus": {
+        "enum": [
+          "baseline",
+          "ok",
+          "incomplete",
+          "error"
+        ],
+        "title": "AlertCheckStatus",
+        "type": "string"
+      },
+      "AlertCondition": {
+        "description": "What a rule alerts on. `rank` also reports hubs joining or leaving the rule's hub set (they shift the\nranks); a weather value or rank whose coverage changed is reported as `coverage` (D34), never as risk.",
+        "enum": [
+          "value",
+          "rank",
+          "status",
+          "revision"
+        ],
+        "title": "AlertCondition",
+        "type": "string"
+      },
+      "AlertEvent": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/AlertChange"
+            },
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertHubState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub_id": {
+            "maxLength": 40,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Hub Id",
+            "type": "string"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/AlertMetricView"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertHubState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "rule_label": {
+            "title": "Rule Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "rule_label",
+          "checked_at",
+          "hub_id",
+          "hub_name",
+          "changes",
+          "metric",
+          "message"
+        ],
+        "title": "AlertEvent",
+        "type": "object"
+      },
+      "AlertHubState": {
+        "description": "One hub in a rule's snapshot. `cell` is copied from the engine's Matrix; `display` is the value as the\nUI shows it (presentation.display_text), which is what a value change is compared on.",
+        "properties": {
+          "cell": {
+            "$ref": "#/components/schemas/Cell"
+          },
+          "comparable": {
+            "default": true,
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "display": {
+            "title": "Display",
+            "type": "string"
+          },
+          "hub_id": {
+            "maxLength": 40,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Hub Id",
+            "type": "string"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "ranked_of": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Ranked Of",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hub_id",
+          "hub_name",
+          "revision",
+          "cell",
+          "display"
+        ],
+        "title": "AlertHubState",
+        "type": "object"
+      },
+      "AlertMetricView": {
+        "description": "The watched column as the engine built it (label, unit, display precision, effective period).",
+        "properties": {
+          "dataset_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Version"
+          },
+          "decimals": {
+            "title": "Decimals",
+            "type": "integer"
+          },
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "metric_id": {
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "significant_digits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Significant Digits"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric_id",
+          "label",
+          "unit",
+          "dimension",
+          "decimals"
+        ],
+        "title": "AlertMetricView",
+        "type": "object"
+      },
+      "AlertRule": {
+        "additionalProperties": false,
+        "description": "One rule from `backend/alerts.json`, validated against the Metric Registry at startup.",
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/AlertCondition"
+            },
+            "minItems": 1,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "hub_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 40,
+                  "pattern": "^[a-z0-9_]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hubs to watch; omit for every active hub",
+            "title": "Hub Ids"
+          },
+          "id": {
+            "maxLength": 40,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MetricRequest"
+          },
+          "order": {
+            "default": "desc",
+            "enum": [
+              "desc",
+              "asc"
+            ],
+            "title": "Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "metric"
+        ],
+        "title": "AlertRule",
+        "type": "object"
+      },
+      "AlertRuleStatus": {
+        "properties": {
+          "hubs": {
+            "items": {
+              "$ref": "#/components/schemas/AlertHubState"
+            },
+            "title": "Hubs",
+            "type": "array"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "last_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Detail"
+          },
+          "last_good_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Good At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertCheckStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertMetricView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/AlertRule"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "AlertRuleStatus",
+        "type": "object"
+      },
+      "AlertsView": {
+        "description": "`GET /api/alerts`: the rules with their last check, and the most recent alerts (newest first).",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AlertEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AlertRuleStatus"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "AlertsView",
+        "type": "object"
+      },
       "CandidateKind": {
         "enum": [
           "place",
@@ -972,6 +1408,53 @@
         "title": "MetricCard",
         "type": "object"
       },
+      "MetricRequest": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional hazard category for aggregate metrics"
+          },
+          "hazard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for per-hazard metrics"
+          },
+          "metric_id": {
+            "description": "Metric id from the catalog, e.g. 'aggregate_building_loss_rate'",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for weather metrics; not allowed for FEMA (release-based) metrics"
+          }
+        },
+        "required": [
+          "metric_id"
+        ],
+        "title": "MetricRequest",
+        "type": "object"
+      },
       "PeriodRange": {
         "properties": {
           "end": {
@@ -990,6 +1473,63 @@
           "end"
         ],
         "title": "PeriodRange",
+        "type": "object"
+      },
+      "PeriodSpec": {
+        "description": "[M3] A weather period: explicit inclusive ISO dates OR a relative token (never both).",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inclusive end date (with 'start'), e.g. 2024-12-31",
+            "title": "End"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for last_n_years / last_n_days / last_n_years_to_date",
+            "title": "N"
+          },
+          "relative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelativePeriod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Relative period resolved by the server instead of explicit dates"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inclusive start date (with 'end'), e.g. 2024-01-01",
+            "title": "Start"
+          }
+        },
+        "title": "PeriodSpec",
         "type": "object"
       },
       "RankAmongHubs": {
@@ -1025,6 +1565,18 @@
         ],
         "title": "RankAmongHubs",
         "type": "object"
+      },
+      "RelativePeriod": {
+        "description": "[M3] Relative period tokens, resolved on the server against the clock (A7).",
+        "enum": [
+          "last_calendar_year",
+          "year_to_date",
+          "last_n_years",
+          "last_n_days",
+          "last_n_years_to_date"
+        ],
+        "title": "RelativePeriod",
+        "type": "string"
       },
       "RenameConversationRequest": {
         "additionalProperties": false,
@@ -2200,6 +2752,68 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/alerts": {
+      "get": {
+        "description": "The rules with their last check and last good snapshot, and the latest alerts (newest first).",
+        "operationId": "list_alerts_api_alerts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Alerts"
+      }
+    },
+    "/api/alerts/check": {
+      "post": {
+        "description": "Run every alert rule now (deterministic engine, no LLM) and return the new alerts. Also the inbound\nwebhook for an external scheduler. Single-flight: a check requested while one runs joins it.",
+        "operationId": "check_alerts_api_alerts_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCheckResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Alerts"
+      }
+    },
     "/api/conversations": {
       "get": {
         "description": "Newest activity first.",
