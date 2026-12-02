@@ -365,3 +365,14 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - cost: `usage.estimate_cost_usd` over `config.MODEL_PRICES` (M5a) is the single price source for `cost_usd`; the app-recorded value is kept as `reported_cost_usd`; `--cost-per-call` default $0.02.
 - **Evidence:** `tests/test_eval_runner.py` 35 passed (the two tests that assumed compare_hubs was missing now use a synthetic capability profile / synthetic cases; new: E03→E06 through `compare_hubs` passes, breakdown context, D34 exclusions and not-comparable hubs, chart points). `run-evals --dry-run`: all 16 cases ready, 70 estimated calls for 2 repeats (~$1.40 at $0.02/call). No Gemini calls in this step.
 - **Commits:** the `M8:` merge commit on `m8-eval-runner`.
+
+## 2026-12-02 Wave 2 - M6, M4a, M5a, M2 merged; design skills; M3 owner QA
+- **Merged to `main` (each after merging main into the branch and a strict full check):**
+  - M6 `ba16b21`: App.tsx = M6 shell + Hubs view (analyst view stays mounted); HubsView adapted to the `NumberSpec` formatter; 412 tests, 8 steps.
+  - M4a `cce565a`: every RunView store read routed through `RunReader`; 432 tests.
+  - M5a `212c2da`: contracts and the module table merged; 482 tests.
+  - M2 `e7cbab7` (incl. M3 integration, D31–D36): 582 tests, 8 steps.
+- **Design skills** (owner request): `frontend-design` (Anthropic official, Apache-2.0, unchanged) and `dashboard-design` (third-party, MIT) in `.claude/skills/`. The third-party skill was reviewed first (text only, no scripts or network); its promotional "Sign-off" (referral links) and the SwiftUI reference were removed. Owner direction and overrides in `.claude/rules/ui-design.md`. Access verified by a sub-agent (both skills load; no sign-off).
+- **M3 owner QA** (scenarios 1–9 on the pre-integration build): findings QA-10–QA-13 recorded in `implementation-plan.md` §6.2; rerun of all 12 scenarios on build `e7cbab7`.
+- **Proposed decisions** D38–D43 recorded (awaiting owner).
+- **Gemini spend in wave 2 so far:** M2 $0.34, M3 $0.012, M6 $0.019, M8a $0.080; M4a/M5a/M7 $0.

@@ -246,6 +246,12 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | ID | Proposal | Source |
 |---|---|---|
 | D37 | **A hub rename also creates revision n+1** (architecture §4.3 said a rename changes only the display name). The evidence reuse key carries `(hub_id, revision)`; without the bump, a renamed hub could reuse evidence that shows its old name. Earlier evidence keeps its own snapshot either way. Implemented; reverting is one line in `HubService.update` | M7 agent |
+| D38 | **Display precision per unit:** 3 significant digits for `%/yr` loss rates (e.g. 0.189, 0.00508), registry decimals otherwise; set by the backend (`ResolvedColumn.significant_digits`); stored evidence and CSV keep full precision | M6 agent (QA-07) |
+| D39 | **CSV in long format:** one line per row × metric, readable labels in rows, machine keys only in `# Column` header lines | M6 agent (J8) |
+| D40 | **Deleting a conversation during an in-flight run:** keep the delete; the agent tolerates the missing run (option b) rather than returning 409, which a crashed `running` run would block forever | M4a agent |
+| D41 | **`ErrorCode.SOURCE`** only if M5b finds a path where a source failure ends a whole run; otherwise source failures stay row-level (§5.6) | M5a agent (conditional) |
+| D42 | **Eval readiness:** a case needing an unmerged tool/metric/component is `not_ready` and not run (no cost) unless `--force`; M8 acceptance needs zero `not_ready`. Plus question: may E03/E06/E14 also accept `rank_hubs` (it already produces the correct Denver evidence)? | M8a agent |
+| D43 | **`snowfall_percentage` minimum coverage = 95 %** under D34 (normalized metric rule; per metric in the registry, not universal). Value chosen by the agent; owner to confirm or set | M2 agent |
 
 ## Open owner decisions
 
