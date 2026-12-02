@@ -79,18 +79,18 @@ def main() -> int:
     py = backend_python()
     if not (BACKEND / "pyproject.toml").exists():
         results.append(("backend", "SKIP", "backend/ not created yet (M0)"))
-    elif not py:
-        results.append(("backend", "SKIP", "backend/.venv missing - see CLAUDE.md setup"))
+    elif not py:  # the backend exists, so a missing environment means its checks did not run
+        results.append(("backend", "FAIL", "backend/.venv missing - see CLAUDE.md setup; checks did not run"))
     else:
         run("ruff format", [py, "-m", "ruff", "format", "--check", "."], BACKEND)
         run("ruff check", [py, "-m", "ruff", "check", "."], BACKEND)
         run("pytest", [py, "-m", "pytest", "-m", "not live", "-q"], BACKEND)
     if FAST:
-        results.append(("frontend", "SKIP", "--fast"))
+        results.append(("frontend", "SKIP", "not run by design in --fast mode"))
     elif not (FRONTEND / "package.json").exists():
         results.append(("frontend", "SKIP", "frontend/ not created yet (M0)"))
-    elif not (FRONTEND / "node_modules").exists():
-        results.append(("frontend", "SKIP", "frontend/node_modules missing - run npm ci"))
+    elif not (FRONTEND / "node_modules").exists():  # exists but not installed: checks did not run
+        results.append(("frontend", "FAIL", "frontend/node_modules missing - run npm ci; checks did not run"))
     else:
         npm = shutil.which("npm") or "npm"
         run("npm typecheck", [npm, "run", "typecheck"], FRONTEND)
@@ -104,8 +104,17 @@ def main() -> int:
             for line in detail.splitlines()[1:]:
                 print(f"      {'':<{width}}  {line}")
     failed = [s for s, st, _ in results if st == "FAIL"]
-    print(f"\n{'FAILED: ' + ', '.join(failed) if failed else 'All checks passed'} ({'fast' if FAST else 'full'} mode)")
-    return 1 if failed else 0
+    skipped = [s for s, st, _ in results if st == "SKIP"]
+    mode = "fast" if FAST else "full"
+    if failed:
+        print(f"\nFAILED: {', '.join(failed)} ({mode} mode)")
+        return 1
+    if skipped:
+        # Never report "all passed" when something did not run (merge gate: full mode with 0 skipped).
+        print(f"\nPassed, but NOT all checks ran - skipped: {', '.join(skipped)} ({mode} mode)")
+        return 0 if FAST else 1
+    print(f"\nAll checks passed ({mode} mode)")
+    return 0
 
 
 if __name__ == "__main__":

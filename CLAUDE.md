@@ -26,7 +26,8 @@ Conversational analyst for logistics weather risk (MOVEO assignment).
 - **Boundaries:** only `backend/app/agent.py` imports `pydantic_ai`; only `backend/app/sources.py` makes outbound HTTP.
 - **Dependencies are pinned** (`pydantic-ai-slim[google]==2.77.0`). Add no dependency without owner approval.
 - **`contracts.py` is frozen after M1:** additive changes only, and update `docs/architecture.md` §5 in the same commit.
-- **Ask the owner in chat first** before any paid Gemini call, any credential or `.env` change, any merge to `main`, or any `git push`. The owner inserts API keys himself.
+- **Ask the owner in chat first** before any credential or `.env` change. The owner inserts API keys himself. Paid Gemini calls are authorised for development, kept minimal, with a budget stated per task.
+- **Merging and pushing:** the owner granted the **orchestrating session** standing approval (2026-12-02) to merge milestone branches into `main` and push, after review plus green `python scripts/check.py`. Milestone/worktree agents never merge or push.
 - **Never modify `research/**/evidence/**`** (raw evidence).
 - **Progress:** no time estimates and no automatic scope cuts (D23). Report verified milestones and real blockers.
 

@@ -108,3 +108,27 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - M1 must verify that the `Hooks` capability does not force streaming.
 - **Commits:** `01b601f` (M0 part 1) and the M0 closing commit on `m0-environment`.
 
+## 2026-12-02 Wave 1 - Eval content merged (agent B) + owner-review findings
+- **Done:**
+  - Agent B's branch `m8-eval-content` (`a4d106b`, `0adff02`) was fast-forwarded into `main`. It adds `backend/evals/product_cases.json` (16 cases), `backend/evals/goldens.py` (stdlib, recomputes every golden from research) and `backend/tests/test_eval_goldens.py` (157 tests).
+  - Owner-review findings applied:
+    - (1) E01 order now depends on the metric the agent chooses (building-loss index, WNTW or CWAV frequency, snow days), per D8/D9.
+    - (3) `scripts/check.py` treats a missing environment (venv or node_modules) as FAIL, and never prints "All checks passed" when a step was skipped; full mode with a skip exits 1.
+    - (4) Exact narrative-number matching rules in the eval (no substring matches), with near-miss tests (20 vs 2, 1130 vs 113, 290 vs 29).
+  - `implementation-plan.md` §5.2 updated (JSON file, E01 metric dependence, E04 flood share, E15 exclusions).
+  - Standing merge and push approval recorded in `CLAUDE.md` and `STATE.md`.
+- **How:** reviewed the branch diff (only owned paths: `backend/evals/*`, `backend/tests/test_eval_goldens.py`); stdlib-only check; E01 spec inspected; fast-forward merge; full `check.py` on `main`.
+- **Evidence:**
+  - `python scripts/check.py` on `main`: 6/6 PASS, 0 skipped; pytest 183 passed, 2 skipped.
+  - The new FAIL rule was demonstrated in the eval worktree without `node_modules` (exit 1, "checks did not run").
+- **Deviations / findings:**
+  - Research data vs the plan: Houston and Miami are also excluded in E15; inland flooding is Dallas's largest share (E04).
+  - The eval goldens test guards the plan table: it caught a column separator I accidentally dropped while editing §5.2, which was fixed.
+  - Automatic agent worktree isolation refuses to start on this machine (path case `c:` vs `C:`), so worktrees are created manually with `git worktree add .claude/worktrees/<name>` (git-ignored).
+  - The PostToolUse format hook skips worktree files, so agents run the formatters themselves.
+- **Follow-ups:**
+  - Findings (2) configurable matrix limits, (5) FEMA cache-completeness and (6) `sources/` package layout were sent to agent A (M1).
+  - (5) The weather-cache completeness rule goes into the M3 brief.
+  - (7) README and `architecture.md` refresh after the M1 merge.
+- **Commits:** `a4d106b`, `0adff02` (agent B); orchestration commit on `main`.
+
