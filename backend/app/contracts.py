@@ -576,6 +576,29 @@ class Conversation(BaseModel):
     updated_at: datetime
 
 
+# [M4] Conversation management: sidebar list, resume (detail), rename. Additive.
+
+
+class ConversationSummary(Conversation):
+    """One sidebar entry. `last_activity_at` is the start of the latest run (or `created_at` if none);
+    the list is ordered by it, newest first. Renaming updates `updated_at` but not the order."""
+
+    last_activity_at: datetime
+    run_count: int = Field(ge=0)
+    last_question: str | None = Field(None, description="Preview of the latest question (truncated)")
+
+
+class ConversationDetail(Conversation):
+    """A conversation with every run as a `RunView`, ordered by `seq` (resume after reload)."""
+
+    runs: list[RunView] = Field(default_factory=list)
+
+
+class RenameConversationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=200)
+
+
 class CreateConversationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(None, max_length=200)

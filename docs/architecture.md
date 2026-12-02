@@ -215,9 +215,9 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 | `GET /api/health` | Status, version, active model ID, `api_key_configured` (never the key) since M0; NRI version and cache-warm status are added with the sources (M1/M3) | P1 |
 | `GET /api/hubs` | Active hubs (+ `?include_archived`); the welcome overview is computed from this | P1 |
 | `GET /api/metrics` | Metric catalog | P1 |
-| `POST /api/conversations` · `GET /api/conversations` · `GET /api/conversations/{id}` | Create · list · detail (all `RunView`s) | P1 |
+| `POST /api/conversations` · `GET /api/conversations` · `GET /api/conversations/{id}` | Create · list (`ConversationSummary[]`: title, `last_activity_at`, `run_count`, `last_question` preview; newest activity first; `?limit=1..200` (default 50) `&offset`) · detail (`ConversationDetail`: the conversation + all `RunView`s by `seq`, for resume; 2 SQL statements whatever the run count) | P1 |
 | `POST /api/conversations/{id}/messages` | Ask; returns a completed `RunView` (synchronous, ≤ deadline) | P1 |
-| `PATCH /api/conversations/{id}` · `DELETE /api/conversations/{id}` | Rename · delete (cascade) | P2 |
+| `PATCH /api/conversations/{id}` · `DELETE /api/conversations/{id}` | Rename (`RenameConversationRequest {title}` → `Conversation`; not counted as activity) · delete (204; cascades to its runs and run_events incl. evidence; `source_cache`, hubs and other conversations untouched). Unknown ids → 404 | P2 |
 | `GET /api/conversations/{id}/evidence/{eid}.csv` | CSV of a `Matrix` (same view options as the component) | P2 |
 | `POST /api/hubs/resolve` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` | Onboarding candidates · create · rename or relocate · archive | P2 |
 | `GET /api/runs/{id}` | Run status + events so far (polling for live progress, C8) | P2 |

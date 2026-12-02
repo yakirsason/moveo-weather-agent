@@ -17,6 +17,7 @@
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 
 ## Active work (one row per parallel track)
+- M4a (`m4-conversations` worktree): conversation management backend (list, detail/resume, rename, delete + cascade) committed, awaiting orchestrator review. M4b (history replay in agent.py, evidence index, QA-08, view options, frontend sidebar) waits for M2/M6.
 - M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
 
