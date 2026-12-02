@@ -13,18 +13,16 @@
 | M5 Reliability + Analysis Trace | **M5a done**; M5b todo | `main` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring, degraded answers, usage/cost in RunView, trace UI |
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
-| M8 Final evaluation + E2E | runner + Playwright suite done; realignment + full run todo | `main` | `run-evals` (16/16 ready) + `warm-cache`; Playwright J1–J8 (system Chrome, scripted); specs need realignment to the M6b/M4b UI; full live eval after M5b |
+| M8 Final evaluation + E2E | runner + Playwright suite **done**; full live run todo | `main` | `run-evals` 16/16 ready; Playwright 10/10 (J1–J8 incl. J5, J7b) in scripted mode, 2 consecutive green runs; design tokens across the shell/chat/answer/sidebar (M8c); full live eval after M5b |
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- Orchestrator: live check of M4b on `main`.
-- M7b (`m7b-hub-restore`): restore archived hubs (D44) implemented and checked (full check 8/8, J7b E2E passing); awaiting orchestrator review and merge.
-- M8c (`m8c-ui-integration`): E2E realigned to the M6b/M4b UI, J5 enabled, design tokens in shell/chat/answer/sidebar, QA-05 exclusions once per answer; full check 8/8 and E2E 10/10 twice (incl. J5, J7b); awaiting orchestrator review and merge.
+- M5b (`m5b-trace-reliability` worktree): trace (QA-09/11/13), degraded answers, QA-17/18, D44 hide cost, D50/D51, flaky dedupe test.
 
 ## Next 3 actions
-1. UI integration: realign the E2E specs to the M6b/M4b UI, un-fixme J5, apply the design tokens to the shell, chat, answer and sidebar, and QA-05 at answer level.
-2. M5b (trace QA-09/11/13, degraded answers, QA-17/18, D44 hide cost, D50/D51) and M7b (hub restore, D44), in parallel.
-3. Then M8: full live evaluation + E2E → owner review. M9 on hold.
+1. Review and merge M5b; live check on `main`.
+2. M8: `warm-cache`, full live `run-evals` (2 repeats, `--max-cost`), E2E, D43 coverage review → evaluation report.
+3. Owner review. M9 on hold until the owner's full approval.
 
 ## Blockers / waiting on owner
 - None. D56 approved 2026-12-02 (restore refused with 409 when the county is occupied).

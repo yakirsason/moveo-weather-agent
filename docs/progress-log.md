@@ -480,3 +480,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M7b** (`c928c6a`, merge `59df6db`): restore of archived hubs (same id, revision n+1, re-validation of FEMA + weather, 409 on an occupied county, evidence unchanged), Hubs UI restore with inline confirmation, `j7b` E2E spec. Strict full check 8/8, 699 tests.
 - **Merge incident:** the worktree pre-commit hook hit a flaky test (`test_deduplicated_callers_share_one_retry_sequence`, 6 attempts vs 3); the merge was completed and verified before `main` moved. The flaky test is assigned to M5b (deterministic fix + stress test). The `main` checkout needed `npm ci` for M8b's Playwright types.
 - **Owner approved D56:** restore into an occupied county stays refused (409).
+
+## 2026-12-02 M8c merged
+- **M8c** (`e749861`, `d45c35e`, `dbc667a`, merge `7199011`): E2E realigned to the M6b/M4b UI with assertions kept or strengthened (J1 now checks that evidence ids are absent from prose, per D45; J4 asserts QA-05 single exclusion list); J5 enabled (reopen after tab close, view change without a tool call, rename, isolation, delete); design tokens adopted in App/ChatView/AnswerView/ConversationSidebar; `ComponentView.showExcluded` (QA-05). No app defects found.
+- **Evidence:** strict full check 8/8 (699 tests) and `npm run e2e` 10/10 (55.7 s) on the merged code.
