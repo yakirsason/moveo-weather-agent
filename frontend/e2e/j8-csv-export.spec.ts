@@ -86,7 +86,12 @@ function displaySpec(csv: Csv, label: string): NumberSpec {
 
 /** Download the table's CSV in the page (same origin, through the app's /api proxy). */
 async function exportCsv(page: Page, answer: Locator): Promise<{ href: string; csv: Csv }> {
-  const link = tableFigure(answer).getByRole('link', { name: 'CSV' })
+  return figureCsv(page, tableFigure(answer))
+}
+
+/** Download the CSV of one component figure (its own CSV link). */
+async function figureCsv(page: Page, figure: Locator): Promise<{ href: string; csv: Csv }> {
+  const link = figure.getByRole('link', { name: 'CSV' })
   const href = (await link.getAttribute('href')) ?? ''
   expect(href).toMatch(/^\/api\/conversations\/[^/]+\/evidence\/E\d+\.csv/)
   const text = await page.evaluate(async (url) => {
@@ -170,4 +175,35 @@ test('J8: CSV of a weather ranking carries the period and the Open-Meteo attribu
     tableOf(weather.run).rows.map((r) => r.hub_id),
   )
   await expectParity(weather.answer, tableOf(weather.run), csv)
+})
+
+// [M12, D73] The breakdown shows each hazard category's total (building-loss index) under its hazard list;
+// the breakdown's CSV lists the same totals as '#' lines, in the same order, and formatting each exported
+// value with the shared formatter gives exactly the displayed text.
+test('J8: the category totals of a breakdown equal its CSV export', async ({ page }) => {
+  await openAnalyst(page)
+  const ranking = await clickPrompt(page, page, 'Which distribution hubs are most at risk?')
+  const why = await clickPrompt(page, ranking.answer, 'Why is Houston ranked first?')
+  expect(why.run.components[0].type).toBe('breakdown')
+  const figure = why.answer.locator('figure').first()
+  const { csv } = await figureCsv(page, figure)
+  const lines = csv.comments
+    .map((c) => /^# (.+) building-loss index \((.+)\): (.+)$/.exec(c))
+    .filter((m) => m != null)
+  expect(lines.map((m) => m[1])).toEqual(['Winter', 'Flood', 'Hurricane', 'Severe Storm', 'Heat'])
+  const spec = displaySpec(csv, 'Building loss rate')
+  const shown = figure.getByRole('list', { name: 'Category totals' }).getByRole('listitem')
+  await expect(shown).toHaveCount(lines.length)
+  for (const [i, [, category, hazards, exported]] of lines.entries()) {
+    const cell = (
+      exported.endsWith(' %/yr')
+        ? { value: Number(exported.slice(0, -' %/yr'.length)), status: 'value' }
+        : { value: null, status: CSV_STATUS[exported.split(':')[0]] }
+    ) as Cell
+    expect(cell.status, `readable status ${exported}`).toBeTruthy()
+    const item = shown.nth(i)
+    await expect(item).toContainText(category)
+    await expect(item).toContainText(hazards)
+    await expect(item).toContainText(formatCell(cell, spec))
+  }
 })

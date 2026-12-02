@@ -60,22 +60,33 @@ const NEAR_END_PX = 160
 const ROUND =
   'flex h-9 w-9 shrink-0 items-center justify-center rounded-full disabled:opacity-60 pointer-coarse:h-10 pointer-coarse:w-10'
 
-/** Would this one-line text fit in the question box if the buttons sat beside it (the collapsed layout)? */
+/** Would this one-line text fit in the question box with the buttons beside it (the collapsed layout)?
+ * Measured from the box and the buttons themselves, so the answer is the same in either layout (in the
+ * expanded one the buttons' row is stretched to the full width). */
 function fitsBesideControls(
   el: HTMLTextAreaElement,
   text: string,
   controls: HTMLElement | null,
 ): boolean {
-  const style = getComputedStyle(el)
+  const box = el.parentElement
   const ctx = document.createElement('canvas').getContext('2d')
-  if (!ctx) return false
+  if (!box || !ctx) return false
+  const style = getComputedStyle(el)
+  const boxStyle = getComputedStyle(box)
   ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  const buttons = [...(controls?.children ?? [])].filter((b) => b.getClientRects().length > 0)
+  const buttonsWidth = buttons.length
+    ? buttons[buttons.length - 1].getBoundingClientRect().right -
+      buttons[0].getBoundingClientRect().left
+    : 0
   const room =
-    el.clientWidth -
+    box.clientWidth -
+    parseFloat(boxStyle.paddingLeft) -
+    parseFloat(boxStyle.paddingRight) -
+    buttonsWidth -
     parseFloat(style.paddingLeft) -
     parseFloat(style.paddingRight) -
-    (controls?.offsetWidth ?? 0) -
-    8
+    12 // the gap beside the buttons, and a safety margin
   return ctx.measureText(text).width < room
 }
 
@@ -214,21 +225,25 @@ export function ChatView({
 
   // The question box grows with its text (up to its CSS max-height, then it scrolls) and shrinks after
   // sending. It switches to the expanded layout (text on top, buttons below) once the text needs a second
-  // line, and back when the text fits one line beside the buttons again.
+  // line, and back when the text fits one line beside the buttons again. Collapsed, the box is one line and
+  // is not measured (right after a layout switch the row can report a zero-width text area for one frame,
+  // which once left an empty box at its maximum height); expanded, the text area takes its text's height.
   useLayoutEffect(() => {
     const el = composer.current
     if (!el) return
+    const next =
+      draft !== '' &&
+      (draft.includes('\n') || !fitsBesideControls(el, draft, composerControls.current))
+    if (next !== expanded) {
+      setExpanded(next)
+      return
+    }
+    if (!expanded) {
+      el.style.height = ''
+      return
+    }
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-    const style = getComputedStyle(el)
-    const oneLine =
-      parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
-    const wraps = el.scrollHeight > oneLine + 1
-    let next = expanded
-    if (!draft) next = false
-    else if (!expanded) next = wraps
-    else if (!draft.includes('\n')) next = !fitsBesideControls(el, draft, composerControls.current)
-    if (next !== expanded) setExpanded(next)
   }, [draft, expanded])
 
   // Follow the conversation (M12). When a question is added (or a conversation is resumed), bring the new

@@ -1,6 +1,7 @@
+import { useId } from 'react'
 import type { HazardCode, ResolvedTable } from '../api/client'
 import { columnText, rankText } from '../display'
-import { formatShare, HAZARD_LABELS, plotValue } from '../format'
+import { categoryTotals, formatShare, HAZARD_LABELS, plotValue } from '../format'
 import { CellText } from './StatusBadge'
 
 const HAZARD_BY_LABEL = new Map(
@@ -13,11 +14,15 @@ const RANKED_COLUMN = 'building_loss_rate'
  * visual scale relative to the largest value shown; every printed number is an evidence cell through the
  * shared formatter. Missing values get no bar and show their status chip instead of a 0. D50: the loss-rate
  * list also shows each hazard's share of the hub's index and its rank among the active hubs, copied from
- * the evidence context (`component.breakdown`), so ranks and shares cited in the answer are visible. */
+ * the evidence context (`component.breakdown`), so ranks and shares cited in the answer are visible.
+ * [M12, D73] Under the loss-rate list, each hazard category's total (its building-loss index) from the same
+ * context, so a category total the answer cites is on screen; no bars (they are sums of the rows above). */
 export function Breakdown({ component }: { component: ResolvedTable }) {
   const columns = new Map(component.columns.map((c) => [c.key, c]))
   const standings = component.breakdown?.hazards ?? {}
   const series = component.series ?? []
+  const categories = categoryTotals(component)
+  const categoriesId = useId()
   if (series.length === 0) {
     return <p className="px-4 py-6 text-body text-muted">No numeric values to show.</p>
   }
@@ -78,6 +83,32 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
                 )
               })}
             </ul>
+            {s.column_key === RANKED_COLUMN && categories && (
+              <>
+                <p id={categoriesId} className="mt-3 mb-1 text-caption text-muted">
+                  Category totals
+                </p>
+                <ul
+                  aria-labelledby={categoriesId}
+                  className="rounded-control bg-subtle px-3 py-1.5 text-meta"
+                >
+                  {categories.totals.map((t) => (
+                    <li
+                      key={t.category}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 py-0.5"
+                    >
+                      <span className="min-w-0">
+                        <span className="font-medium text-ink-2">{t.category}</span>
+                        <span className="text-muted"> · {t.hazards}</span>
+                      </span>
+                      <span className="text-right whitespace-nowrap tabular-nums text-ink-2">
+                        <CellText cell={t.cell} spec={categories.column} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         )
       })}

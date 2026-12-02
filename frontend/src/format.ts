@@ -2,7 +2,7 @@
 // parity test (formatting an exported CSV value gives exactly the displayed text). Numbers are formatted,
 // never recomputed. Precision is metric-aware (QA-07): the backend sets `significant_digits` per unit
 // (FEMA loss rates span orders of magnitude), otherwise the metric's fixed `decimals` apply.
-import type { Cell, HazardCode } from './api/client'
+import type { Cell, HazardCode, ResolvedColumn, ResolvedTable, Schemas } from './api/client'
 
 export const HAZARD_LABELS: Record<HazardCode, string> = {
   WNTW: 'Winter Weather',
@@ -75,6 +75,47 @@ export function plotValue(cell: Cell | undefined | null): number | null {
 export function formatShare(share: number): string {
   const percent = Math.round(share * 100)
   return percent === 0 && share > 0 ? '<1%' : `${percent}%`
+}
+
+export type Category = Schemas['Category']
+
+/** [M12, D73] The hazards each FEMA category total covers (backend `metrics.CATEGORY_HAZARDS`). Labels only;
+ * the CSV parity test checks this text against the export's category lines. */
+export const CATEGORY_HAZARDS: Record<Category, HazardCode[]> = {
+  Winter: ['WNTW', 'CWAV', 'ISTM'],
+  Flood: ['IFLD', 'CFLD'],
+  Hurricane: ['HRCN'],
+  'Severe Storm': ['TRND', 'HAIL', 'SWND'],
+  Heat: ['HWAV'],
+}
+
+export type CategoryTotal = { category: Category; hazards: string; cell: Cell; text: string }
+
+/** [M12, D73] A hub breakdown's category totals (each category's building-loss index, %/yr) as the breakdown
+ * shows them: copied from the evidence (`breakdown.category_totals`) in the backend's fixed category order (as in the
+ * CSV: Winter, Flood, Hurricane, Severe Storm, Heat) and formatted with the
+ * building-loss-rate column's display rule, so the text equals the CSV value formatted the same way. Never
+ * summed here; a missing total keeps its status (D10). Empty when the evidence has none, or when the view
+ * leaves out the building-loss-rate column (the totals then have no column to follow). */
+export function categoryTotals(
+  component: Pick<ResolvedTable, 'columns' | 'breakdown'>,
+): { column: ResolvedColumn; totals: CategoryTotal[] } | null {
+  const column = component.columns.find((c) => c.key === 'building_loss_rate')
+  const given = component.breakdown?.category_totals ?? {}
+  const entries = (Object.keys(CATEGORY_HAZARDS) as Category[]).flatMap((category) => {
+    const cell = given[category]
+    return cell ? [[category, cell] as const] : []
+  })
+  if (!column || entries.length === 0) return null
+  return {
+    column,
+    totals: entries.map(([category, cell]) => ({
+      category,
+      hazards: (CATEGORY_HAZARDS[category] ?? []).map((h) => HAZARD_LABELS[h]).join(' + '),
+      cell,
+      text: formatCell(cell, column),
+    })),
+  }
 }
 
 export function formatCoverage(cell: Cell | undefined | null): string | null {

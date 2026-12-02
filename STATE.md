@@ -18,7 +18,7 @@
 
 ## Active work (one row per parallel track)
 - M12a analytical correctness (`m12-correctness`, D73): Memphis/Nashville resolver, arithmetic and category-total grounding, P5/P6, chart titles/axes/notes, FEMA vs ERA5 wording; implemented, pending owner review.
-- M12b mobile + UI/UX round (D74, `lucide-react` 1.86.0) on `m12-mobile-ui`: committed, checks + E2E 21/21 green; awaiting orchestrator review/merge.
+- M12b mobile + UI/UX round (D74 U1–U13, `lucide-react` 1.86.0) on `m12-mobile-ui`, main (M12a + M12c) merged in: composer, push drawer, RTL bubbles, rounder tokens, tooltip, breakdown category totals; check.py full + E2E 26/26 green; awaiting orchestrator review/merge.
 - Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.
 - M12c answer quality (`m12-answer-quality`): D75 instruction edits (concise decision-oriented shape, displayed precision, limitations only in caveats, FEMA long-run vs ERA5 history labels) + inline-citation assessment (deferred); implemented, pending owner review and the orchestrator's live eval.
 

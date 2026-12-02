@@ -45,6 +45,14 @@ test.describe('phone (390 px, touch)', () => {
     expect(box.width).toBeGreaterThan(300)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
+    // Shortened to one line again: back to the collapsed layout, buttons beside the text.
+    await question(page).fill('Short question')
+    expect(await boxHeight(page)).toBeLessThanOrEqual(oneLine + 1)
+    const short = (await question(page).boundingBox())!
+    expect((await send(page).boundingBox())!.y).toBeLessThan(short.y + short.height)
+    await question(page).fill(LONG)
+    expect(await boxHeight(page)).toBeGreaterThan(oneLine * 2)
+
     // Pending: still at the bottom, the send button is disabled.
     let release!: () => void
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -63,6 +71,7 @@ test.describe('phone (390 px, touch)', () => {
     expect(await boxHeight(page)).toBeLessThanOrEqual(oneLine + 1) // shrank after sending
     release()
     await expect(page.getByText(/Analyzing…/)).toHaveCount(0)
+    expect(await boxHeight(page)).toBeLessThanOrEqual(oneLine + 1) // still one empty line after the answer
 
     // Long conversation: pinned while scrolled anywhere.
     await ask(page, 'Which distribution hubs are most at risk?')
@@ -80,7 +89,8 @@ test.describe('phone (390 px, touch)', () => {
       page,
       'Compare Miami and Houston in terms of hurricane, flood, tornado and hail exposure',
     )
-    expect(turn.run.components[0].series?.length).toBe(5)
+    // A wide multi-series tooltip (5 series before D73; D73 P1 keeps one measure per axis, so 4 now).
+    expect(turn.run.components[0].series?.length).toBeGreaterThanOrEqual(4)
     const chart = turn.answer.getByRole('img', { name: /\(bar chart\)$/ })
     await chart.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     const area = (await chart.boundingBox())!
