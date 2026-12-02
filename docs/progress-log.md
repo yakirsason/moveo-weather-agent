@@ -239,3 +239,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - `MODEL_ID=function:scripted` is not implemented in the app yet; the manual run used a launcher with the test FunctionModel.
   - Owner: approve or reject the proposed D31.
 - **Commits:** `27819e0` (implementation), then the `M7:` merge/wiring commit on `m7-hub-management`.
+
+## 2026-12-02 Wave 2 - M3 merged; owner decisions D31–D36
+- **M3 merged** (`a2b0543`, merge `fb81f52`): weather client + calendar-year cache (completeness rule), periods, weather metrics, grouping/time series at engine level; strict full check 6/6 PASS (335 tests) on the merged code. Gemini $0.012.
+- **Owner decisions:** D31, D32, D33 and D35 approved with clarifications; D34 revised (deterministic metric-aware comparability policy; partial results visible but not ranked when non-comparable); new D36 (numerical grounding enforced in output validation, regression test for the live self-derived rank). Recorded in `decisions.md`; integration acceptance in `implementation-plan.md`.
+- **Routing:** the M2 agent integrates M3 (merge main, weather in `compare_hubs`, E15 filters) and implements D31–D36 before M2 merges. M6/M7 continue uninterrupted; they were given M3's contracts and the availability check.
