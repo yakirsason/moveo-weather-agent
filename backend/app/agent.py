@@ -30,10 +30,11 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
 
-from app import engine, metrics, store, weather
+from app import engine, metrics, presentation, scripted, store, weather
 from app.config import Settings
 from app.contracts import (
     AgentAnswer,
@@ -63,8 +64,14 @@ class MissingApiKeyError(RuntimeError):
     """Raised when a live Gemini model is requested without GOOGLE_API_KEY."""
 
 
+SCRIPTED_MODEL_ID = "function:scripted"
+
+
 def build_model(settings: Settings) -> Model:
-    """Build the single configured provider model. Only `google:` model ids are supported (D22)."""
+    """Build the single configured provider model. Only `google:` model ids are supported (D22), plus the
+    no-key scripted demo model (`MODEL_ID=function:scripted`)."""
+    if settings.model_id == SCRIPTED_MODEL_ID:
+        return scripted_model()
     if not settings.model_id.startswith("google:"):
         raise ValueError(
             f"Unsupported MODEL_ID {settings.model_id!r}: Gemini ('google:...') is the only provider"
@@ -73,6 +80,77 @@ def build_model(settings: Settings) -> Model:
         raise MissingApiKeyError("GOOGLE_API_KEY is not set (copy backend/.env.example to backend/.env)")
     provider = GoogleProvider(api_key=settings.google_api_key.get_secret_value())  # type: ignore[union-attr]
     return GoogleModel(settings.model_id.removeprefix("google:"), provider=provider)
+
+
+_HUB_LINE = re.compile(r"^- ([a-z0-9_]+): (.+?) \(", re.MULTILINE)
+_METRIC_LINE = re.compile(r"^- ([a-z0-9_]+) \[", re.MULTILINE)
+
+
+def _script_turn(messages: list[ModelMessage], info: AgentInfo) -> scripted.ScriptTurn:
+    """Typed view of the conversation for app.scripted (which must not import pydantic_ai)."""
+    from pydantic_ai.messages import ModelRequest, RetryPromptPart, ToolReturnPart, UserPromptPart
+
+    tools = [t.name for t in info.function_tools]
+    args_by_id = {
+        p.tool_call_id: json.dumps(p.args_as_dict())
+        for m in messages
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+        if isinstance(p, ToolCallPart)
+    }
+    prompt_idx = max(
+        (
+            i
+            for i, m in enumerate(messages)
+            if isinstance(m, ModelRequest) and any(isinstance(p, UserPromptPart) for p in m.parts)
+        ),
+        default=0,
+    )
+    prompt = next((str(p.content) for p in messages[prompt_idx].parts if isinstance(p, UserPromptPart)), "")
+    current: list[scripted.ToolResult] = []
+    earlier: list[scripted.ToolResult] = []
+    retries = run = 0
+    for i, m in enumerate(messages):
+        if not isinstance(m, ModelRequest):
+            continue
+        run += any(isinstance(p, UserPromptPart) for p in m.parts)
+        for p in m.parts:
+            if isinstance(p, ToolReturnPart) and p.tool_name in tools:
+                content = p.content if isinstance(p.content, dict) else None
+                result = scripted.ToolResult(
+                    tool=p.tool_name,
+                    run=run,
+                    args_json=args_by_id.get(p.tool_call_id, "{}"),
+                    result=scripted.ResultView.model_validate(content) if content else None,
+                )
+                (current if i >= prompt_idx else earlier).append(result)
+            elif isinstance(p, RetryPromptPart) and i > prompt_idx:
+                retries += 1
+    instructions = info.instructions or ""
+    return scripted.ScriptTurn(
+        prompt=prompt,
+        hubs=[scripted.HubRef(hub_id=h, name=n) for h, n in _HUB_LINE.findall(instructions)],
+        tools=tools,
+        metric_ids=_METRIC_LINE.findall(instructions),
+        current=current,
+        earlier=earlier,
+        retries=retries,
+    )
+
+
+def scripted_model() -> FunctionModel:
+    """Deterministic keyword-driven model (app.scripted): calls the real tools, never invents numbers."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        step = scripted.next_step(_script_turn(messages, info))
+        if isinstance(step, scripted.ScriptedFailure):
+            raise ModelAPIError("scripted", step.message)
+        if isinstance(step, AgentAnswer):
+            output = step.model_dump(mode="json", exclude_none=True)
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
+        return ModelResponse(parts=[ToolCallPart(c.tool, c.args_json) for c in step.calls])
+
+    return FunctionModel(respond, model_name="scripted")
 
 
 def build_model_settings(settings: Settings) -> GoogleModelSettings:
@@ -301,6 +379,9 @@ async def _answer_problem(
         bad_hubs = [h for h in component.hub_ids or [] if h not in row_ids]
         if bad_hubs:
             return f"Hubs {bad_hubs} are not in {component.evidence_id}."
+        problem = presentation.component_problem(matrix, component)
+        if problem:
+            return problem
     return None
 
 

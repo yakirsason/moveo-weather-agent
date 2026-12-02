@@ -1,0 +1,96 @@
+{
+ "result": {
+  "geographies": {
+   "Counties": [
+    {
+     "AREALAND": 1949677125,
+     "AREAWATER": 74570154,
+     "BASENAME": "Shelby",
+     "CENTLAT": "+35.1841831",
+     "CENTLON": "-089.8940796",
+     "COUNTY": "157",
+     "COUNTYCC": "H1",
+     "COUNTYNS": "01639790",
+     "FUNCSTAT": "A",
+     "GEOID": "47157",
+     "INTPTLAT": "+35.1845529",
+     "INTPTLON": "-089.8946125",
+     "LSADC": "06",
+     "MTFCC": "G4020",
+     "NAME": "Shelby County",
+     "OBJECTID": 2673,
+     "OID": "27590180019484",
+     "STATE": "47"
+    }
+   ],
+   "Incorporated Places": [
+    {
+     "AREALAND": 750470802,
+     "AREAWATER": 23162573,
+     "BASENAME": "Memphis",
+     "CBSAPCI": "Y",
+     "CENTLAT": "+35.1081407",
+     "CENTLON": "-089.9687628",
+     "DISP_CLR": 5,
+     "FUNCSTAT": "A",
+     "GEOID": "4748000",
+     "INTPTLAT": "+35.1091639",
+     "INTPTLON": "-089.9685113",
+     "LSADC": "25",
+     "MTFCC": "G4110",
+     "NAME": "Memphis city",
+     "NECTAPCI": "N",
+     "OBJECTID": 31947,
+     "OID": "27890180034181",
+     "PLACE": "48000",
+     "PLACECC": "C1",
+     "PLACENS": "02405068",
+     "STATE": "47",
+     "STGEOMETRY_Area": 1158641627.986787,
+     "STGEOMETRY_Length": 266379.52123801404
+    }
+   ],
+   "States": [
+    {
+     "AREALAND": 106771882230,
+     "AREAWATER": 2344021339,
+     "BASENAME": "Tennessee",
+     "CENTLAT": "+35.8582468",
+     "CENTLON": "-086.3491254",
+     "DIVISION": "6",
+     "FUNCSTAT": "A",
+     "GEOID": "47",
+     "INTPTLAT": "+35.8584393",
+     "INTPTLON": "-086.3496332",
+     "LSADC": "00",
+     "MTFCC": "G4000",
+     "NAME": "Tennessee",
+     "OBJECTID": 42,
+     "OID": "2749051118086",
+     "REGION": "3",
+     "STATE": "47",
+     "STATENS": "01325873",
+     "STUSAB": "TN"
+    }
+   ]
+  },
+  "input": {
+   "benchmark": {
+    "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+    "benchmarkName": "Public_AR_Current",
+    "id": "4",
+    "isDefault": true
+   },
+   "location": {
+    "x": -90.04898,
+    "y": 35.14953
+   },
+   "vintage": {
+    "id": "4",
+    "isDefault": true,
+    "vintageDescription": "Current Vintage - Current Benchmark",
+    "vintageName": "Current_Current"
+   }
+  }
+ }
+}

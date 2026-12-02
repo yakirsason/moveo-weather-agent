@@ -3,7 +3,8 @@
 - http.py: shared client (timeout, bounded deadline-aware retries, semaphore, in-flight de-duplication,
   cache access, per-request telemetry)
 - fema.py: FEMA National Risk Index counties
-- (wave 2) openmeteo.py: historical weather; geocoding.py: hub location resolution
+- geocoding.py: hub location resolution (Open-Meteo Geocoding, US Census Geocoder)
+- (wave 2) openmeteo.py: historical weather
 """
 
 from app.sources.http import Deadline, SourceError, SourceHttp, Transport, record_source_telemetry

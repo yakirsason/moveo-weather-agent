@@ -1,6 +1,15 @@
 {
   "components": {
     "schemas": {
+      "CandidateKind": {
+        "enum": [
+          "place",
+          "address",
+          "coordinates"
+        ],
+        "title": "CandidateKind",
+        "type": "string"
+      },
       "Cell": {
         "properties": {
           "coverage": {
@@ -57,6 +66,66 @@
         "title": "CellStatus",
         "type": "string"
       },
+      "ChartPoint": {
+        "description": "One plotted value: an evidence cell placed at a category (hub, period or hazard). Copied, never\nrecomputed.",
+        "properties": {
+          "cell": {
+            "$ref": "#/components/schemas/Cell"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "cell"
+        ],
+        "title": "ChartPoint",
+        "type": "object"
+      },
+      "ChartSeries": {
+        "properties": {
+          "column_key": {
+            "title": "Column Key",
+            "type": "string"
+          },
+          "hub_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ChartPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "column_key",
+          "points"
+        ],
+        "title": "ChartSeries",
+        "type": "object"
+      },
       "Conversation": {
         "properties": {
           "created_at": {
@@ -85,6 +154,99 @@
           "updated_at"
         ],
         "title": "Conversation",
+        "type": "object"
+      },
+      "ConversationDetail": {
+        "description": "A conversation with every run as a `RunView`, ordered by `seq` (resume after reload).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunView"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ConversationDetail",
+        "type": "object"
+      },
+      "ConversationSummary": {
+        "description": "One sidebar entry. `last_activity_at` is the start of the latest run (or `created_at` if none);\nthe list is ordered by it, newest first. Renaming updates `updated_at` but not the order.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "last_question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Preview of the latest question (truncated)",
+            "title": "Last Question"
+          },
+          "run_count": {
+            "minimum": 0.0,
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at",
+          "last_activity_at",
+          "run_count"
+        ],
+        "title": "ConversationSummary",
         "type": "object"
       },
       "Coverage": {
@@ -125,6 +287,41 @@
         },
         "title": "CreateConversationRequest",
         "type": "object"
+      },
+      "CreateHubRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/HubCandidate"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name override",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "candidate"
+        ],
+        "title": "CreateHubRequest",
+        "type": "object"
+      },
+      "Dimension": {
+        "enum": [
+          "physical_asset_risk",
+          "disruption_exposure"
+        ],
+        "title": "Dimension",
+        "type": "string"
       },
       "ErrorCode": {
         "enum": [
@@ -326,6 +523,249 @@
         "title": "Hub",
         "type": "object"
       },
+      "HubCandidate": {
+        "description": "A location the user can select when adding or relocating a hub. Never auto-selected when several\nmatch; the server re-validates every field it relies on (county, region, timezone) after selection.",
+        "properties": {
+          "admin1": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "State or province",
+            "title": "Admin1"
+          },
+          "admin2": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "County (as named by the source)",
+            "title": "Admin2"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "maxLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "eligible": {
+            "default": true,
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "ineligible_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ineligible Reason"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CandidateKind"
+          },
+          "label": {
+            "description": "Full description shown in the list",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          },
+          "name": {
+            "description": "Suggested hub display name",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "population": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population"
+          },
+          "source": {
+            "maxLength": 100,
+            "title": "Source",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "name",
+          "lat",
+          "lon",
+          "source"
+        ],
+        "title": "HubCandidate",
+        "type": "object"
+      },
+      "HubLocation": {
+        "description": "The validated location fields of a hub (what a create or relocate would store).",
+        "properties": {
+          "census_division": {
+            "title": "Census Division",
+            "type": "string"
+          },
+          "census_region": {
+            "enum": [
+              "Northeast",
+              "Midwest",
+              "South",
+              "West"
+            ],
+            "title": "Census Region",
+            "type": "string"
+          },
+          "county_fips": {
+            "pattern": "^\\d{5}$",
+            "title": "County Fips",
+            "type": "string"
+          },
+          "county_name": {
+            "title": "County Name",
+            "type": "string"
+          },
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "State",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "lat",
+          "lon",
+          "county_fips",
+          "county_name",
+          "state",
+          "census_region",
+          "census_division",
+          "timezone"
+        ],
+        "title": "HubLocation",
+        "type": "object"
+      },
+      "HubValidation": {
+        "properties": {
+          "attribution": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "title": "Attribution",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "checks"
+        ],
+        "title": "HubValidation",
+        "type": "object"
+      },
       "LimitationCode": {
         "description": "Texts live in the Metric Registry (metrics.LIMITATION_TEXT).",
         "enum": [
@@ -360,6 +800,17 @@
         "title": "LimitationView",
         "type": "object"
       },
+      "MatrixKind": {
+        "enum": [
+          "ranking",
+          "comparison",
+          "time_series",
+          "hub_breakdown",
+          "hub_list"
+        ],
+        "title": "MatrixKind",
+        "type": "string"
+      },
       "MessageRequest": {
         "additionalProperties": false,
         "properties": {
@@ -376,11 +827,175 @@
         "title": "MessageRequest",
         "type": "object"
       },
+      "MetricCard": {
+        "properties": {
+          "cell": {
+            "$ref": "#/components/schemas/Cell"
+          },
+          "column_key": {
+            "title": "Column Key",
+            "type": "string"
+          },
+          "decimals": {
+            "title": "Decimals",
+            "type": "integer"
+          },
+          "hazard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub_id": {
+            "title": "Hub Id",
+            "type": "string"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "period_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Label"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hub_id",
+          "hub_name",
+          "column_key",
+          "label",
+          "unit",
+          "decimals",
+          "cell"
+        ],
+        "title": "MetricCard",
+        "type": "object"
+      },
+      "PeriodRange": {
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "PeriodRange",
+        "type": "object"
+      },
+      "RenameConversationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "RenameConversationRequest",
+        "type": "object"
+      },
+      "ResolveHubRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "Place name, street address or 'lat, lon'",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "ResolveHubRequest",
+        "type": "object"
+      },
+      "ResolveHubResponse": {
+        "properties": {
+          "attribution": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "title": "Attribution",
+            "type": "array"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/HubCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CandidateKind"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "selection_required": {
+            "description": "More than one eligible candidate: the user must choose",
+            "title": "Selection Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query",
+          "kind",
+          "candidates",
+          "selection_required"
+        ],
+        "title": "ResolveHubResponse",
+        "type": "object"
+      },
       "ResolvedColumn": {
         "properties": {
           "decimals": {
             "title": "Decimals",
             "type": "integer"
+          },
+          "dimension": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Dimension"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "key": {
             "title": "Key",
@@ -389,6 +1004,27 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "significant_digits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Significant Digits"
           },
           "unit": {
             "title": "Unit",
@@ -434,6 +1070,16 @@
             ],
             "title": "Dominant Share"
           },
+          "hazard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hub_id": {
             "title": "Hub Id",
             "type": "string"
@@ -441,6 +1087,17 @@
           "hub_name": {
             "title": "Hub Name",
             "type": "string"
+          },
+          "period_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Label"
           },
           "rank": {
             "anyOf": [
@@ -470,13 +1127,43 @@
         "type": "object"
       },
       "ResolvedTable": {
+        "description": "One resolved component of any type (docs/architecture.md \u00a75.5). `columns`/`rows` always hold the\nresolved view (they are what the table and the CSV export show); charts add `series`, metric cards add\n`cards`. The class name is kept from M1 so the schema stays additive.",
         "properties": {
+          "axis_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis Label"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/MetricCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
           "columns": {
             "items": {
               "$ref": "#/components/schemas/ResolvedColumn"
             },
             "title": "Columns",
             "type": "array"
+          },
+          "csv_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csv Url"
           },
           "evidence_id": {
             "title": "Evidence Id",
@@ -489,6 +1176,30 @@
             "title": "Excluded",
             "type": "array"
           },
+          "hub_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Hub Names",
+            "type": "object"
+          },
+          "matrix_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatrixKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/ResolvedRow"
@@ -496,13 +1207,37 @@
             "title": "Rows",
             "type": "array"
           },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/ChartSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
           "title": {
             "title": "Title",
             "type": "string"
           },
           "type": {
-            "const": "table",
             "default": "table",
+            "enum": [
+              "table",
+              "bar_chart",
+              "line_chart",
+              "metric_cards",
+              "breakdown"
+            ],
             "title": "Type",
             "type": "string"
           }
@@ -624,6 +1359,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestions",
+            "type": "array"
           },
           "trace": {
             "$ref": "#/components/schemas/TraceView"
@@ -805,6 +1547,37 @@
         "title": "TraceView",
         "type": "object"
       },
+      "UpdateHubRequest": {
+        "additionalProperties": false,
+        "description": "Rename (name only) or relocate (candidate, re-validated). Each change creates a new revision.",
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubCandidate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "UpdateHubRequest",
+        "type": "object"
+      },
       "UsageView": {
         "properties": {
           "cost_usd": {
@@ -848,6 +1621,67 @@
         "title": "UsageView",
         "type": "object"
       },
+      "ValidateHubRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/HubCandidate"
+          },
+          "hub_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "pattern": "^[a-z0-9_]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when validating a relocation of this hub",
+            "title": "Hub Id"
+          }
+        },
+        "required": [
+          "candidate"
+        ],
+        "title": "ValidateHubRequest",
+        "type": "object"
+      },
+      "ValidationCheck": {
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/ValidationCheckName"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ValidationStatus"
+          }
+        },
+        "required": [
+          "check",
+          "status",
+          "detail"
+        ],
+        "title": "ValidationCheck",
+        "type": "object"
+      },
+      "ValidationCheckName": {
+        "enum": [
+          "country",
+          "county",
+          "region",
+          "timezone",
+          "fema_record",
+          "weather_availability",
+          "duplicate"
+        ],
+        "title": "ValidationCheckName",
+        "type": "string"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -887,6 +1721,16 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "ValidationStatus": {
+        "enum": [
+          "passed",
+          "failed",
+          "warning",
+          "skipped"
+        ],
+        "title": "ValidationStatus",
+        "type": "string"
       }
     }
   },
@@ -897,6 +1741,62 @@
   "openapi": "3.1.0",
   "paths": {
     "/api/conversations": {
+      "get": {
+        "description": "Newest activity first.",
+        "operationId": "list_conversations_api_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationSummary"
+                  },
+                  "title": "Response List Conversations Api Conversations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversations"
+      },
       "post": {
         "operationId": "create_conversation_api_conversations_post",
         "requestBody": {
@@ -939,6 +1839,185 @@
           }
         },
         "summary": "Create Conversation"
+      }
+    },
+    "/api/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Removes the conversation, its runs and their events (trace and evidence). The source cache and\nother conversations are untouched.",
+        "operationId": "delete_conversation_api_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Conversation"
+      },
+      "get": {
+        "description": "The conversation with every run as a RunView, in order (resume after a reload).",
+        "operationId": "get_conversation_api_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Conversation"
+      },
+      "patch": {
+        "operationId": "rename_conversation_api_conversations__conversation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Conversation"
+      }
+    },
+    "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv": {
+      "get": {
+        "description": "CSV of one evidence item with the same view options as the component (\u00a75.7). `view` is the\ncomponent JSON from `csv_url`; without it the whole matrix is exported.",
+        "operationId": "evidence_csv_api_conversations__conversation_id__evidence__evidence_id__csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The component's view as CSV"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evidence Csv"
       }
     },
     "/api/conversations/{conversation_id}/messages": {
@@ -1012,6 +2091,18 @@
     "/api/hubs": {
       "get": {
         "operationId": "list_hubs_api_hubs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1026,9 +2117,222 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Hubs"
+      },
+      "post": {
+        "description": "Re-validate the selected candidate on the server, then activate it as revision 1.",
+        "operationId": "create_hub_api_hubs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHubRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hub"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Hub"
+      }
+    },
+    "/api/hubs/resolve": {
+      "post": {
+        "description": "Location candidates for a place, street address or 'lat, lon'. Never auto-selects.",
+        "operationId": "resolve_hub_api_hubs_resolve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveHubRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveHubResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Hub"
+      }
+    },
+    "/api/hubs/validate": {
+      "post": {
+        "description": "Run every validation check for a selected candidate; stores nothing.",
+        "operationId": "validate_hub_api_hubs_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateHubRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubValidation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Hub"
+      }
+    },
+    "/api/hubs/{hub_id}": {
+      "delete": {
+        "description": "Archive the hub (never deleted): earlier evidence and revisions are unchanged.",
+        "operationId": "archive_hub_api_hubs__hub_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hub_id",
+            "required": true,
+            "schema": {
+              "title": "Hub Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hub"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Hub"
+      },
+      "patch": {
+        "description": "Rename and/or relocate (re-validated). Each change creates a new revision.",
+        "operationId": "update_hub_api_hubs__hub_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hub_id",
+            "required": true,
+            "schema": {
+              "title": "Hub Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHubRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hub"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Hub"
       }
     }
   }

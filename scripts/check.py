@@ -1,6 +1,7 @@
 """Project check runner (stdlib only, cross-platform). Run before every commit.
 
-    python scripts/check.py          # full: secrets, ruff, pytest (not live), frontend typecheck + build
+    python scripts/check.py          # full: secrets, ruff, pytest (not live), frontend typecheck, build,
+                                     #       lint and unit tests
     python scripts/check.py --fast   # pre-commit: secrets, ruff, pytest unit (no frontend build)
 
 Steps whose prerequisites do not exist yet (no backend/, no venv, no frontend/) are reported as
@@ -95,6 +96,8 @@ def main() -> int:
         npm = shutil.which("npm") or "npm"
         run("npm typecheck", [npm, "run", "typecheck"], FRONTEND)
         run("npm build", [npm, "run", "build"], FRONTEND)
+        run("npm lint", [npm, "run", "lint"], FRONTEND)
+        run("npm test", [npm, "test"], FRONTEND)  # incl. the CSV parity test (formatter = display)
 
     width = max(len(s) for s, _, _ in results)
     for step, status, detail in results:
