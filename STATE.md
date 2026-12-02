@@ -7,16 +7,17 @@
 | Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
 | M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Live golden ranking reproduced; 3 Gemini calls ($0.03); 261 tests pass on `main` |
-| M2 FEMA analytics + filters/top-N | **review** (M3 integrated, D31-D36) | `m2-fema-analytics` | FEMA metrics, compare/analyze/get_metrics, filters + top-N, QA-01..03; M3 weather unified into one dispatch (E15/E16), D34 comparability, D36 grounding validator; check.py 6/6 PASS (435 tests); integration live 9 Gemini calls ($0.204) |
+| M2 FEMA analytics + filters/top-N | **review** (M3 integrated, D31-D36) | `m2-fema-analytics` | FEMA metrics, compare/analyze/get_metrics, filters + top-N, QA-01..03; M3 weather unified into one dispatch (E15/E16), D34 comparability, D36 grounding validator; merged main (M6, M7); check.py 8/8 PASS (512 tests); integration live 9 Gemini calls ($0.204) |
 | M3 Historical weather + grouping/trends (critical path) | **review** | `m3-weather` | Weather client + year-chunk cache, periods, 6 weather metrics, ranking/comparison/time_series; Denver 2025 = 9.32 % live; compare_hubs wiring after M2 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
-| M6 Presentation + UX (incl. CSV, suggestions) | todo | — | After M1 |
-| M7 Hub management (UI + shared resolver) | todo | — | After M1 |
+| M6 Presentation + UX (incl. CSV, suggestions) | **done, awaiting review/merge** | `m6-presentation` | Welcome, charts (Recharts 3.11.3), cards, breakdown, sources, states, copy, CSV + parity test, chips, scripted model; QA-04..07, D34/D35 UI; J1-J3 scripted PASS; live J1 sanity $0.019 |
+| M7 Hub management (UI + shared resolver) | **done** | `main` | Merged 2026-12-02 |
 | M8 Final product evaluation + E2E suite | eval content **merged** (agent B) | `main` | 16 cases in `backend/evals/product_cases.json`, golden values recomputed from research (157 tests); running them waits for M2–M7 |
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 
 ## Active work (one row per parallel track)
+- M6 (`m6-presentation` worktree): committed (merged main @ 5704439), full check 8/8 PASS; awaiting orchestrator review. After M2 lands: compare_hubs/analyze_hub drive line_chart/breakdown in scripted mode; Breakdown can use M2's HubBreakdownContext (shares, ranks); M7 adds HubsView to the App.tsx VIEWS slot.
 - M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
 - M2 (worktree `m2-fema-analytics`): M3 integration + D31-D36 committed on the branch; waiting for orchestrator review and merge.
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).

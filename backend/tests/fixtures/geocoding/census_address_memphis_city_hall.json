@@ -1,0 +1,42 @@
+{
+ "result": {
+  "addressMatches": [
+   {
+    "addressComponents": {
+     "city": "MEMPHIS",
+     "fromAddress": "111",
+     "preDirection": "",
+     "preQualifier": "",
+     "preType": "",
+     "state": "TN",
+     "streetName": "N MAIN",
+     "suffixDirection": "",
+     "suffixQualifier": "",
+     "suffixType": "ST",
+     "toAddress": "199",
+     "zip": "38103"
+    },
+    "coordinates": {
+     "x": -90.05155413782,
+     "y": 35.148562911373
+    },
+    "matchedAddress": "125 N MAIN ST, MEMPHIS, TN, 38103",
+    "tigerLine": {
+     "side": "L",
+     "tigerLineId": "72902684"
+    }
+   }
+  ],
+  "input": {
+   "address": {
+    "address": "125 N Main St, Memphis, TN 38103"
+   },
+   "benchmark": {
+    "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+    "benchmarkName": "Public_AR_Current",
+    "id": "4",
+    "isDefault": true
+   }
+  }
+ }
+}

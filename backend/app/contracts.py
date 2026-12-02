@@ -476,10 +476,23 @@ class SortSpec(BaseModel):
     order: Literal["desc", "asc"] = "desc"
 
 
-class TableComponent(BaseModel):
-    """Render an evidence result as a table. References only - never numbers."""
+ComponentType = Literal["table", "bar_chart", "line_chart", "metric_cards", "breakdown"]
 
-    type: Literal["table"] = "table"
+
+class TableComponent(BaseModel):
+    """Show an evidence result as a component. References and view options only - never numbers.
+
+    One shape for every component type (docs/architecture.md §5.4); the class name is kept from M1 so the
+    schema stays additive. Compatibility (line_chart needs a time_series result, breakdown a hub_breakdown
+    result) is checked by the output validator via `presentation.component_problem`."""
+
+    type: ComponentType = Field(
+        "table",
+        description=(
+            "table: any result; bar_chart: compare hubs or periods; line_chart: time_series results only; "
+            "metric_cards: a few headline values; breakdown: hub_breakdown results only (hazard shares)"
+        ),
+    )
     evidence_id: str = Field(description="Evidence id returned by a tool, e.g. 'E1'")
     columns: list[str] | None = Field(None, description="Subset of column keys to show")
     top_n: int | None = Field(None, ge=1, description="Show only the first N rows")
@@ -488,8 +501,7 @@ class TableComponent(BaseModel):
     title: str | None = None
 
 
-# Extension point: M4/M6 add bar_chart, line_chart, metric_cards and breakdown as a discriminated
-# union on `type`. In M1 the only component is the table.
+# M6: one component shape whose `type` selects table, bar_chart, line_chart, metric_cards or breakdown.
 Component = TableComponent
 
 
@@ -501,6 +513,9 @@ class AgentAnswer(BaseModel):
     components: list[Component] = Field(default_factory=list, max_length=4)
     caveats: list[str] = Field(default_factory=list, max_length=5)
     premise_check: str | None = Field(None, description="Set when the user's assumption is not supported")
+    suggestions: list[str] = Field(
+        default_factory=list, max_length=3, description="0-3 short follow-up questions the user may ask next"
+    )
 
 
 # --------------------------------------------------------------------------- run view (app -> UI)
@@ -542,6 +557,11 @@ class ResolvedColumn(BaseModel):
     label: str
     unit: str
     decimals: int
+    dimension: Dimension | None = None  # M6
+    period: PeriodRange | None = None  # M6
+    # M6 (QA-07): display rule for the shared UI formatter. When set, values are shown with this many
+    # significant digits (small hazard-loss rates keep their differences); otherwise with `decimals`.
+    significant_digits: int | None = None
 
 
 class ResolvedRow(BaseModel):
@@ -551,16 +571,58 @@ class ResolvedRow(BaseModel):
     tied_with: list[str] = Field(default_factory=list)
     dominant_hazard: HazardCode | None = None
     dominant_share: float | None = None
+    hazard: HazardCode | None = None  # M6: hub_breakdown rows
+    period_label: str | None = None  # M6: time_series rows
     cells: dict[str, Cell]
 
 
+class ChartPoint(BaseModel):
+    """One plotted value: an evidence cell placed at a category (hub, period or hazard). Copied, never
+    recomputed."""
+
+    label: str
+    cell: Cell
+
+
+class ChartSeries(BaseModel):
+    key: str
+    label: str
+    column_key: str
+    hub_id: str | None = None  # set when one series per hub (time_series)
+    points: list[ChartPoint]
+
+
+class MetricCard(BaseModel):
+    hub_id: str
+    hub_name: str
+    column_key: str
+    label: str
+    unit: str
+    decimals: int
+    hazard: HazardCode | None = None
+    period_label: str | None = None
+    cell: Cell
+
+
 class ResolvedTable(BaseModel):
-    type: Literal["table"] = "table"
+    """One resolved component of any type (docs/architecture.md §5.5). `columns`/`rows` always hold the
+    resolved view (they are what the table and the CSV export show); charts add `series`, metric cards add
+    `cards`. The class name is kept from M1 so the schema stays additive."""
+
+    type: ComponentType = "table"
     title: str
     evidence_id: str
     columns: list[ResolvedColumn]
     rows: list[ResolvedRow]
     excluded: list[Exclusion] = Field(default_factory=list)
+    hub_names: dict[str, str] = Field(default_factory=dict)  # M6: hub_id -> name (incl. excluded hubs)
+    matrix_kind: MatrixKind | None = None  # M6
+    subtitle: str | None = None  # M6: units, period and dataset version
+    axis_label: str | None = None  # M6: what the chart categories are (Hub, Period, Hazard)
+    series: list[ChartSeries] = Field(default_factory=list)  # M6: bar_chart, line_chart, breakdown
+    cards: list[MetricCard] = Field(default_factory=list)  # M6: metric_cards
+    notes: list[str] = Field(default_factory=list)  # M6: e.g. columns left out of a chart
+    csv_url: str | None = None  # M6: same view as CSV (§5.7)
 
 
 class LimitationView(BaseModel):
@@ -625,6 +687,7 @@ class RunView(BaseModel):
     answer_markdown: str | None = None
     premise_check: str | None = None
     caveats: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)  # M6
     components: list[ResolvedTable] = Field(default_factory=list)
     sources: list[SourceRef] = Field(default_factory=list)
     limitations: list[LimitationView] = Field(default_factory=list)
@@ -657,3 +720,115 @@ class CreateConversationRequest(BaseModel):
 class MessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=2000)
+
+
+# --------------------------------------------------------------------------- hub management (M7, D26)
+
+
+class CandidateKind(StrEnum):
+    PLACE = "place"  # Open-Meteo Geocoding (GeoNames)
+    ADDRESS = "address"  # US Census Geocoder onelineaddress
+    COORDINATES = "coordinates"  # typed by the user as "lat, lon"
+
+
+class HubCandidate(BaseModel):
+    """A location the user can select when adding or relocating a hub. Never auto-selected when several
+    match; the server re-validates every field it relies on (county, region, timezone) after selection."""
+
+    kind: CandidateKind
+    label: str = Field(min_length=1, max_length=300, description="Full description shown in the list")
+    name: str = Field(min_length=1, max_length=80, description="Suggested hub display name")
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    country_code: str | None = Field(None, max_length=2)
+    admin1: str | None = Field(None, max_length=100, description="State or province")
+    admin2: str | None = Field(None, max_length=100, description="County (as named by the source)")
+    timezone: str | None = Field(None, max_length=64)
+    population: int | None = Field(None, ge=0)
+    source: str = Field(max_length=100)
+    source_id: str | None = Field(None, max_length=64)
+    eligible: bool = True
+    ineligible_reason: str | None = None
+
+
+class ResolveHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=2, max_length=200, description="Place name, street address or 'lat, lon'")
+
+
+class ResolveHubResponse(BaseModel):
+    query: str
+    kind: CandidateKind
+    candidates: list[HubCandidate]
+    selection_required: bool = Field(description="More than one eligible candidate: the user must choose")
+    attribution: list[SourceRef] = Field(default_factory=list)
+
+
+class HubLocation(BaseModel):
+    """The validated location fields of a hub (what a create or relocate would store)."""
+
+    name: str
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    county_fips: FipsCode
+    county_name: str
+    state: str = Field(pattern=r"^[A-Z]{2}$")
+    census_region: Region
+    census_division: str
+    timezone: str
+
+
+class ValidationCheckName(StrEnum):
+    COUNTRY = "country"
+    COUNTY = "county"
+    REGION = "region"
+    TIMEZONE = "timezone"
+    FEMA_RECORD = "fema_record"
+    WEATHER_AVAILABILITY = "weather_availability"
+    DUPLICATE = "duplicate"
+
+
+class ValidationStatus(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    WARNING = "warning"  # does not block activation
+    SKIPPED = "skipped"  # not run because an earlier check failed
+
+
+class ValidationCheck(BaseModel):
+    check: ValidationCheckName
+    status: ValidationStatus
+    detail: str
+
+
+class HubValidation(BaseModel):
+    ok: bool
+    checks: list[ValidationCheck]
+    proposed: HubLocation | None = None
+    attribution: list[SourceRef] = Field(default_factory=list)
+
+
+class ValidateHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: HubCandidate
+    hub_id: HubId | None = Field(None, description="Set when validating a relocation of this hub")
+
+
+class CreateHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: HubCandidate
+    name: str | None = Field(None, min_length=1, max_length=80, description="Display name override")
+
+
+class UpdateHubRequest(BaseModel):
+    """Rename (name only) or relocate (candidate, re-validated). Each change creates a new revision."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(None, min_length=1, max_length=80)
+    candidate: HubCandidate | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> UpdateHubRequest:
+        if self.name is None and self.candidate is None:
+            raise ValueError("provide a new name, a new location candidate, or both")
+        return self

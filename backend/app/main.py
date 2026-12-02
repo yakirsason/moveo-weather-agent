@@ -11,7 +11,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import anyio
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from pydantic import ValidationError
 
 from app import __version__, presentation, store
 from app.agent import run_question
@@ -19,14 +20,32 @@ from app.config import Settings, load_settings
 from app.contracts import (
     Conversation,
     CreateConversationRequest,
+    CreateHubRequest,
     HealthResponse,
     Hub,
+    HubValidation,
     MessageRequest,
+    ResolveHubRequest,
+    ResolveHubResponse,
     RunView,
+    TableComponent,
+    UpdateHubRequest,
+    ValidateHubRequest,
 )
-from app.hubs import HubRegistry, load_registry
-from app.sources import SourceHttp, Transport
+from app.hubs import (
+    HubRegistry,
+    HubRejectedError,
+    HubResolver,
+    HubService,
+    HubStateError,
+    InvalidQueryError,
+    UnknownHubError,
+    WeatherAvailabilityCheck,
+    availability_probe,
+)
+from app.sources import SourceError, SourceHttp, Transport
 from app.sources.fema import FemaClient
+from app.sources.geocoding import GeocodingClient
 from app.sources.openmeteo import OpenMeteoClient
 
 
@@ -36,8 +55,12 @@ def create_app(
     model: Any = None,
     transport: Transport | None = None,
     registry: HubRegistry | None = None,
+    weather_availability: WeatherAvailabilityCheck | None = None,
 ) -> FastAPI:
-    """`model=None` uses the configured Gemini model; tests pass a FunctionModel."""
+    """`model=None` uses the configured Gemini model; tests pass a FunctionModel.
+
+    The hub registry is backed by the `hubs` table (seeded from hubs.json on first start); an injected
+    `registry` replaces it for the agent only (tests with large synthetic networks)."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -52,7 +75,15 @@ def create_app(
         )
         app.state.fema = FemaClient(http)
         app.state.weather = OpenMeteoClient(http)
-        app.state.registry = registry or load_registry()
+        # ----- hub management (M7): onboarding uses M3's Open-Meteo availability probe
+        resolver = HubResolver(
+            GeocodingClient(http),
+            app.state.fema,
+            weather_availability or availability_probe(app.state.weather, s),
+        )
+        app.state.hub_service = await anyio.to_thread.run_sync(HubService.open, s.db_path, resolver)
+        # Active hubs reach the agent catalog automatically: the agent reads this same registry object.
+        app.state.registry = registry or app.state.hub_service.registry
         yield
 
     app = FastAPI(title="AI Weather Risk Analyst API", version=__version__, lifespan=lifespan)
@@ -66,8 +97,59 @@ def create_app(
         )
 
     @app.get("/api/hubs", response_model=list[Hub])
-    def list_hubs(request: Request) -> list[Hub]:
-        return request.app.state.registry.list_active()
+    def list_hubs(request: Request, include_archived: bool = False) -> list[Hub]:
+        registry: HubRegistry = request.app.state.registry
+        return registry.list_all() if include_archived else registry.list_active()
+
+    # ----------------------------------------------------------------- hub management (M7, D26)
+
+    @app.post("/api/hubs/resolve", response_model=ResolveHubResponse)
+    async def resolve_hub(body: ResolveHubRequest, request: Request) -> ResolveHubResponse:
+        """Location candidates for a place, street address or 'lat, lon'. Never auto-selects."""
+        try:
+            return await request.app.state.hub_service.resolver.resolve_candidates(body.query)
+        except InvalidQueryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(status_code=503, detail=f"Location search is unavailable: {exc}") from None
+
+    @app.post("/api/hubs/validate", response_model=HubValidation)
+    async def validate_hub(body: ValidateHubRequest, request: Request) -> HubValidation:
+        """Run every validation check for a selected candidate; stores nothing."""
+        try:
+            return await request.app.state.hub_service.validate(body.candidate, body.hub_id)
+        except UnknownHubError:
+            raise HTTPException(status_code=404, detail="Hub not found") from None
+
+    @app.post("/api/hubs", response_model=Hub, status_code=201)
+    async def create_hub(body: CreateHubRequest, request: Request) -> Hub:
+        """Re-validate the selected candidate on the server, then activate it as revision 1."""
+        try:
+            return await request.app.state.hub_service.create(body)
+        except HubRejectedError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.patch("/api/hubs/{hub_id}", response_model=Hub)
+    async def update_hub(hub_id: str, body: UpdateHubRequest, request: Request) -> Hub:
+        """Rename and/or relocate (re-validated). Each change creates a new revision."""
+        try:
+            return await request.app.state.hub_service.update(hub_id, body)
+        except UnknownHubError:
+            raise HTTPException(status_code=404, detail="Hub not found") from None
+        except HubStateError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except HubRejectedError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.delete("/api/hubs/{hub_id}", response_model=Hub)
+    async def archive_hub(hub_id: str, request: Request) -> Hub:
+        """Archive the hub (never deleted): earlier evidence and revisions are unchanged."""
+        try:
+            return await request.app.state.hub_service.archive(hub_id)
+        except UnknownHubError:
+            raise HTTPException(status_code=404, detail="Hub not found") from None
+        except HubStateError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
 
     @app.post("/api/conversations", response_model=Conversation, status_code=201)
     async def create_conversation(
@@ -97,6 +179,34 @@ def create_app(
             weather=state.weather,
         )
         return await anyio.to_thread.run_sync(presentation.build_run_view, db_path, run_id)
+
+    @app.get(
+        "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv",
+        response_class=Response,
+        responses={200: {"content": {"text/csv": {}}, "description": "The component's view as CSV"}},
+    )
+    async def evidence_csv(
+        conversation_id: str, evidence_id: str, request: Request, view: str | None = None
+    ) -> Response:
+        """CSV of one evidence item with the same view options as the component (§5.7). `view` is the
+        component JSON from `csv_url`; without it the whole matrix is exported."""
+        try:
+            component = (
+                TableComponent.model_validate_json(view) if view else TableComponent(evidence_id=evidence_id)
+            )
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="Invalid view") from None
+        if component.evidence_id != evidence_id:
+            raise HTTPException(status_code=422, detail="The view refers to another evidence id")
+        db_path = request.app.state.settings.db_path
+        text = await anyio.to_thread.run_sync(presentation.evidence_csv, db_path, conversation_id, component)
+        if text is None:
+            raise HTTPException(status_code=404, detail="Evidence not found in this conversation")
+        return Response(
+            content="\ufeff" + text,  # BOM so spreadsheet apps read UTF-8
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{evidence_id}.csv"'},
+        )
 
     return app
 

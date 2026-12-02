@@ -1,16 +1,62 @@
+import { useState } from 'react'
 import { ChatView } from './components/ChatView'
+import { HubsView } from './views/HubsView'
+
+type ViewId = 'analyst' | 'hubs'
+
+const VIEWS: { id: ViewId; label: string }[] = [
+  { id: 'analyst', label: 'Analyst' },
+  { id: 'hubs', label: 'Hubs' },
+]
 
 export default function App() {
+  const [view, setView] = useState<ViewId>('analyst')
+  const [session, setSession] = useState(0) // bumping it starts a new conversation
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      <div className="mx-auto max-w-4xl px-6 py-10">
-        <header className="mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight">AI Weather Risk Analyst</h1>
-          <p className="mt-1 text-slate-600">
-            Conversational analysis of weather risk across your distribution network.
-          </p>
-        </header>
-        <ChatView />
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">AI Weather Risk Analyst</h1>
+            <p className="text-xs text-slate-500">
+              Weather and hazard risk across your distribution network
+            </p>
+          </div>
+          <nav className="flex items-center gap-1 text-sm" aria-label="Main">
+            {VIEWS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setView(v.id)}
+                aria-current={v.id === view ? 'page' : undefined}
+                className={`rounded-md px-3 py-1.5 ${
+                  v.id === view
+                    ? 'bg-slate-100 text-slate-900'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+            {view === 'analyst' && (
+              <button
+                type="button"
+                onClick={() => setSession((s) => s + 1)}
+                className="ml-2 rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:border-slate-400"
+              >
+                New analysis
+              </button>
+            )}
+          </nav>
+        </div>
+      </header>
+      <div className="mx-auto max-w-5xl px-6 py-8">
+        {/* The analyst view stays mounted so switching to Hubs keeps the conversation. */}
+        <div hidden={view !== 'analyst'}>
+          <ChatView key={session} />
+        </div>
+        {view === 'hubs' && <HubsView />}
       </div>
     </main>
   )
