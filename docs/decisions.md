@@ -295,6 +295,15 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 |---|---|---|
 | D56 | **Restoring an archived hub into a county that another active hub already uses is refused (409)**, while onboarding and relocation only warn about a duplicate county (§4.3). Reason: restore is one click with no review step, so a silent second hub with identical FEMA values would be easy to create. The response names the other hub and the FIPS code; restore works once that hub is archived or relocated | M7b agent; owner decision |
 
+### Proposed (awaiting owner): M5b
+
+| ID | Proposal | Source |
+|---|---|---|
+| D57 | **Evidence from a failed source is not reused.** A tool whose source failed for some or all hubs stores its evidence as `partial` / `failed` (still citable, shown with `unavailable` cells); a later identical request fetches again instead of reusing it, so "try again later" can succeed. Implemented as an implementation detail of D27 ("compatible results are reused", freshness) | M5b agent |
+| D58 | **Run errors are fixed readable texts per code** (`agent.RUN_ERROR_TEXT`, e.g. "The AI model service did not respond successfully."); raw exception and validation text appears only in the Analysis trace (`run_error`, `model_request`, `output_repair` events) and in the eval report's `error_events`. Degraded components are titled "Partial result: <metric labels>" | M5b agent |
+| D59 | **CSV and period details (QA-18/D39/D51):** data rows drop `hub_id` (the `hub_name` column stays); machine hub ids move to `# Hub <id>: <name>` header lines next to the `# Column` lines; statuses are readable words; monthly buckets read "Mar 2025" like the UI (column keys keep their machine token) | M5b agent |
+| D60 | **A tiny positive share reads "<1%"** in the shared formatter (`formatShare`), never "0%" (a real 0 stays "0%"); applies to breakdown shares and the ranking's main-driver share | M5b agent |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:

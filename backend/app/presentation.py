@@ -98,7 +98,7 @@ def display_text(value: float | None, status: str, unit: str, decimals: int) -> 
 
 CSV_FIELDS = (  # QA-18 / D39: readable labels in data rows; machine keys only in the "#" header lines
     "rank",
-    "hub",
+    "hub_name",
     "hazard",
     "period",
     "metric",

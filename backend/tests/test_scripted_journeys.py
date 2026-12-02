@@ -184,7 +184,7 @@ def test_csv_export_matches_component_view(scripted):
     assert "# Attribution: This product uses the Federal Emergency Management Agency" in text
     rows = list(csv.DictReader(io.StringIO("\n".join(x for x in text.splitlines() if not x.startswith("#")))))
     key = component["columns"][0]["key"]
-    assert [x["hub"] for x in rows] == [x["hub_name"] for x in component["rows"]]
+    assert [x["hub_name"] for x in rows] == [x["hub_name"] for x in component["rows"]]
     assert [x["hub_id"] for x in component["rows"]] == GOLDEN[:3]
     assert [float(x["value"]) for x in rows] == [x["cells"][key]["value"] for x in component["rows"]]
     # other conversation, unknown evidence, mismatched or invalid view

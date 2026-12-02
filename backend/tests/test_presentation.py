@@ -335,8 +335,8 @@ def test_csv_rows_are_readable_plain_decimals_without_machine_keys():
     '#' header lines; plain decimals (no scientific notation) at full precision; no repeated source text."""
     ranking_csv = presentation.matrix_csv(ranking(), comp("table", "E1"))
     rows = _csv_rows(ranking_csv)
-    assert "hub_id" not in rows[0] and rows[0]["hub"] == "Houston, TX"
-    chicago = next(r for r in rows if r["hub"] == "Chicago, IL")
+    assert "hub_id" not in rows[0] and rows[0]["hub_name"] == "Houston, TX"
+    chicago = next(r for r in rows if r["hub_name"] == "Chicago, IL")
     assert chicago["value"] == "0.0000001" and float(chicago["value"]) == 1e-07  # repr would be 1e-07
     assert not any("e-" in r["value"] or "e+" in r["value"] for r in rows)
     assert "# Hub houston: Houston, TX" in ranking_csv.splitlines()
@@ -367,7 +367,7 @@ def test_csv_status_of_a_failed_source_says_retry_later():
 def test_csv_follows_the_component_view_and_keeps_status_and_coverage():
     text = presentation.matrix_csv(comparison(), comp("table", "E2", hub_ids=["houston"]))
     rows = _csv_rows(text)
-    assert {r["hub"] for r in rows} == {"Houston, TX"}
+    assert {r["hub_name"] for r in rows} == {"Houston, TX"}
     na = next(r for r in rows if r["metric"] == "Hurricane frequency")
     assert na["value"] == "" and na["status"] == "Not applicable"
     ts = _csv_rows(presentation.matrix_csv(time_series(), comp("line_chart", "E3")))

@@ -58,7 +58,7 @@ for (const component of components) {
         const shown = row.cells[col.key]
         const line = exported.find(
           (e) =>
-            e.hub === row.hub_name &&
+            e.hub_name === row.hub_name &&
             e.metric === col.label &&
             e.hazard === (row.hazard ? HAZARD_LABELS[row.hazard] : '') &&
             e.period === (row.period_label ?? ''),

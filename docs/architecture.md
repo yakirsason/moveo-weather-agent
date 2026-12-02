@@ -372,11 +372,20 @@ RunView = {
   components: [{type, title, evidence_id, columns, rows, units, view, csv_url}],     # fully resolved from evidence
   sources: [{name, dataset_version|model, period?, accessed_at, attribution_text, url}],
   limitations: [{code, text}],
-  trace: {events: [{seq, kind, name, status, started_at, duration_ms, detail}],     # from run_events
-          usage: {model_id, requests, input_tokens, output_tokens, cost_usd?}, duration_ms, limit_reached?},
-  error?: {code: "DEADLINE"|"LIMIT"|"PROVIDER"|"OUTPUT_INVALID"|"INTERNAL", message, retryable}
+  trace: {events: [{seq, kind, name, status, started_at, duration_ms, detail, evidence_id?,          # from run_events
+                    arguments?, input_tokens?, output_tokens?, source_requests[], cache?, warnings[]}],  # [M5b]
+          usage: {model_id, requests, input_tokens, output_tokens, cost_usd?}, duration_ms},
+  error?: {code: "DEADLINE"|"LIMIT"|"PROVIDER"|"OUTPUT_INVALID"|"INTERNAL", message, retryable},
+  source_issues: [{source, code: SourceErrorCode, hubs, evidence_ids, retryable, message}]           # [M5b] QA-17
 }
 ```
+
+**[M5b] Analysis Trace (QA-09/11/13, D44):**
+- `status` per event: `ok | rejected | error | reused | partial | failed`. A tool whose source failed for some hubs is `partial`; for every hub (nothing retrieved, every cell `unavailable`) `failed`; `detail` then gives the readable reason (QA-11). Such evidence is still stored and citable but never reused for a later identical request (it is fetched again).
+- Tool events: `arguments` (the actual arguments as compact JSON, null fields omitted), `source_requests` (`SourceRequestTelemetry`: source, attempts, retries with reason and wait, duration, outcome, typed error code), `cache` (`TraceCache`: hits, misses, expired, stale served, de-duplicated; QA-13 "cached"), `warnings` (per-hub source failures, clipping, stale data). A `reused` event carries the reused `evidence_id`. Collected with `record_source_telemetry()` around each tool and stored in the tool event's `payload_json`.
+- Model-request events: `input_tokens`, `output_tokens`; `detail` says what the response did ("called rank_hubs", "wrote the answer"). Errors keep their raw text in `detail` (never in the banner).
+- `usage` is filled for every outcome (complete, partial, failed) from the model-request hook, with the cost estimate of `usage.usage_view` (`config.MODEL_PRICES`; `null` for unpriced models, never 0). D44: the UI shows tokens and cost only inside the trace's collapsed "Usage details".
+- `error.message` is a fixed, user-readable text per code (e.g. "The analysis took longer than its time limit."); the raw failure is the `run_error` / `model_request` event in the trace. A deadline adds a `run_error` event "RunTimedOut: the analysis exceeded its 90 s deadline".
 
 **Resolved component (M6, `contracts.ResolvedTable`, one shape for every type; built by `presentation.resolve_component`):**
 
@@ -388,20 +397,24 @@ ResolvedTable = {type, title, subtitle?, evidence_id, matrix_kind, axis_label,
                  excluded: [{hub_id, reason}], hub_names: {hub_id: name},
                  series: [{key, label, column_key, hub_id?, points: [{label, cell}]}],   # bar_chart, line_chart, breakdown
                  cards: [{hub_id, hub_name, column_key, label, unit, decimals, hazard?, period_label?, cell}],  # metric_cards
-                 notes: [str], csv_url}
+                 notes: [str], csv_url,
+                 breakdown?: {hub_id, index: Cell, index_rank: {rank, of, tied_with}, dominant,       # [D50, M5b]
+                              hazards: {HAZARD: {share, rank: {rank, of, tied_with}}}, category_totals}}
 ```
 - Every value is a `Cell` copied from the stored `Matrix`; the view only selects, orders and cuts rows and columns.
 - Chart points are placed by hub (ranking, comparison), period (`time_series`, one series per hub) or hazard (`hub_breakdown`). One axis per chart: columns whose unit or dimension differs from the first are not plotted (listed in `notes`), so Physical Asset Risk and Disruption Exposure are never merged. Missing values are gaps, never 0.
 - Display precision (QA-07): `significant_digits` is set per unit (`%/yr`: 3, so small hazard-loss rates keep their differences); other units use the metric's `decimals`. The UI's single shared formatter applies it everywhere.
 - Caveats that restate a limitation already shown are dropped (QA-05, `presentation.dedupe_caveats`); the Limitations section is the canonical place for methodological limitations.
 - `RunView.suggestions` carries `AgentAnswer.suggestions` (chips).
+- [D50, M5b] `breakdown` is set for components of a `hub_breakdown` result: copied exactly from `HubBreakdownContext` (never recomputed), so the index rank and each hazard's share of the index and loss-rate rank among the active hubs are visible (QA-16). The breakdown list shows "share 68%" and "#1 of 8" per hazard; the subtitle shows "Index rank #1 of 8".
+- [D51, M5b] Readable periods: a weather column label is "<metric> — <period>" with the period as the UI writes it (`periods.readable_period`, mirror of `display.ts periodText`: "2025", "2021–2025", "Mar 2025", "1 Jan – 1 Dec 2026"); monthly rows are "Mar 2025". Column keys keep the machine token (`snowfall_days:2026-01-01..2026-12-01`, D35), so evidence, components and reuse keys are unchanged. Exclusion reasons use readable statuses and hazard names ("insufficient data building loss rate (Tornado), not < 1"). The D36 check accepts the day numbers and years of a column's effective and requested period.
 
 ### 5.6 Partial results and errors
 
 | Failure | Behaviour |
 |---|---|
-| A source fails for some hubs | Rows are marked `unavailable` with a warning. The rest of the evidence stays valid and the agent explains the gap |
-| Run-level failure: `RunTimedOut`, `UsageLimitExceeded`, a provider error after SDK retries, or output repair exhausted | Status is `partial` if any evidence exists. Components are built from the stored evidence by `presentation.build_degraded()`, with a fixed explanation and **no LLM text**. Otherwise status is `failed` with an error code |
+| A source fails for some hubs | Rows are marked `unavailable` with a warning. The rest of the evidence stays valid and the agent explains the gap. [M5b, QA-17] The cells carry `Cell.source_error` (the `SourceErrorCode`), an exclusion reads "unavailable: Open-Meteo did not respond in time; try again later" (a source that answered without data still reads "no weather data for the period"), `RunView.source_issues` gives the answer's warning, and the tool event is `partial` / `failed` (`engine.apply_source_failures`, pure, after the builder) |
+| Run-level failure: `RunTimedOut`, `UsageLimitExceeded`, a provider error after SDK retries, or output repair exhausted | Status is `partial` if the run produced **or reused** evidence ([M5b] a run whose only tool call was `reused` is partial too). Components are built from that evidence by `presentation.build_degraded()` (titles "Partial result: <metric labels>"), with a fixed, readable status message and **no LLM text**. Otherwise status is `failed` with an error code |
 | Messages on failure | Kept: `RunTimedOut.all_messages()` / `capture_run_messages()` are stored in `runs.model_messages_json`, so a follow-up can continue ([M4b] repaired on replay, §4.2) |
 | [M4b] Conversation deleted while its question runs (D40, approved option b) | The delete stands. Every run_events write checks, in its own transaction, that the run still exists (`store.RunMissingError`, nothing written); the agent marks the run gone, stops at that point and makes no further writes (no error events, no `finish_run`); `start_run` refuses a deleted conversation the same way. `POST …/messages` answers **404** "Conversation not found (deleted during the analysis)"; nothing of the conversation is recreated |
 
@@ -416,7 +429,7 @@ ResolvedTable = {type, title, subtitle?, evidence_id, matrix_kind, axis_label,
 | `SOURCE_INVALID_RESPONSE` | Non-JSON, wrong shape, or failed validation (default code) | No | — (row `unavailable`) |
 | `SOURCE_DEADLINE` | The run's remaining time cannot fit another attempt or wait (fail fast) | No | `DEADLINE` |
 
-Source failures are row-level by design (`unavailable` + warning). `SourceError.run_error_code` maps `SOURCE_DEADLINE` to `DEADLINE`; any other source error that escapes a tool is unexpected and maps to `INTERNAL`. `SourceError.retryable` is true for TIMEOUT, RATE_LIMITED, UNAVAILABLE and DEADLINE. Each failed request carries its `SourceRequestTelemetry`.
+Source failures are row-level by design (`unavailable` + warning). [M5b, D41] No path was found where a source failure ends a whole run: every `SourceError` is caught per source (FEMA) or per hub (Open-Meteo) and becomes `unavailable` cells; a whole-source outage still completes the run (tested), so `ErrorCode.SOURCE` was not added. The run deadline reaches the sources as `Deadline.from_remaining(ctx.remaining_time())`. `SourceError.run_error_code` maps `SOURCE_DEADLINE` to `DEADLINE`; any other source error that escapes a tool is unexpected and maps to `INTERNAL`. `SourceError.retryable` is true for TIMEOUT, RATE_LIMITED, UNAVAILABLE and DEADLINE. Each failed request carries its `SourceRequestTelemetry`.
 
 ### 5.7 CSV export [P2]
 
@@ -424,7 +437,7 @@ Source failures are row-level by design (`unavailable` + warning). `SourceError.
 - **Test invariant:** formatting a CSV value gives exactly the displayed value.
 - A header comment line carries the evidence ID, dataset version, period and FEMA/Open-Meteo attribution.
 
-Implemented (M6): `GET /api/conversations/{id}/evidence/{eid}.csv?view=<component JSON>`; each component's `csv_url` carries its view. One line per (row, column): `rank, hub_id, hub_name, hazard, period, metric, unit, value, status, valid_days, expected_days, value_date`. `metric` is the readable label (D35); machine keys appear only in the `# Column <key>: <label> ...` header lines, alongside source, version, period and display precision. Values are `repr(float)` (shortest round-trip text). The parity test spans both languages: `backend/tests/test_presentation.py` writes/checks fixtures under `frontend/src/test/fixtures/`, and `frontend/src/test/csv-parity.test.ts` (`npm test`) formats CSV values and displayed cells with the shared formatter and requires identical text.
+Implemented (M6, revised in M5b for QA-18/D39/D50): `GET /api/conversations/{id}/evidence/{eid}.csv?view=<component JSON>`; each component's `csv_url` carries its view. One line per (row, column): `rank, hub_name, hazard, period, metric, unit, value, status, valid_days, expected_days, value_date, share_of_index, rank_among_hubs`. Data rows are readable: hub names, hazard names, `metric` labels (D35), statuses `Value | Zero | Not applicable | Insufficient data | Unavailable` (a failed source adds ": source failed (...); try again later"). Machine keys appear only in the header lines: `# Column <key>: <label> [unit] | source <name and version, not repeated> | period | display precision` and `# Hub <hub_id>: <name>`. Values are plain decimals with the digits of `repr(float)` (shortest round-trip, never scientific notation). Hub breakdowns add `# Building-loss index of <hub>: <value> %/yr | rank 1 of 8 among active hubs` and, on loss-rate lines, `share_of_index` (0..1, full precision) and `rank_among_hubs` ("1 of 8"). The parity test spans both languages: `backend/tests/test_presentation.py` writes/checks fixtures under `frontend/src/test/fixtures/`, and `frontend/src/test/csv-parity.test.ts` (`npm test`) formats CSV values and displayed cells with the shared formatter and requires identical text.
 
 ## 6. Persistence (SQLite, stdlib `sqlite3`; C2)
 
@@ -443,7 +456,7 @@ CREATE TABLE run_events (                   -- trace + evidence store (C2/C3)
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
   conversation_id TEXT NOT NULL, seq INTEGER NOT NULL,
   kind TEXT NOT NULL,                       -- model_request | tool_call | tool_validation | output_repair | fallback | run_error
-  name TEXT, status TEXT NOT NULL,          -- ok | rejected | error | reused
+  name TEXT, status TEXT NOT NULL,          -- ok | rejected | error | reused | [M5b] partial | failed
   started_at TEXT, duration_ms INTEGER, payload_json TEXT, error TEXT,
   evidence_id TEXT, request_key TEXT, result_json TEXT,     -- set only for successful tool_call events (immutable)
   UNIQUE (conversation_id, evidence_id));
@@ -477,7 +490,7 @@ CREATE TABLE hub_revisions (               -- append-only: every revision of eve
 **Evidence rules:**
 - **Identity:** `E#` is sequential per conversation and immutable once written.
 - **Versioning:** `result_json` embeds the hub snapshots (with revision) and dataset versions.
-- **Reuse:** the same `request_key` within the conversation gives `status = reused` (no new evidence). A key built from a different hub revision or dataset version never matches.
+- **Reuse:** the same `request_key` within the conversation gives `status = reused` (no new evidence). A key built from a different hub revision or dataset version never matches. [M5b] Only `ok` evidence is reused: `partial` / `failed` evidence (a source failed) is fetched again.
 - **Isolation:** every lookup filters by `conversation_id`.
 - **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched. A run in flight at that moment stops at its next write and recreates nothing (D40, §5.6).
 - **Traceable reuse (M4b):** a `reused` tool event stores the evidence id it returned in `payload_json`; the RunView trace shows it as the event's `evidence_id`.
@@ -596,8 +609,10 @@ A Hubs view with these functions:
 | State | Display |
 |---|---|
 | Pending | Thinking indicator with elapsed time; input disabled for this conversation; [P2] live trace events via polling |
-| `partial` | Amber banner: what is available and what failed |
+| `partial` | Amber banner: what is available and what failed (`StatusBanner`, readable `error.message`; retry if `retryable`) |
 | `failed` | Red banner with a retry button if `retryable` |
+| [M5b] Source failed for some hubs | Amber "Some source data is unavailable" banner listing `source_issues` (with "Ask again" when retryable); the cells show "Unavailable" |
+| [M5b] Analysis trace | `AnalysisTrace`: collapsed; steps with status glyph and word, duration, arguments, cache/fetch chips, source requests with retries; tokens and cost only in its collapsed "Usage details" (D44) |
 | Network or backend unreachable | Inline error |
 | Empty conversation | The welcome screen |
 
@@ -614,7 +629,7 @@ A Hubs view with these functions:
 | Result size | `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8) per result, never derived from the seed hub count; a larger request is rejected with a `ModelRetry` correction |
 | Weather periods | `MAX_WEATHER_YEARS` (default 30) per period; `MAX_GROUP_MONTHS` (default 60) for `group_by=month`; both rejected with a `ModelRetry` correction |
 | Concurrency | `asyncio.Semaphore(5)` around each outbound source attempt, released during retry waits (Pydantic AI has no per-run tool concurrency cap) |
-| Telemetry and cost | [M5] `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes and client-reported cache hits/misses/expired/stale; `usage.py` estimates USD cost from `config.MODEL_PRICES` (kept equal to the genai-prices data Pydantic AI uses, by test). M5b writes both into the trace |
+| Telemetry and cost | [M5] `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes and client-reported cache hits/misses/expired/stale; `usage.py` estimates USD cost from `config.MODEL_PRICES` (kept equal to the genai-prices data Pydantic AI uses, by test). [M5b] Wired: one telemetry scope per tool call (stored in the tool event), token usage per model request (hook) and for the run (`usage_view`, every outcome); see §5.5 |
 | Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
 | Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |
