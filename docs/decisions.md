@@ -388,6 +388,14 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 
 **Offline rescore** of the saved reports with the repo scorer (text rules recomputed; evidence rebuilt from saved summaries): C1 16, C2 12, C3 14, C4 14, C5 15, C6 16, C7 15, C10 15, C11 13, C12 16, C13 12, C14 13, C15 14 (identical to the audit's column A); no saved pass flips to fail (C1–C15, X1, X2). The instruction and harness changes need a live rerun to be measured.
 
+### D70: Bonus features Voice and Alerts (amends D30)
+
+**Approved** by the owner on 2026-12-02. Streaming stays deferred.
+
+| ID | Decision | Effect |
+|---|---|---|
+| D70 | **Voice (V1):** browser speech recognition dictates into the question box; the user reviews and presses Ask (never auto-sends); hidden where unsupported; disclosure that Chrome/Edge send audio to their speech service; no new dependency, frontend only. **Alerts (A1):** deterministic alert rules (one metric over a set of hubs, never a merged score, D8) recomputed by the engine with no LLM; alert on a change in displayed value, rank, status or hub revision; a failed source never alerts and never overwrites the last good snapshot (D10); triggers `POST /api/alerts/check` and `python -m app.cli check-alerts`; delivery via `GET /api/alerts` and an Alerts panel. Prerequisite: move source-data loading out of `agent.py` into a pydantic-ai-free module with no behaviour change. **Streaming: not built** (token streaming would show numbers before D36 grounding) | Plan: bonus assessment 2026-12-02 |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:
