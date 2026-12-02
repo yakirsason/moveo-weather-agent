@@ -27,7 +27,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo
 
-from app import agent, grounding, store
+from app import agent, grounding, presentation, store
 from app.config import Settings
 from app.contracts import Matrix
 from app.main import create_app
@@ -189,7 +189,7 @@ def test_run_stopped_mid_tool_does_not_break_the_next_question(env_factory):
         "first": [two_calls],
         "second": [
             rank,
-            answer("Houston ranks first (E1).", ["E1"], [{"type": "table", "evidence_id": "E1"}]),
+            answer("Houston ranks first.", ["E1"], [{"type": "table", "evidence_id": "E1"}]),
         ],
     }
     env = env_factory(scripted(script), tool_calls_limit=1)
@@ -251,16 +251,14 @@ def test_foreign_evidence_reference_is_rejected_then_repaired(env_factory):
 
     def fixed(info: AgentInfo, msgs: list[ModelMessage]) -> ModelResponse:
         corrections.extend(retry_texts(msgs))
-        return answer("Houston ranks first (E1).", ["E1"], [{"type": "table", "evidence_id": "E1"}])(
-            info, msgs
-        )
+        return answer("Houston ranks first.", ["E1"], [{"type": "table", "evidence_id": "E1"}])(info, msgs)
 
     script: dict[str, list[Step]] = {
-        "a1": [call("rank_hubs", AGG), answer("Ranking (E1).", ["E1"])],
-        "a2": [call("compare_hubs", compare), answer("Comparison (E2).", ["E2"])],
-        "b1": [call("rank_hubs", AGG), answer("Ranking (E1).", ["E1"])],
+        "a1": [call("rank_hubs", AGG), answer("Ranking.", ["E1"])],
+        "a2": [call("compare_hubs", compare), answer("Comparison.", ["E2"])],
+        "b1": [call("rank_hubs", AGG), answer("Ranking.", ["E1"])],
         # E2 exists only in conversation A
-        "b2": [answer("Comparison (E2).", ["E2"], [{"type": "bar_chart", "evidence_id": "E2"}]), fixed],
+        "b2": [answer("Comparison.", ["E2"], [{"type": "bar_chart", "evidence_id": "E2"}]), fixed],
     }
     env = env_factory(scripted(script))
     a, b = env.new(), env.new()
@@ -280,7 +278,7 @@ def test_foreign_evidence_reference_is_rejected_then_repaired(env_factory):
 
 def test_identical_request_is_reused_and_traceable(env_factory):
     script: dict[str, list[Step]] = {
-        q: [call("rank_hubs", AGG), answer("Houston ranks first (E1).", ["E1"])] for q in ("first", "again")
+        q: [call("rank_hubs", AGG), answer("Houston ranks first.", ["E1"])] for q in ("first", "again")
     }
     env = env_factory(scripted(script))
     cid = env.new()
@@ -294,8 +292,8 @@ def test_identical_request_is_reused_and_traceable(env_factory):
 
 def test_hub_revision_prevents_reuse_and_old_evidence_keeps_its_snapshot(env_factory):
     script: dict[str, list[Step]] = {
-        "before": [call("rank_hubs", AGG), answer("Ranking (E1).", ["E1"])],
-        "after": [call("rank_hubs", AGG), answer("Ranking (E2).", ["E2"])],
+        "before": [call("rank_hubs", AGG), answer("Ranking.", ["E1"])],
+        "after": [call("rank_hubs", AGG), answer("Ranking.", ["E2"])],
     }
     env = env_factory(scripted(script))
     cid = env.new()
@@ -338,7 +336,7 @@ def test_deleting_the_conversation_during_a_run_is_safe(env_factory, monkeypatch
         return ModelResponse(parts=[ToolCallPart("rank_hubs", AGG)])
 
     script: dict[str, list[Step]] = {
-        "other": [call("rank_hubs", AGG), answer("Houston ranks first (E1).", ["E1"])],
+        "other": [call("rank_hubs", AGG), answer("Houston ranks first.", ["E1"])],
         "q": [delete_then_call],
     }
     env = env_factory(scripted(script))
@@ -411,9 +409,9 @@ def test_evidence_index_lists_hubs_labels_and_effective_period(env_factory):
         "hubs": {"hub_ids": ["denver", "minneapolis"]},
     }
     script: dict[str, list[Step]] = {
-        "snow": [call("rank_hubs", snow), answer("Minneapolis had the larger snow-day share (E1).", ["E1"])],
+        "snow": [call("rank_hubs", snow), answer("Minneapolis had the larger snow-day share.", ["E1"])],
         # QA-08: the follow-up is answered from E1 without a tool call
-        "which was lower?": [answer("Denver had the lower snow-day share in 2025 (E1).", ["E1"])],
+        "which was lower?": [answer("Denver had the lower snow-day share in 2025.", ["E1"])],
     }
     env = env_factory(scripted(script, seen))
     cid = env.new()
@@ -447,6 +445,14 @@ IDS = grounding.identifiers(GOLDEN)
         ("Use `total_snowfall:2021-2025`.", ["total_snowfall:2021-2025", "total_snowfall"]),
         ("I called rank_hubs to check.", ["rank_hubs"]),
         ("An unknown `foo_bar` key.", ["foo_bar"]),
+        ("Houston is driven by IFLD, Miami by HRCN.", ["HRCN", "IFLD"]),
+        ("Coastal flooding (CFLD) matters in Miami.", ["CFLD"]),
+        ("The ranking (E1) and the comparison in E2.", ["E1", "E2"]),
+        ("### hazard_frequency", ["hazard_frequency"]),
+        (
+            "Uses aggregate_building_loss_rate & building_loss_rate.",
+            ["aggregate_building_loss_rate", "building_loss_rate"],
+        ),
     ],
 )
 def test_internal_identifiers_are_found(text, expected):
@@ -456,8 +462,9 @@ def test_internal_identifiers_are_found(text, expected):
 @pytest.mark.parametrize(
     "text",
     [
-        "Denver had a 9.32% snow-day share in 2025 (E1).",
-        "St. Louis, Miami and Houston lead the building-loss index; see E2.",
+        "Denver had a 9.32% snow-day share in 2025.",
+        "St. Louis, Miami and Houston lead the building-loss index.",
+        "Inland Flooding drives Houston; Hurricane drives Miami. Hail is minor.",
         "Year-to-date coverage is 98%; the last five complete years are 2021-2025.",
         "Dallas is less exposed to snow days than Denver.",
         "Freezing days (Tmin below 0 °C) and the `%/yr` unit.",
@@ -473,7 +480,7 @@ def test_identifier_in_the_answer_is_rejected_then_repaired(env_factory):
         "hubs": {"hub_ids": ["denver"]},
     }
     leaky = "`denver` had 9.32% of days with snow (`snowfall_percentage`, last_calendar_year; E1)."
-    clean = "Denver had snow on 9.32% of days in 2025 (E1), based on modelled ERA5 data."
+    clean = "Denver had snow on 9.32% of days in 2025, based on modelled ERA5 data."
     script: dict[str, list[Step]] = {
         "q": [call("rank_hubs", snow), answer(leaky, ["E1"]), answer(clean, ["E1"])]
     }
@@ -482,7 +489,7 @@ def test_identifier_in_the_answer_is_rejected_then_repaired(env_factory):
     assert view["status"] == "complete" and view["answer_markdown"] == clean
     (repair,) = repairs(view)
     assert "Internal identifiers" in repair
-    assert all(i in repair for i in ("denver", "snowfall_percentage", "last_calendar_year"))
+    assert all(i in repair for i in ("denver", "snowfall_percentage", "last_calendar_year", "E1"))
 
 
 def test_identifier_in_a_suggestion_is_rejected(env_factory):
@@ -496,8 +503,8 @@ def test_identifier_in_a_suggestion_is_rejected(env_factory):
     script: dict[str, list[Step]] = {
         "q": [
             call("rank_hubs", AGG),
-            with_suggestion("Houston ranks first (E1).", "Analyze hub st_louis"),
-            with_suggestion("Houston ranks first (E1).", "Why does St. Louis rank third?"),
+            with_suggestion("Houston ranks first.", "Analyze hub st_louis"),
+            with_suggestion("Houston ranks first.", "Why does St. Louis rank third?"),
         ]
     }
     env = env_factory(scripted(script))
@@ -516,6 +523,7 @@ def test_identifier_in_a_suggestion_is_rejected(env_factory):
         ("Values through today.", ["through today"]),
         ("The record is up to date.", ["up to date"]),
         ("ERA5 values as of today.", ["as of today"]),
+        ("ERA5 only covers past dates up to the present.", ["up to the present"]),
         ("Effective period 2026-01-01 to 2026-12-01; coverage 331 of 335 days.", []),
         ("Year-to-date values for 2026.", []),
     ],
@@ -529,10 +537,8 @@ def test_recency_claim_about_weather_is_rejected_then_repaired(env_factory):
         "metric": {"metric_id": "freezing_days", "period": {"relative": "year_to_date"}},
         "hubs": {"hub_ids": ["denver"]},
     }
-    wrong = "Denver has had its freezing days counted with ERA5 data until yesterday (E1)."
-    right = (
-        "Denver's freezing days for 2026-01-01 to 2026-12-01 (E1); the latest days have no ERA5 value yet."
-    )
+    wrong = "Denver has had its freezing days counted with ERA5 data until yesterday."
+    right = "Denver's freezing days for 2026-01-01 to 2026-12-01; the latest days have no ERA5 value yet."
     script: dict[str, list[Step]] = {
         "q": [call("rank_hubs", ytd), answer(wrong, ["E1"]), answer(right, ["E1"])]
     }
@@ -544,12 +550,19 @@ def test_recency_claim_about_weather_is_rejected_then_repaired(env_factory):
     assert "PARTIAL_COVERAGE" in {lim["code"] for lim in view["limitations"]}
 
 
-def test_recency_wording_is_allowed_without_weather_evidence(env_factory):
-    text = "As of today the FEMA NRI release in use is the latest; Houston ranks first (E1)."
-    script: dict[str, list[Step]] = {"q": [call("rank_hubs", AGG), answer(text, ["E1"])]}
+def test_future_period_answer_may_not_claim_data_up_to_the_present(env_factory):
+    """Live QA 7a: for "Denver snow days in 2027" the answer said ERA5 "only covers past dates up to the
+    present". There is no weather evidence (the period is rejected), so the check applies to any answer."""
+    wrong = "ERA5 only covers past dates up to the present, so 2027 has no data."
+    right = (
+        "2027 has not happened yet: the latest day that can be requested is 2026-12-01, and ERA5 values for "
+        "the last days before it are usually not published yet."
+    )
+    script: dict[str, list[Step]] = {"q": [answer(wrong, []), answer(right, [])]}
     env = env_factory(scripted(script))
     view = env.ask(env.new(), "q")
-    assert view["status"] == "complete" and repairs(view) == []
+    assert view["status"] == "complete" and view["answer_markdown"] == right
+    assert "up to the present" in repairs(view)[0]
 
 
 def test_scripted_answer_states_the_effective_clipped_period(env_factory):
@@ -562,3 +575,120 @@ def test_scripted_answer_states_the_effective_clipped_period(env_factory):
     assert grounding.recency_claims(text) == []
     codes = {lim["code"] for lim in view["limitations"]}
     assert {"PERIOD_CLIPPED", "PARTIAL_COVERAGE"} <= codes
+
+
+# --------------------------------------------------------------------------- live QA follow-ups (M4b)
+
+
+def test_comparison_with_swapped_values_is_detected():
+    """Live QA: "Denver slightly exceeded Chicago in 2023 (45 days vs. 29 days)" where Chicago had 45 and
+    Denver 29. Both numbers are grounded; the attribution is wrong."""
+    allowed = grounding.Allowed(hub_names={"denver": ["denver"], "chicago": ["chicago"]})
+    values = {"denver": {29.0, 34.0}, "chicago": {45.0, 52.0}}
+    swapped = "Denver slightly exceeded Chicago in 2023 (45 days vs. 29 days)."
+    assert grounding.misattributed_comparisons(swapped, allowed, values) == [swapped]
+    contradicted = "Chicago had fewer snow days than Denver (45 vs 29)."
+    assert grounding.misattributed_comparisons(contradicted, allowed, values) == [contradicted]
+    for fine in (
+        "Chicago exceeded Denver in 2023 (45 days vs. 29 days).",
+        "Denver had fewer snow days than Chicago (29 vs 45).",
+        "Chicago had 45 snow days in 2023, Denver 29.",
+        "Denver and Chicago both had snow (values in the table).",
+    ):
+        assert grounding.misattributed_comparisons(fine, allowed, values) == [], fine
+
+
+def test_swapped_comparison_in_an_answer_is_rejected_then_repaired(env_factory):
+    args = {
+        "hubs": {"hub_ids": ["denver", "minneapolis"]},
+        "metrics": [{"metric_id": "snowfall_days", "period": {"relative": "last_calendar_year"}}],
+    }
+    texts: dict[str, str] = {}
+
+    def worded(kind: str) -> Step:
+        def step(info: AgentInfo, msgs: list[ModelMessage]) -> ModelResponse:
+            if not texts:  # build both texts from the stored evidence
+                e1 = env.evidence(holder["cid"], "E1")
+                key = e1.columns[0].key
+                (lo, a), (hi, b) = sorted(
+                    ((r.hub_name.split(",")[0], r.cells[key].value) for r in e1.rows), key=lambda t: t[1]
+                )
+                texts["wrong"] = f"{lo} had more snow days than {hi} in 2025 ({b:.0f} vs {a:.0f})."
+                texts["right"] = f"{hi} had more snow days than {lo} in 2025 ({b:.0f} vs {a:.0f})."
+            return answer(texts[kind], ["E1"])(info, msgs)
+
+        return step
+
+    holder: dict[str, str] = {}
+    script: dict[str, list[Step]] = {
+        "probe": [call("compare_hubs", args), answer("Snow days for both hubs.", ["E1"])],
+        "q": [worded("wrong"), worded("right")],
+    }
+    env = env_factory(scripted(script))
+    holder["cid"] = cid = env.new()
+    env.ask(cid, "probe")
+    view = env.ask(cid, "q")
+    assert view["status"] == "complete" and view["answer_markdown"] == texts["right"]
+    (repair,) = repairs(view)
+    assert "Comparisons that contradict the evidence" in repair and texts["wrong"] in repair
+
+
+def test_tool_results_carry_display_text_and_hazard_names(env_factory):
+    seen: list[ModelMessage] = []
+    compare = {
+        "hubs": {"hub_ids": ["miami", "houston"]},
+        "metrics": [{"metric_id": "building_loss_rate", "hazard": "HRCN"}],
+    }
+    script: dict[str, list[Step]] = {
+        "q": [call("compare_hubs", compare), answer("Miami leads on hurricane loss.", ["E1"])]
+    }
+    env = env_factory(scripted(script, seen))
+    cid = env.new()
+    assert env.ask(cid, "q")["status"] == "complete"
+    returned = next(
+        p.content
+        for m in seen
+        if isinstance(m, ModelRequest)
+        for p in m.parts
+        if getattr(p, "tool_name", "") == "compare_hubs"
+    )
+    assert returned["hazard_names"] == {"HRCN": "Hurricane"}
+    e1 = env.evidence(cid, "E1")
+    column = e1.columns[0]
+    shown = {r["hub_id"]: r["cells"][column.key]["shown"] for r in returned["rows"]}
+    for row in e1.rows:
+        cell = row.cells[column.key]
+        expected = presentation.display_text(cell.value, cell.status.value, column.unit, column.decimals)
+        assert shown[row.hub_id] == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "decimals", "text"),
+    [
+        (0.18948, "%/yr", 4, "0.189"),  # what the table shows (3 significant digits, D38)
+        (0.129554, "%/yr", 4, "0.130"),
+        (0.12256, "%/yr", 4, "0.123"),
+        (0.00508, "%/yr", 4, "0.00508"),
+        (0.0, "%/yr", 4, "0.00"),
+        (9.3151, "%", 2, "9.32"),
+        (1234567.8, "USD/yr", 0, "1,234,568"),
+        (29.0, "days", 0, "29"),
+    ],
+)
+def test_display_text_matches_the_ui_formatter(value, unit, decimals, text):
+    assert presentation.display_text(value, "value", unit, decimals) == text
+
+
+def test_display_text_of_missing_values_is_a_status():
+    assert presentation.display_text(None, "insufficient_data", "%/yr", 4) == "Insufficient data"
+    assert presentation.display_text(None, "not_applicable", "%/yr", 4) == "Not applicable"
+
+
+def test_instructions_ask_for_the_direct_answer_first_and_no_repeated_premise(env_factory):
+    seen: list[ModelMessage] = []
+    env = env_factory(scripted({"q": [answer("Houston has the highest building-loss index.", [])]}, seen))
+    env.ask(env.new(), "q")
+    instructions = next(m.instructions for m in seen if isinstance(m, ModelRequest) and m.instructions)
+    assert "Lead with the direct answer in one or two sentences" in instructions
+    assert "don't repeat it in the answer" in instructions
+    assert "Quote values exactly as displayed" in instructions

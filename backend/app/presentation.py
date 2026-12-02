@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import sqlite3
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -54,6 +55,34 @@ MAX_METRIC_CARDS = 12  # beyond this a table or chart reads better than cards
 # registry's decimals. Stored evidence and CSV values keep full precision.
 SIGNIFICANT_DIGITS_BY_UNIT: dict[str, int] = {"%/yr": 3}
 CHART_TYPES = ("bar_chart", "line_chart", "breakdown")
+STATUS_TEXT = {  # same words as the UI (frontend/src/format.ts STATUS_TEXT)
+    "zero": "0",
+    "not_applicable": "Not applicable",
+    "insufficient_data": "Insufficient data",
+    "unavailable": "Unavailable",
+}
+
+
+def display_text(value: float | None, status: str, unit: str, decimals: int) -> str:
+    """The value as the UI shows it (en-US grouping; significant digits per unit, else the metric's
+    decimals), for the model's wording (QA-07). The UI's shared formatter stays the source of truth for what
+    is rendered; this mirrors it so narrative and table agree."""
+    if status != "value" or value is None:
+        return STATUS_TEXT.get(status, status)
+    digits = SIGNIFICANT_DIGITS_BY_UNIT.get(unit)
+    if digits is not None:
+        if value == 0:
+            places = digits - 1
+        else:
+            magnitude = math.floor(math.log10(abs(value)))
+            places = max(0, digits - 1 - magnitude)
+            rounded = round(value, places)
+            if rounded != 0 and math.floor(math.log10(abs(rounded))) > magnitude:  # 0.0999 -> 0.100
+                places = max(0, places - 1)
+        return f"{value:,.{places}f}"
+    return f"{value:,.{decimals}f}"
+
+
 CSV_FIELDS = (
     "rank",
     "hub_id",

@@ -15,9 +15,35 @@ import { HubsView } from './views/HubsView'
  * first question only updates `id`, so the pending answer stays on screen. */
 type Session = { key: number; id: string | null; resume: string | null }
 
+// The open conversation survives a reload (per-browser convenience; the conversations themselves live on the
+// server). Storage can be unavailable (private mode): then a reload starts a new analysis.
+const LAST_KEY = 'weather-risk:last-conversation'
+
+function readLast(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeLast(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(LAST_KEY, id)
+    else window.localStorage.removeItem(LAST_KEY)
+  } catch {
+    // storage unavailable: nothing to remember
+  }
+}
+
+function initialSession(): Session {
+  const last = readLast()
+  return { key: 0, id: last, resume: last }
+}
+
 export default function App() {
   const [view, setView] = useState<ViewId>('analyst')
-  const [session, setSession] = useState<Session>({ key: 0, id: null, resume: null })
+  const [session, setSession] = useState<Session>(initialSession)
   const [list, setList] = useState<ConversationList>({ state: 'loading' })
   const [drawer, setDrawer] = useState(false)
 
@@ -38,6 +64,11 @@ export default function App() {
   }, [])
 
   useEffect(refresh, [refresh])
+  useEffect(() => writeLast(session.id), [session.id])
+  const startNew = useCallback(
+    () => setSession((s) => ({ key: s.key + 1, id: null, resume: null })),
+    [],
+  )
 
   function open(id: string | null) {
     setSession((s) => ({ key: s.key + 1, id, resume: id }))
@@ -122,6 +153,7 @@ export default function App() {
               initialConversationId={session.resume}
               onConversationCreated={(id) => setSession((s) => ({ ...s, id }))}
               onActivity={refresh}
+              onMissing={startNew}
             />
           </div>
           {view === 'hubs' && <HubsView />}

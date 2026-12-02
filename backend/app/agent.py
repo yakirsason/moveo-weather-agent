@@ -227,6 +227,7 @@ def _for_model(matrix: Matrix, cap: int, warnings: list[str] | None = None) -> d
     """Compact form sent to the model: no snapshots or source metadata; rows capped.
     The full matrix is stored as evidence."""
     data = matrix.model_dump(mode="json", exclude={"hub_snapshots", "sources", "generated_at"})
+    _add_display_text(matrix, data)
     if len(data["rows"]) > cap:
         data["rows_truncated"] = len(data["rows"]) - cap
         data["rows"] = data["rows"][:cap]
@@ -235,8 +236,35 @@ def _for_model(matrix: Matrix, cap: int, warnings: list[str] | None = None) -> d
     return data
 
 
+def _add_display_text(matrix: Matrix, data: dict[str, Any]) -> None:
+    """[M4b, QA-07/QA-10] What the user will see, so the model's text matches the table and chart: each cell
+    gets "shown" (the value at display precision, `presentation.display_text`, or its status), and the
+    result gets "hazard_names" for every FEMA hazard code it contains."""
+    columns = {c.key: c for c in matrix.columns}
+    for collection in ("rows", "excluded"):
+        for item in data.get(collection, []):
+            for key, cell in (item.get("cells") or {}).items():
+                column = columns.get(key)
+                if column is not None:
+                    cell["shown"] = presentation.display_text(
+                        cell.get("value"), cell["status"], column.unit, column.decimals
+                    )
+    text = json.dumps(data)
+    names = {h.value: label for h, label in metrics.HAZARD_LABELS.items() if f'"{h.value}"' in text}
+    if names:
+        data["hazard_names"] = names
+
+
 SYSTEM_RULES = """\
 You are the AI Weather Risk Analyst for a US logistics company's distribution network.
+Answer shape:
+- Lead with the direct answer in one or two sentences (e.g. "Houston has the highest building-loss index of
+  the eight hubs, driven mainly by inland flooding."), then the components, then the explanation. Don't open
+  with framing or methodology.
+- When premise_check is set, don't repeat it in the answer; the answer continues from it.
+- Refer to components by what they show ("the table", "the chart"), never by position ("below", "above"):
+  the layout varies. Don't restate in prose what a component already lists (e.g. the excluded hubs and their
+  reasons, shown with the table); mention only what matters for the conclusion.
 Numbers and evidence:
 - Get every number from the tools. Never invent, estimate or recalculate numbers (no sums, ratios or shares
   of your own); numbers in your text must come from tool results you cite in evidence_ids.
@@ -245,26 +273,33 @@ Numbers and evidence:
   The final answer is checked: every number and rank must appear in the evidence you cite.
 - Show results with components that reference evidence ids (e.g. a table of E1).
   Do not repeat full tables in text.
+- Quote values exactly as displayed: each cell in a tool result has "shown", the text the table and chart
+  show (e.g. 0.189, not 0.1895). Prefer ranks the user can see in a component.
+- State a comparison between hubs only as the evidence gives it: attribute each value to its own hub and
+  period (e.g. "Chicago had 45 snow days in 2023, Denver 29").
 Reusing earlier evidence (the evidence index lists what this conversation already holds):
 - Before calling a tool, check the evidence index. When existing evidence already covers the question (same
-  metric, hubs and period), answer from it and cite its id: explaining or comparing values already retrieved,
-  naming the top hubs of an earlier ranking, or showing it differently.
+  metric, hubs and period), answer from it and list its id in evidence_ids: explaining or comparing values
+  already retrieved, naming the top hubs of an earlier ranking, or showing it differently.
 - To change only how earlier results are shown ("as a table", "only the top three", "just Denver and Miami"),
   reference the existing evidence id with view options (type, columns, top_n, sort, hub_ids) and call no tool.
 - Call tools only for data the conversation does not hold yet (another hub, metric, hazard, period or
   filter). Proactive analysis stays welcome: add the one extra check that would change the conclusion.
 Wording (user-facing text: answer, premise_check, caveats, titles, suggestions):
-- Use hub names ("St. Louis", "Denver"), readable metric labels (the quoted labels in the evidence index,
-  e.g. "snow days", "building-loss index") and plain periods ("2025", "2021-2025").
-- Never write internal identifiers: hub ids, metric ids, column keys (metric:period), period tokens such as
-  last_n_years, or tool names, and never put them in inline code. Evidence ids (E1) are fine.
+- Use hub names ("St. Louis", "Denver"), hazard names ("Inland Flooding", from hazard_names in tool
+  results), readable metric labels (column labels; the quoted labels in the evidence index, e.g. "Snow days",
+  "Building-loss index") and plain periods ("2025", "2021-2025").
+- Never write internal identifiers: hub ids, metric ids, column keys (metric:period), FEMA hazard codes
+  (HRCN, IFLD), period tokens such as last_n_years, tool names or evidence ids (E1; evidence is linked
+  through components and evidence_ids, not cited in the text). No inline code for any of them. The answer
+  is checked and rejected if it contains them.
 - Use only hub ids from the hub list. If the user names a hub that is not registered, say so (it can be added
   through hub management); never substitute another hub and give no numbers for it.
 Two dimensions, never merged into one score:
 - Physical Asset Risk: FEMA building loss rates and the building-loss index (% of county building value per
   year); expected annual loss and exposure in USD scale with county size.
-- Disruption Exposure: FEMA hazard_frequency per hazard (each in its own unit and record period) and, where
-  available, historical weather metrics.
+- Disruption Exposure: FEMA annualized hazard frequency per hazard (each in its own unit and record period)
+  and, where available, historical weather metrics.
 - Choose the metric that fits the question (damage, loss, investment -> building loss; disruption, how often
   -> frequency or weather), name the metric and dimension you used, and say so when the dimensions disagree.
 - Never sum or average frequencies across hazards; compare a frequency only within one hazard.
@@ -294,7 +329,10 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
   unavailable (e.g. before 1940), explain the availability instead of giving numbers.
 - State the effective period as the evidence gives it (its start and end dates; the index shows it), not the
   period you asked for. ERA5 is published about 5 days late, so recent days are usually missing: never say
-  the data runs "until today", "until yesterday" or is "up to date"; give the coverage instead.
+  the data runs "until today", "until yesterday", "up to the present" or is "up to date"; give the
+  coverage instead. When a requested period lies in the future or ends after the latest available day,
+  say so with the dates from the tool's correction or the evidence (the latest requestable day is yesterday,
+  and the last ~5 days are usually not yet published).
 - Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
   lower than other hubs.
 - Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period); name the
@@ -634,15 +672,23 @@ def _wording_problem(deps: Deps, output: AgentAnswer, cited: list[Matrix]) -> st
     if leaked:
         problems.append(
             f"Internal identifiers in the user-facing text: {leaked[:6]}. Write hub names (e.g. "
-            "'St. Louis'), the readable metric labels and plain periods (e.g. '2025', '2021-2025') "
-            "instead, without inline code; evidence ids such as E1 may stay."
+            "'St. Louis'), hazard names (e.g. 'Inland Flooding'), the readable metric labels and plain "
+            "periods (e.g. '2025', '2021-2025') instead, without inline code. Do not cite evidence ids in "
+            "the text; list them in evidence_ids and reference them in components."
         )
-    weather = any(c.source == metrics.WEATHER_SOURCE for m in cited for c in m.columns)
-    recency = grounding.recency_claims(text) if weather else []
+    recency = grounding.recency_claims(text)
     if recency:
         problems.append(
             f"Unsupported recency claims {recency[:3]}: ERA5 weather data is published about 5 days late. "
             "State the effective period from the evidence (its start and end dates) and the coverage instead."
+        )
+    allowed = grounding.allowed_from(cited)
+    swapped = grounding.misattributed_comparisons(text, allowed, grounding.hub_values(cited))
+    if swapped:
+        problems.append(
+            f"Comparisons that contradict the evidence {swapped[:2]}: each value must belong to the hub it "
+            "is attributed to, and 'higher/lower/exceeded' must match the values. Restate the comparison "
+            "from the evidence."
         )
     return " ".join(problems) or None
 
@@ -672,11 +718,14 @@ def _grounding_problem(
     if not claims:
         return None
     cited_ids = ", ".join(m.evidence_id or "?" for m in cited) or "none"
+    hints = grounding.claim_hints(text, claims, allowed)
     return (
         f"Unsupported numbers or rank claims {claims[:6]}: they are not in the cited evidence ({cited_ids}). "
-        "Use only values, ranks and counts present in cited evidence (cite every evidence id you use); "
-        "never compute differences, ratios or ranks yourself. If you need a rank, call rank_hubs (or "
-        "analyze_hub); otherwise remove the claim."
+        + (f"{' | '.join(hints)}. " if hints else "")
+        + "Use only values, ranks and counts present in cited evidence, at the displayed precision (list "
+        "every evidence id you use in evidence_ids); never compute differences, ratios or ranks yourself. "
+        "Fix or remove only these claims; if you need a rank that is not there, call rank_hubs (or "
+        "analyze_hub)."
     )
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, isNetworkError, type RunView } from '../api/client'
+import { api, ApiError, isNetworkError, type RunView } from '../api/client'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
 
@@ -33,6 +33,8 @@ type Props = {
   onConversationCreated?: (id: string) => void
   /** A question was answered (or failed): the sidebar refreshes its order and previews. */
   onActivity?: () => void
+  /** The conversation to resume no longer exists (deleted elsewhere): start a new analysis instead. */
+  onMissing?: () => void
 }
 
 type Loading = { state: 'idle' } | { state: 'loading' } | { state: 'error'; message: string }
@@ -52,6 +54,7 @@ export function ChatView({
   initialConversationId = null,
   onConversationCreated,
   onActivity,
+  onMissing,
 }: Props) {
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId)
   const [turns, setTurns] = useState<Turn[]>([])
@@ -60,7 +63,7 @@ export function ChatView({
   )
   const [attempt, setAttempt] = useState(0)
   const [draft, setDraft] = useState('')
-  const bottom = useRef<HTMLDivElement>(null)
+  const latest = useRef<HTMLElement>(null)
   const pending = turns.some((t) => !t.run && !t.error)
 
   useEffect(() => {
@@ -75,6 +78,10 @@ export function ChatView({
       })
       .catch((err: unknown) => {
         if (cancelled) return
+        if (err instanceof ApiError && err.status === 404 && onMissing) {
+          onMissing()
+          return
+        }
         setLoading({
           state: 'error',
           message: errorMessage(
@@ -86,13 +93,17 @@ export function ChatView({
     return () => {
       cancelled = true
     }
-  }, [initialConversationId, attempt])
+  }, [initialConversationId, attempt, onMissing])
 
-  // follow the conversation: scroll when a question is added and when its answer or error arrives
-  const progress = turns.map((t) => `${t.id}:${t.run ? 'r' : t.error ? 'e' : 'p'}`).join(',')
+  // Follow the conversation: when a question is added (or a conversation is resumed), bring the latest turn's
+  // start into view, so the question and the "Analyzing" indicator are never hidden behind the sticky input.
+  // The answer then grows below the question; no jump to the end when it arrives.
+  const lastId = turns.length ? turns[turns.length - 1].id : null
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
-  }, [progress])
+    if (!lastId) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    latest.current?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }, [lastId])
 
   async function run(id: string, question: string) {
     try {
@@ -169,7 +180,11 @@ export function ChatView({
     <div className="flex flex-col gap-8">
       {turns.length === 0 && <WelcomeView onAsk={send} disabled={pending} />}
       {turns.map((t) => (
-        <section key={t.id} className="space-y-3">
+        <section
+          key={t.id}
+          ref={t.id === lastId ? latest : undefined}
+          className="scroll-mt-16 space-y-3 md:scroll-mt-6"
+        >
           <p className="ml-auto w-fit max-w-[80%] rounded-lg bg-slate-800 px-4 py-2 text-white">
             {t.text}
           </p>
@@ -204,7 +219,6 @@ export function ChatView({
           {!t.run && !t.error && <Pending startedAt={t.startedAt} />}
         </section>
       ))}
-      <div ref={bottom} />
       <form
         onSubmit={onSubmit}
         className="sticky bottom-0 -mx-2 flex gap-2 bg-slate-50/95 px-2 py-3 backdrop-blur"

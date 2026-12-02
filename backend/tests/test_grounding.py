@@ -107,3 +107,86 @@ def test_counts_coverage_prompt_numbers_and_scaled_values_are_allowed():
         == []
     )
     assert claims("31 freezing days", ranking(AGG)) == ["31"]
+
+
+# --------------------------------------------------------------------------- M4b: sentence splitting
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def test_st_louis_rank_claim_is_not_split_at_the_abbreviation():
+    """Live QA (M4b): "… while St. Louis, MO ranks 2nd behind Dallas." was split after "St.", so the true
+    St. Louis rank was checked against Dallas only and rejected (partial answer)."""
+    m = ranking(MetricRequest(metric_id="building_loss_rate", hazard="TRND"))
+    rank = {r.hub_id: r.rank for r in m.rows}
+    first = next(r for r in m.rows if r.rank == 1)
+    city = first.hub_name.split(",")[0]
+    text = (
+        f"{city} has the highest tornado building-loss rate, while St. Louis, MO ranks "
+        f"{_ordinal(rank['st_louis'])} behind {city}."
+    )
+    allowed = grounding.allowed_from([m])
+    exact = "Dallas has the highest tornado building-loss rate, while St. Louis, MO ranks 2nd behind Dallas."
+    assert text == exact  # the live sentence (Dallas 1st, St. Louis 2nd in the fixture, as in E1 live)
+    assert grounding.unsupported_claims(text, allowed) == []
+    assert grounding.sentences(text, allowed) == [text]
+    for variant in ("St. Louis is ranked 2 of 8.", "St. Louis, MO is #2 for tornadoes."):
+        assert grounding.unsupported_claims(variant, allowed) == [], variant
+    wrong = text.replace(_ordinal(rank["st_louis"]), _ordinal(rank["st_louis"] + 4))
+    assert grounding.unsupported_claims(wrong, allowed) == [_ordinal(rank["st_louis"] + 4)]
+
+
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [
+        ("Ft. Worth and Mt. Vernon are not hubs. Houston ranks 1st.", 2),
+        ("The U.S. Census region is South, e.g. Houston. It ranks 1st.", 2),
+        ("Houston vs. Miami: Houston ranks 1st.", 1),
+    ],
+)
+def test_common_abbreviations_do_not_end_a_sentence(text, count):
+    allowed = grounding.allowed_from([ranking(MetricRequest(metric_id="aggregate_building_loss_rate"))])
+    assert grounding.unsupported_claims(text, allowed) == []
+    assert len(grounding.sentences(text, allowed)) == count
+
+
+def test_hub_name_with_a_period_keeps_its_sentence():
+    """A hub added through hub management (M7) may carry a period that is not a common abbreviation."""
+    allowed = grounding.Allowed(hub_names={"frt_smith": ["frt. smith, ar", "frt. smith", "frt smith"]})
+    allowed.add_rank("frt_smith", 2, 9)
+    allowed.add_rank("dallas", 1, 9)
+    allowed.hub_names["dallas"] = ["dallas, tx", "dallas"]
+    text = "Frt. Smith, AR ranks 2nd of 9, behind Dallas."
+    assert grounding.sentences(text, allowed) == [text]
+    assert grounding.unsupported_claims(text, allowed) == []
+
+
+def test_denver_breakdown_rank_and_share_claims():
+    """Live QA: "Compare Denver's snowfall days with its overall building-loss risk" was rejected with
+    ['4th of 8', '50']. The rank is in the evidence (index_rank 4 of 8) and passes; '50' is not a displayed
+    value (the inland-flooding share is 50.77 %, shown as 51 %), and the correction now names the closest
+    evidence values so one repair suffices."""
+    m = breakdown("denver")
+    allowed = grounding.allowed_from([m])
+    ok = (
+        "Denver ranks 4th of 8 hubs on the building-loss index, just behind St. Louis, MO; inland flooding "
+        "is 51% of it."
+    )
+    assert grounding.unsupported_claims(ok, allowed) == []
+    rounded = "Denver ranks 4th of 8; about 50% of its index comes from inland flooding."
+    claims = grounding.unsupported_claims(rounded, allowed)
+    assert claims == ["50"]
+    (hint,) = grounding.claim_hints(rounded, claims, allowed)
+    assert "50.77" in hint
+
+
+def test_rank_hint_lists_the_ranks_of_the_named_hub():
+    m = breakdown("denver")
+    allowed = grounding.allowed_from([m])
+    text = "Denver ranks 2nd of 8 on the building-loss index."
+    claims = grounding.unsupported_claims(text, allowed)
+    assert claims == ["2nd of 8"]
+    (hint,) = grounding.claim_hints(text, claims, allowed)
+    assert "denver" in hint and "4 of 8" in hint

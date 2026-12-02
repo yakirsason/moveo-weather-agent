@@ -228,7 +228,7 @@ def _ranking_answer(result: ToolResult) -> AgentAnswer:
     if not view.rows:
         return _answer(
             "No hub has a comparable value for this metric; the excluded hubs and their reasons are listed "
-            "under the table.",
+            "with the table.",
             [_component("table", eid)],
             STARTERS[1:],
         )
@@ -236,7 +236,7 @@ def _ranking_answer(result: ToolResult) -> AgentAnswer:
     top = view.rows[0]
     second = view.rows[1].hub_name if len(view.rows) > 1 else None
     city = top.hub_name.split(",")[0]
-    text = f"**{top.hub_name}** ranks first on the {label} ({eid})"
+    text = f"**{top.hub_name}** ranks first on the {label}"
     text += f", followed by {second}." if second else "."
     dominant = view.context.for_hub(top.hub_id) if view.context else None
     if dominant:
@@ -262,7 +262,7 @@ def _why_answer(hub: HubRef, result: ToolResult) -> AgentAnswer:
     eid = view.evidence_id
     if view.kind == "hub_breakdown":
         return _answer(
-            f"The breakdown below shows which hazards drive **{hub.name}**'s building-loss index ({eid}); "
+            f"The breakdown shows which hazards drive **{hub.name}**'s building-loss index; "
             "the longest bars are the main drivers.",
             [_component("breakdown", eid), _component("table", eid)],
             [f"Compare {_city(hub)} and Miami", "Which distribution hubs are most at risk?"],
@@ -276,7 +276,7 @@ def _why_answer(hub: HubRef, result: ToolResult) -> AgentAnswer:
     rank = next((i for i, r in enumerate(view.rows) if r.hub_id == hub.hub_id), None)
     position = "ranks first" if rank == 0 else "is in the ranking"
     return _answer(
-        f"**{hub.name}** {position} on the building-loss index ({eid}). {driver} "
+        f"**{hub.name}** {position} on the building-loss index. {driver} "
         "A per-hazard breakdown needs the hub analysis tool.",
         [_component("table", eid, hub_ids=[hub.hub_id])],
         [f"Compare {_city(hub)} and Miami", "Show this as a table instead"],
@@ -291,9 +291,8 @@ def _comparison_answer(names: list[str], results: list[ToolResult]) -> AgentAnsw
     ]
     if not components:
         return _no_result_answer()
-    eids = ", ".join(c.evidence_id for c in components)
     return _answer(
-        f"Comparison of {' and '.join(names)} from {eids}. Each chart uses one metric and one unit; physical "
+        f"Comparison of {' and '.join(names)}. Each chart uses one metric and one unit; physical "
         "asset risk and disruption exposure are never combined.",
         components,
         ["Show this as a table instead", "Which distribution hubs are most at risk?"],
@@ -306,7 +305,7 @@ def _weather_answer(result: ToolResult) -> AgentAnswer:
     eid = view.evidence_id
     if view.kind == "time_series":
         return _answer(
-            f"Yearly values from {eid}. The changes are descriptive only, not an established trend.",
+            "The chart shows the yearly values. The changes are descriptive only, not an established trend.",
             [_component("line_chart", eid), _component("table", eid)],
             ["Show this as a table instead"],
         )
@@ -314,7 +313,7 @@ def _weather_answer(result: ToolResult) -> AgentAnswer:
     shown_2024 = any("2024" in c.label for c in view.columns)
     single = len(view.rows) * len(view.columns) <= 4
     return _answer(
-        f"Modelled ERA5 weather for {hubs} ({eid}); coverage is shown with each value.{_period_note(view)}",
+        f"Modelled ERA5 weather for {hubs}; coverage is shown with each value.{_period_note(view)}",
         [_component("metric_cards", eid)]
         if single
         else [_component("bar_chart", eid), _component("table", eid)],
@@ -482,9 +481,8 @@ def _view_change(turn: ScriptTurn, prompt: str) -> AgentAnswer | None:
         if eid
     ]
     shown = type_.replace("_", " ")
-    ids = ", ".join(c.evidence_id for c in components)
     return _answer(
-        f"Here is {ids} again as a {shown}; no new data was retrieved.",
+        f"Here is the earlier result again as a {shown}; no new data was retrieved.",
         components,
         ["Show this as a table instead" if type_ != "table" else "Show this as a bar chart"],
     )
@@ -562,7 +560,7 @@ def _plan(turn: ScriptTurn) -> ScriptStep:
         if latest is None or latest.result is None or latest.result.evidence_id is None:
             return _no_result_answer()
         return _answer(
-            f"These are the active distribution hubs ({latest.result.evidence_id}).",
+            "These are the active distribution hubs.",
             [_component("table", latest.result.evidence_id)],
             STARTERS[:2],
         )

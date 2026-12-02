@@ -58,6 +58,14 @@ WORD_RANK_RE = re.compile(
     re.IGNORECASE,
 )
 SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\.(?=\d))+(?:[.!?]+|$)")
+# Periods that do not end a sentence (M4b fix: "St. Louis" was split into "... St." + " Louis ...", so a true
+# rank claim about St. Louis was checked against the wrong hub). Masked with a same-length placeholder before
+# splitting, so spans stay aligned; hub names containing a period (e.g. a hub added as "Ft. Worth") too.
+ABBREVIATION_RE = re.compile(
+    r"\b(?:St|Ste|Ft|Mt|Pt|Mr|Mrs|Ms|Dr|Jr|Sr|Inc|Co|Corp|Ltd|No|approx|vs|cf|e\.g|i\.e)\.|\b(?:[A-Z]\.){2,}",
+    re.IGNORECASE,
+)
+_DOT = "\u2024"  # ONE DOT LEADER: never matched by the sentence, number or date patterns
 ENUMERATION_RE = re.compile(r"(?m)^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?\d+[.)]\s")
 
 
@@ -178,12 +186,30 @@ def _rank_ok(rank: int, of: int | None, hubs: list[str], allowed: Allowed) -> bo
     return (rank, of) in pairs
 
 
+def sentences(text: str, allowed: Allowed | None = None) -> list[str]:
+    """Split into sentences without breaking at abbreviations ("St.", "U.S.", "e.g.", "vs.") or inside hub
+    names that contain a period."""
+    masked = ABBREVIATION_RE.sub(lambda m: m.group(0).replace(".", _DOT), text)
+    names = sorted(
+        {n for ns in (allowed.hub_names.values() if allowed else []) for n in ns if "." in n},
+        key=len,
+        reverse=True,
+    )
+    for name in names:
+        masked = re.sub(
+            re.escape(name).replace("\\.", "[.\u2024]"),
+            lambda m: m.group(0).replace(".", _DOT),
+            masked,
+            flags=re.IGNORECASE,
+        )
+    return [m.group(0).replace(_DOT, ".") for m in SENTENCE_RE.finditer(masked)]
+
+
 def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
     """Number and rank claims in `text` that the evidence does not support (empty list = grounded)."""
     problems: list[str] = []
     text = ENUMERATION_RE.sub(" ", text)  # "1. Hurricane", "### 2. Flood": list numbering, not claims
-    for match in SENTENCE_RE.finditer(text):
-        sentence = match.group(0)
+    for sentence in sentences(text, allowed):
         clean = DATE_RE.sub(lambda m: " " * len(m.group(0)), sentence)
         hubs = _hubs_in(clean, allowed)
         consumed: list[tuple[int, int]] = []
@@ -228,16 +254,46 @@ def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
     return list(dict.fromkeys(problems))
 
 
+def claim_hints(text: str, claims: list[str], allowed: Allowed, limit: int = 6) -> list[str]:
+    """[M4b] What the evidence does support, per rejected claim, so one corrective retry is enough (the output
+    gets a single repair): the ranks of the hubs named in the claim's sentence, or the closest values."""
+    hints: list[str] = []
+    split = sentences(ENUMERATION_RE.sub(" ", text), allowed)
+    for claim in claims[:limit]:
+        if PAIR_RE.search(claim) or RANK_RE.search(claim) or WORD_RANK_RE.search(claim):
+            sentence = next((x for x in split if claim in x), "")
+            hubs = _hubs_in(DATE_RE.sub(" ", sentence), allowed) or sorted(allowed.ranks)
+            ranks = [
+                f"{h} "
+                + ", ".join(f"{r} of {o}" if o else str(r) for r, o in sorted(allowed.ranks.get(h, set())))
+                for h in hubs
+                if allowed.ranks.get(h)
+            ]
+            hints.append(f"'{claim}': ranks in the evidence: {'; '.join(ranks) or 'none'}")
+            continue
+        numbers = _numbers_in(claim)
+        if not numbers:
+            continue
+        token = numbers[0]
+        closest = sorted(allowed.values, key=lambda v: abs(v - token) / max(abs(token), 1e-9))[:3]
+        shown = ", ".join(f"{v:.6g}" for v in closest)
+        hints.append(f"'{claim}': closest values in the evidence: {shown}")
+    return hints
+
+
 # =========================================================================== wording (M4b: QA-10, QA-12)
 # Deterministic checks of the user-facing text next to the numerical grounding above. Kept narrow so that
-# ordinary prose passes: hub *names* ("Denver", "St. Louis") are fine; only identifier-shaped text fails.
+# ordinary prose passes: hub *names* ("Denver", "St. Louis") and hazard *names* ("Inland Flooding") are fine;
+# only identifier-shaped text fails.
 
 TOOL_NAMES = ("get_hubs", "get_metrics", "rank_hubs", "compare_hubs", "analyze_hub")
 INLINE_CODE_RE = re.compile(r"`([^`\n]{1,80})`")
 SNAKE_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")  # snake_case token
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]*:[\w.\-]+$")  # column key such as metric_id:2025
+EVIDENCE_ID_RE = re.compile(r"(?<![\w.-])E\d{1,3}(?![\w-])")  # E1, E12: linked through components
 RECENCY_RE = re.compile(
-    r"\b(?:until|till|through|thru|up to|up until|to|as of|including)\s+(?:yesterday|today|now|the present)\b"
+    r"\b(?:until|till|through|thru|up to|up until|to|as of|including)\s+"
+    r"(?:yesterday|today|now|the present(?: day)?|present)\b"
     r"|\bup[- ]to[- ]date\b",
     re.IGNORECASE,
 )
@@ -250,6 +306,7 @@ class Identifiers:
     metric_ids: frozenset[str]
     hub_ids: frozenset[str]
     tokens: frozenset[str]  # period tokens, tool names, matrix kinds, cell statuses
+    hazard_codes: frozenset[str] = frozenset()  # FEMA codes (HRCN): the hazard's display name is required
 
     @property
     def snake(self) -> set[str]:
@@ -261,7 +318,7 @@ class Identifiers:
 
 
 def identifiers(hub_ids: Iterable[str], extra_tokens: Iterable[str] = ()) -> Identifiers:
-    from app.contracts import CellStatus, MatrixKind, RelativePeriod
+    from app.contracts import CellStatus, HazardCode, MatrixKind, RelativePeriod
 
     tokens = {
         *(p.value for p in RelativePeriod),
@@ -271,15 +328,21 @@ def identifiers(hub_ids: Iterable[str], extra_tokens: Iterable[str] = ()) -> Ide
         *extra_tokens,
     }
     return Identifiers(
-        metric_ids=frozenset(metrics.REGISTRY), hub_ids=frozenset(hub_ids), tokens=frozenset(tokens)
+        metric_ids=frozenset(metrics.REGISTRY),
+        hub_ids=frozenset(hub_ids),
+        tokens=frozenset(tokens),
+        hazard_codes=frozenset(h.value for h in HazardCode),
     )
 
 
 def internal_identifiers(text: str, ids: Identifiers) -> list[str]:
-    """Identifier-shaped text in a user-facing field (QA-10): a known snake_case identifier anywhere
-    (`snowfall_days`, `last_n_years`, `st_louis`, `snowfall_days:2025`), any snake_case or `key:value` token
-    in inline code, a known identifier in inline code (`denver`), or a bare hub id in parentheses or
-    brackets ("(denver)"). Evidence ids (E1) and hub names are fine."""
+    """Identifier-shaped text in a user-facing field (QA-10):
+    - a known snake_case identifier anywhere (`snowfall_days`, `last_n_years`, `st_louis`, and so column keys
+      such as `snowfall_days:2025`); any snake_case or `key:value` token in inline code; a known identifier in
+      inline code (`denver`); a bare hub id in parentheses or brackets ("(denver)");
+    - a FEMA hazard code (HRCN, IFLD), in any position: answers use the hazard's display name;
+    - an evidence id (E1): evidence is linked through components and `evidence_ids`, not cited in prose.
+    Hub names, hazard names, metric labels and the words of ordinary prose pass."""
     found: list[str] = []
     for m in INLINE_CODE_RE.finditer(text):
         code = m.group(1).strip()
@@ -292,10 +355,77 @@ def internal_identifiers(text: str, ids: Identifiers) -> list[str]:
     for hub_id in ids.hub_ids:
         if re.search(rf"[(\[]\s*{re.escape(hub_id)}\s*[)\]]", text):
             found.append(hub_id)
+    for code in sorted(ids.hazard_codes):
+        if re.search(rf"(?<![\w:-]){code}(?![\w-])", text):
+            found.append(code)
+    found.extend(EVIDENCE_ID_RE.findall(text))
     return list(dict.fromkeys(found))
 
 
 def recency_claims(text: str) -> list[str]:
-    """Claims that weather data runs until today/yesterday or is up to date (QA-12). ERA5 is published about
-    5 days late; the answer must state the effective period and coverage as computed (D33)."""
+    """Claims that weather data runs until today / yesterday / the present or is up to date (QA-12). ERA5 is
+    published about 5 days late; the answer must state the effective period and coverage as computed (D33)."""
     return list(dict.fromkeys(m.group(0) for m in RECENCY_RE.finditer(text)))
+
+
+# =========================================================================== comparisons (M4b, D36 gap)
+
+VS_RE = re.compile(
+    r"(?<![\w.,])(-?\d[\d,]*(?:\.\d+)?)\s*(?:%|[a-zA-Z/%.\- ]{0,24}?)?\s*"
+    r"(?:vs\.?|versus|compared (?:with|to)|against)\s*(-?\d[\d,]*(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+MORE_RE = re.compile(r"\b(?:exceed\w*|higher|more|greater|larger|above|outpac\w*|surpass\w*)\b", re.I)
+LESS_RE = re.compile(r"\b(?:lower|less|fewer|smaller|below|trail\w*)\b", re.I)
+
+
+def hub_values(matrices: Sequence[Matrix]) -> dict[str, set[float]]:
+    """Every cell value per hub across the cited evidence (rows and exclusions, all periods)."""
+    values: dict[str, set[float]] = {}
+    for m in matrices:
+        for row in m.rows:
+            values.setdefault(row.hub_id, set()).update(
+                c.value for c in row.cells.values() if c.value is not None
+            )
+        for e in m.excluded:
+            values.setdefault(e.hub_id, set()).update(
+                c.value for c in e.cells.values() if c.value is not None
+            )
+    return values
+
+
+def _near(token: str, values: set[float]) -> bool:
+    number = float(token.replace(",", ""))
+    decimals = len(token.split(".")[1]) if "." in token else 0
+    tolerance = 0.5 * 10 ** (-decimals) + 1e-9
+    return any(abs(v - number) <= tolerance for v in values)
+
+
+def misattributed_comparisons(text: str, allowed: Allowed, values: dict[str, set[float]]) -> list[str]:
+    """Explicit two-hub comparisons "X <comparative> Y (a vs b)" that contradict the evidence (D36 gap):
+    the two values are attributed to the wrong hubs (a is Y's value and b is X's, but not the other way), or
+    the comparative word disagrees with a and b ("exceeded" with a < b). Only sentences that name exactly two
+    hubs and give one "a vs b" pair are checked, so ordinary prose is never flagged."""
+    problems: list[str] = []
+    for raw in sentences(text, allowed):
+        sentence = DATE_RE.sub(lambda m: " " * len(m.group(0)), raw)
+        pairs = list(VS_RE.finditer(sentence))
+        low = sentence.lower()
+        positions = {
+            h: min(low.find(n) for n in names if n and n in low)
+            for h, names in allowed.hub_names.items()
+            if any(n and n in low for n in names)
+        }
+        if len(pairs) != 1 or len(positions) != 2:
+            continue
+        first, second = sorted(positions, key=positions.__getitem__)
+        a, b = pairs[0].group(1), pairs[0].group(2)
+        v1, v2 = values.get(first, set()), values.get(second, set())
+        swapped = not (_near(a, v1) and _near(b, v2)) and _near(a, v2) and _near(b, v1)
+        x, y = float(a.replace(",", "")), float(b.replace(",", ""))
+        before = sentence[: pairs[0].start()]
+        more, less = bool(MORE_RE.search(before)), bool(LESS_RE.search(before))
+        contradicted = (more and not less and x < y) or (less and not more and x > y)
+        if swapped or contradicted:
+            problems.append(sentence.strip())
+    return problems
