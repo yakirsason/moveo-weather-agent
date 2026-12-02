@@ -689,3 +689,31 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 ## 2026-12-02 Cloud deploy with Voice + Alerts
 - **Manual deploy** `dep-dc894i59el5s73fh2f9g` @ `85e1d18` is live. Startup completed with no errors (the alert rules load; an invalid file would stop startup). Health: `gemini-3.6-flash`, key configured, `access: token_required`; `/` and `POST /api/alerts/check` return 401 without the token.
 - **Note:** with a persistent disk, Render stops the old instance before starting the new one, so each deploy has a short gap (a 502 on health during the switch, about 20 s).
+
+## 2026-12-03 M12c answer quality (D75) on `m12-answer-quality`
+- **Scope:** instruction text only (`agent.SYSTEM_RULES`), from the live UI QA on `gemini-3.6-flash` LOW; no model, code-path, contract or dependency change; $0 (FunctionModel tests, no paid calls).
+- **Changes (merged or replaced, not appended):**
+  - **Answer shape** (concise, decision-oriented):
+    - the direct answer first, as its own paragraph;
+    - components carry the data, with no row-by-row restatement; the D69 I2 rule is kept;
+    - two to four insights: drivers, the dimensions agreeing or diverging, the logistics decision;
+    - every part answered; recommendation items kept;
+    - follow-ups only in `suggestions`.
+  - **Repetition:** limitations only in `caveats` (no caveats section in the prose); the premise check is not repeated.
+  - **Wording:** positional words "below/above/following" are forbidden.
+  - **Precision:** never more decimals than shown (`shown`; shares as whole percentages).
+  - **Two sources:** FEMA long-run modelled frequency vs ERA5 history for a period, each labelled and never compared as the same measure.
+  - **Duplicates removed:** components/tables, the closing length paragraph, the Recommendations extra-check line, the dimension-disagree clause and the second "checked" sentence.
+  - **Examples:** eval-derived example values replaced with placeholders or non-golden numbers.
+  - **Length:** 10,446 → 10,813 characters (+3.5%), 118 → 119 lines.
+- **Tests:** `tests/test_answer_quality.py` (4):
+  - principles reach the model in a FunctionModel run;
+  - the rules that must be preserved are still there;
+  - the merged rules are gone, and length growth stays ≤ 5%;
+  - no case ids, golden values or hub names in the new rules.
+
+  The existing D69/QA-06 instruction tests are unchanged and green.
+- **Assessment:** `docs/plans/inline-citations-assessment.md` (claim → cell provenance in grounding, an additive `RunView.citations`, Markdown links and component anchors; about 10–12 files and 25 tests; **deferred until after submission**).
+- **Docs:** `architecture.md` §4.2 rule bullets; D75 in `decisions.md` (implemented, pending owner review).
+- **Checks:** `python scripts/check.py` all passed (full mode, 876 tests); `npm run e2e` 15/15 (ports 8191/5351).
+- **Next:** the orchestrator's targeted live evaluation after integration with M12a/M12b.

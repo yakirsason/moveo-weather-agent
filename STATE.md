@@ -18,6 +18,7 @@
 
 ## Active work (one row per parallel track)
 - Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.
+- M12c answer quality (`m12-answer-quality`): D75 instruction edits (concise decision-oriented shape, displayed precision, limitations only in caveats, FEMA long-run vs ERA5 history labels) + inline-citation assessment (deferred); implemented, pending owner review and the orchestrator's live eval.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
