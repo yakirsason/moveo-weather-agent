@@ -66,8 +66,38 @@ def _month_end(year: int, month: int) -> date:
     return first_next - timedelta(days=1)
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def date_range_text(start: date, end: date) -> str:
+    """Exact range in words, as the UI writes it (frontend/src/display.ts `dateRange`): '1 Jan – 1 Dec 2026',
+    '15 Dec 2025 – 3 Jan 2026', '4 Mar 2026'."""
+
+    def full(d: date) -> str:
+        return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+
+    if start == end:
+        return full(start)
+    if start.year == end.year:
+        return f"{start.day} {MONTHS[start.month - 1]} – {full(end)}"
+    return f"{full(start)} – {full(end)}"
+
+
+def readable_period(start: date, end: date) -> str:
+    """D51: the period as users read it, identical to the UI (`display.ts` `periodText`): '2025' (one full
+    year), '2021–2025' (full years), 'Mar 2025' (one full month), else the exact range in words."""
+    if start.month == 1 and start.day == 1 and end.month == 12 and end.day == 31:
+        return str(start.year) if start.year == end.year else f"{start.year}–{end.year}"
+    if (start.year, start.month) == (end.year, end.month) and start.day == 1:
+        if end == _month_end(end.year, end.month):
+            return f"{MONTHS[start.month - 1]} {start.year}"
+    return date_range_text(start, end)
+
+
 def period_label(start: date, end: date) -> str:
-    """'2025' (one full year), '2021-2025' (full years), '2025-03' (one full month), else 'start..end'."""
+    """Machine-stable period token for column keys (`<metric_id>:<token>`, D35) and the evidence index:
+    '2025' (one full year), '2021-2025' (full years), '2025-03' (one full month), else 'start..end'. Users see
+    `readable_period` instead (D51); keys stay unchanged, so existing evidence and components keep working."""
     if start.month == 1 and start.day == 1 and end.month == 12 and end.day == 31:
         return str(start.year) if start.year == end.year else f"{start.year}-{end.year}"
     if (start.year, start.month) == (end.year, end.month) and start.day == 1:
@@ -162,7 +192,7 @@ def group_buckets(start: date, end: date, group_by: GroupBy, *, max_months: int 
     for _ in range(months):
         buckets.append(
             Bucket(
-                f"{year}-{month:02d}",
+                f"{MONTHS[month - 1]} {year}",  # D51: readable bucket label (row period_label, chart axis)
                 max(start, date(year, month, 1)),
                 min(end, _month_end(year, month)),
             )

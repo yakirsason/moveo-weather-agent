@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from app import presentation
+from app import metrics, presentation
 from app.contracts import (
     Cell,
     CellStatus,
@@ -29,8 +29,10 @@ from app.contracts import (
     Matrix,
     MatrixKind,
     PeriodRange,
+    RankAmongHubs,
     RankingContext,
     Row,
+    SourceErrorCode,
     SourceRef,
     TableComponent,
     TimeSeriesContext,
@@ -140,7 +142,13 @@ def comparison() -> Matrix:
 def time_series() -> Matrix:
     period = PeriodRange(start=date(2021, 1, 1), end=date(2025, 12, 31))
     col = _col("total_snowfall", "Total snowfall", unit="cm", decimals=1, period=period, group_by="year")
-    col = col.model_copy(update={"dimension": Dimension.DISRUPTION_EXPOSURE, "source": "Open-Meteo ERA5"})
+    col = col.model_copy(
+        update={
+            "dimension": Dimension.DISRUPTION_EXPOSURE,
+            "source": "Open-Meteo ERA5",
+            "dataset_version": "ERA5",
+        }
+    )
     rows = []
     for hub_id, name, base in (("denver", "Denver, CO", 100.0), ("miami", "Miami, FL", 0.0)):
         for i, year in enumerate(range(2021, 2026)):
@@ -185,7 +193,19 @@ def breakdown() -> Matrix:
         kind=MatrixKind.HUB_BREAKDOWN,
         columns=[col],
         rows=rows,
-        context=HubBreakdownContext(hub_id="houston"),
+        context=HubBreakdownContext(
+            hub_id="houston",
+            index=_v(0.1894784115786227),
+            index_rank=RankAmongHubs(rank=1, of=8),
+            dominant=DominantHazard(hazard=HazardCode.IFLD, share=0.6174),
+            shares={HazardCode.IFLD: 0.6174, HazardCode.HRCN: 0.2692, HazardCode.TRND: 0.0211},
+            hazard_ranks={
+                HazardCode.IFLD: RankAmongHubs(rank=1, of=8),
+                HazardCode.HRCN: RankAmongHubs(rank=2, of=8, tied_with=[]),
+                HazardCode.TRND: RankAmongHubs(rank=5, of=8),
+                HazardCode.CWAV: RankAmongHubs(rank=None, of=7),
+            },
+        ),
         generated_at=GENERATED,
     )
 
@@ -307,15 +327,49 @@ def test_csv_has_header_comments_and_full_precision_values():
         r.cells["aggregate_building_loss_rate"].value for r in m.rows
     ]
     assert rows[3]["value"] == "0.30000000000000004"
-    assert rows[5]["status"] == "zero"
+    assert rows[5]["status"] == "Zero"
+
+
+def test_csv_rows_are_readable_plain_decimals_without_machine_keys():
+    """QA-18 / D39: hub names, hazard names and readable statuses in data rows; machine keys only in the
+    '#' header lines; plain decimals (no scientific notation) at full precision; no repeated source text."""
+    ranking_csv = presentation.matrix_csv(ranking(), comp("table", "E1"))
+    rows = _csv_rows(ranking_csv)
+    assert "hub_id" not in rows[0] and rows[0]["hub"] == "Houston, TX"
+    chicago = next(r for r in rows if r["hub"] == "Chicago, IL")
+    assert chicago["value"] == "0.0000001" and float(chicago["value"]) == 1e-07  # repr would be 1e-07
+    assert not any("e-" in r["value"] or "e+" in r["value"] for r in rows)
+    assert "# Hub houston: Houston, TX" in ranking_csv.splitlines()
+    breakdown_rows = _csv_rows(presentation.matrix_csv(breakdown(), comp("table", "E4")))
+    assert [r["hazard"] for r in breakdown_rows][:2] == ["Inland Flooding", "Hurricane"]
+    assert breakdown_rows[-1]["status"] == "Insufficient data"
+    data_lines = [line for line in ranking_csv.splitlines()[1:] if not line.startswith("#")]
+    assert not any("houston" in line or "aggregate_building_loss_rate" in line for line in data_lines)
+    weather_csv = presentation.matrix_csv(time_series(), comp("table", "E3"))
+    assert "source Open-Meteo ERA5 |" in weather_csv and "ERA5 ERA5" not in weather_csv
+    assert "source FEMA NRI December 2025 |" in ranking_csv
+
+
+def test_csv_status_of_a_failed_source_says_retry_later():
+    failed = Cell(status=CellStatus.UNAVAILABLE, source_error=SourceErrorCode.TIMEOUT)
+    m = ranking().model_copy(
+        update={
+            "rows": [
+                Row(hub_id="denver", hub_name="Denver, CO", cells={"aggregate_building_loss_rate": failed})
+            ]
+        }
+    )
+    (row,) = _csv_rows(presentation.matrix_csv(m, comp("table", "E1")))
+    assert row["value"] == ""
+    assert row["status"] == "Unavailable: source failed (did not respond in time); try again later"
 
 
 def test_csv_follows_the_component_view_and_keeps_status_and_coverage():
     text = presentation.matrix_csv(comparison(), comp("table", "E2", hub_ids=["houston"]))
     rows = _csv_rows(text)
-    assert {r["hub_id"] for r in rows} == {"houston"}
+    assert {r["hub"] for r in rows} == {"Houston, TX"}
     na = next(r for r in rows if r["metric"] == "Hurricane frequency")
-    assert na["value"] == "" and na["status"] == "not_applicable"
+    assert na["value"] == "" and na["status"] == "Not applicable"
     ts = _csv_rows(presentation.matrix_csv(time_series(), comp("line_chart", "E3")))
     assert ts[4]["period"] == "2025" and (ts[4]["valid_days"], ts[4]["expected_days"]) == ("360", "365")
 
@@ -357,6 +411,29 @@ def test_loss_rates_use_significant_digits_other_units_use_decimals():
     assert "displayed with 3 significant digits" in presentation.matrix_csv(ranking(), comp("table", "E1"))
 
 
+def test_d50_breakdown_context_is_copied_into_the_component_and_the_csv():
+    """D50 / QA-16: index, index rank, per-hazard share and rank come from the stored context, unchanged."""
+    m = breakdown()
+    resolved = presentation.resolve_component(m, comp("breakdown", "E4"))
+    b = resolved.breakdown
+    assert b is not None and b.hub_id == "houston"
+    assert b.index == m.context.index and b.index_rank == RankAmongHubs(rank=1, of=8)
+    assert b.hazards[HazardCode.IFLD].share == 0.6174 and b.hazards[HazardCode.IFLD].rank.rank == 1
+    assert b.hazards[HazardCode.CWAV].share is None and b.hazards[HazardCode.CWAV].rank.rank is None
+    assert presentation.resolve_component(ranking(), comp("table", "E1")).breakdown is None
+    text = presentation.matrix_csv(m, comp("breakdown", "E4"))
+    assert (
+        "# Building-loss index of Houston, TX: 0.1894784115786227 %/yr | rank 1 of 8 among active hubs"
+        in text
+    )
+    rows = {r["hazard"]: r for r in _csv_rows(text)}
+    assert (rows["Inland Flooding"]["share_of_index"], rows["Inland Flooding"]["rank_among_hubs"]) == (
+        "0.6174",
+        "1 of 8",
+    )
+    assert (rows["Cold Wave"]["share_of_index"], rows["Cold Wave"]["rank_among_hubs"]) == ("", "")
+
+
 def test_caveats_that_repeat_a_shown_limitation_are_dropped():
     lims = presentation._limitations([ranking()])  # BUILDING_INDEX_NOT_DISRUPTION
     caveats = [
@@ -370,6 +447,27 @@ def test_caveats_that_repeat_a_shown_limitation_are_dropped():
     assert presentation.dedupe_caveats(["Trends are descriptive only."], lims) == [
         "Trends are descriptive only."
     ]
+
+
+def test_caveats_restating_a_limitation_by_containment_or_wording_are_dropped():
+    """QA-05 (M5b): containment and near-complete word overlap also count as restating a shown limitation;
+    limitations added after M6 (clipped period, not comparable, county dollar scale) have key phrases."""
+    lims = [
+        presentation.LimitationView(code=c, text=metrics.LIMITATION_TEXT[c])
+        for c in (
+            LimitationCode.PERIOD_CLIPPED,
+            LimitationCode.COUNTY_DOLLAR_SCALE,
+            LimitationCode.NOT_APPLICABLE_HAZARD,
+        )
+    ]
+    caveats = [
+        "Results cover the effective period shown.",  # key phrase (PERIOD_CLIPPED)
+        "results cover the effective period shown, not the full requested period",  # containment
+        "Dollar amounts scale with county building value; compare loss rates instead.",  # key phrase
+        "Coastal flooding is not modelled for Denver.",  # different point: kept
+        "Hazards marked Not applicable are not modelled for that county.",  # NOT_APPLICABLE_HAZARD
+    ]
+    assert presentation.dedupe_caveats(caveats, lims) == ["Coastal flooding is not modelled for Denver."]
 
 
 def test_real_m3_time_series_resolves_to_a_line_chart():

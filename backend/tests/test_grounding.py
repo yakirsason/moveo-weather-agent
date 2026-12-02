@@ -190,3 +190,33 @@ def test_rank_hint_lists_the_ranks_of_the_named_hub():
     assert claims == ["2nd of 8"]
     (hint,) = grounding.claim_hints(text, claims, allowed)
     assert "denver" in hint and "4 of 8" in hint
+
+
+def test_d51_readable_period_dates_in_the_answer_are_grounded():
+    """D51: a weather column for a partial period reads "Snow days — 1 Jan – 26 Nov 2026"; the answer may
+    state that effective period in words (its day numbers come from the evidence), while its key stays
+    machine stable ('snowfall_days:2026-01-01..2026-11-26')."""
+    from datetime import date
+
+    from app.contracts import PeriodRange, PeriodSpec
+
+    period = PeriodRange(start=date(2026, 1, 1), end=date(2026, 11, 26))
+    request = MetricRequest(metric_id="snowfall_days", period=PeriodSpec(start=period.start, end=period.end))
+    column = engine.weather_column(request, period)
+    assert column.key == "snowfall_days:2026-01-01..2026-11-26"
+    assert column.label.endswith(" — 1 Jan – 26 Nov 2026")
+    hubs = [load_registry().snapshot("denver")]
+    matrix = engine.build_weather_ranking(
+        metric=request,
+        period=period,
+        hubs=hubs,
+        weather={},
+        order="desc",
+        limit=None,
+        generated_at=datetime.now(UTC),
+        sources=[],
+    )
+    allowed = grounding.allowed_from([matrix])
+    text = "The data covers 1 January to 26 November 2026."
+    assert grounding.unsupported_claims(text, allowed) == []
+    assert grounding.unsupported_claims("The data covers 1 January to 27 November 2026.", allowed) != []

@@ -5,7 +5,8 @@ Layout:
   periods), `column_for` / `cell_for` (the ONE metric dispatch, by the metric's registry source), numeric
   filters, competition ranking, ranking / comparison (FEMA, weather or mixed) / grouped history / hub list;
 - FEMA section (M2): FEMA cell calculation and the per-hub hazard breakdown;
-- weather section (M3): weather columns and cells, descriptive time series.
+- weather section (M3): weather columns and cells, descriptive time series;
+- source failures (M5b): `apply_source_failures` marks the cells of hubs whose source request failed.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from app.contracts import (
     Region,
     Row,
     SeriesStats,
+    SourceErrorCode,
     SourceRef,
     TimeSeriesContext,
 )
@@ -199,7 +201,7 @@ def format_number(value: float, decimals: int) -> str:
 def _filter_label(request: MetricRequest) -> str:
     label = request.metric_id.replace("_", " ")
     if request.hazard:
-        return f"{label} ({request.hazard.value})"
+        return f"{label} ({metrics.HAZARD_LABELS[request.hazard]})"  # D51/QA-10: hazard name, not code
     if request.category:
         return f"{label} ({request.category.value})"
     return label
@@ -209,7 +211,11 @@ def exclusion_reason(flt: MetricFilter, cell: Cell) -> str:
     """'<value> <metric>, not <op> <threshold>', e.g. '29 freezing days, not > 30'; a missing value names its
     status instead of a number (D10: never treated as 0)."""
     decimals = metrics.REGISTRY[flt.metric.metric_id].decimals
-    shown = cell.status.value.replace("_", " ") if cell.value is None else format_number(cell.value, decimals)
+    shown = (
+        metrics.CELL_STATUS_TEXT[cell.status].lower()
+        if cell.value is None
+        else format_number(cell.value, decimals)
+    )
     threshold = format_number(flt.value, 10)
     return f"{shown} {_filter_label(flt.metric)}, not {_OP_SYMBOLS[flt.op]} {threshold}"
 
@@ -373,7 +379,7 @@ def _no_value_reason(cell: Cell) -> str:
         return _unavailable_reason(cell)
     if cell.status == CellStatus.NOT_APPLICABLE:
         return "not applicable: FEMA does not model this hazard for the county (not 0, not missing data)"
-    return f"no comparable value ({cell.status.value})"
+    return f"no comparable value ({metrics.CELL_STATUS_TEXT[cell.status].lower()})"
 
 
 # --------------------------------------------------------------------------- ranking and comparison
@@ -739,11 +745,12 @@ def weather_column(request: MetricRequest, period: PeriodRange, group_by: GroupB
     """Column for a weather metric over one resolved period. The key embeds the period label, so several
     periods of the same metric can sit side by side in one comparison."""
     definition = metrics.validate(request)
-    label = periods.period_label(period.start, period.end)
+    token = periods.period_label(period.start, period.end)  # machine-stable key part (D35)
+    readable = periods.readable_period(period.start, period.end)  # D51: what users read
     return Column(
-        key=f"{definition.metric_id}:{label}",
+        key=f"{definition.metric_id}:{token}",
         metric_id=definition.metric_id,
-        label=f"{definition.label} — {label}",  # D35: readable label; the key stays machine-readable
+        label=f"{definition.label} — {readable}",  # D35/D51: readable label; the key stays machine-readable
         unit=definition.unit,
         dimension=definition.dimension,
         period=period,
@@ -769,7 +776,7 @@ def _unavailable_reason(cell: Cell) -> str:
     return (
         "no weather data for the period (unavailable)"
         if cell.status == CellStatus.UNAVAILABLE
-        else (f"no comparable value ({cell.status.value})")
+        else (f"no comparable value ({metrics.CELL_STATUS_TEXT[cell.status].lower()})")
     )
 
 
@@ -944,3 +951,64 @@ def build_grouped_comparison(
             "hub_snapshots": [h.model_dump() for h in hubs],
         }
     )
+
+
+# =========================================================================== source failures (M5b, QA-17)
+
+SourceFailures = Mapping[str, Mapping[str, SourceErrorCode]]  # column source -> hub_id -> why it failed
+
+
+def apply_source_failures(matrix: Matrix, failed: SourceFailures) -> Matrix:
+    """Mark every `unavailable` cell of a hub whose source request failed with `Cell.source_error`, and give
+    an exclusion caused by it a "source failed (retry later)" reason, so it never reads like a source that
+    answered without data for the period. Only cells of columns from the failed source are marked; values
+    are never touched. `failed` maps a column source (`metrics.FEMA_SOURCE`, `metrics.WEATHER_SOURCE`) to
+    hub_id -> error code."""
+    if not any(failed.values()):
+        return matrix
+    sources = {c.key: c.source for c in matrix.columns}
+
+    def mark(
+        hub_id: str, cells: dict[str, Cell]
+    ) -> tuple[dict[str, Cell], list[tuple[str, SourceErrorCode]]]:
+        out: dict[str, Cell] = {}
+        marked: list[tuple[str, SourceErrorCode]] = []
+        for key, cell in cells.items():
+            source = sources.get(key) or metrics.source_of_key(key)
+            code = failed.get(source, {}).get(hub_id) if source else None
+            if code is not None and cell.status == CellStatus.UNAVAILABLE:
+                out[key] = cell.model_copy(update={"source_error": code})
+                if (source, code) not in marked:
+                    marked.append((source, code))  # type: ignore[arg-type]
+            else:
+                out[key] = cell
+        return out, marked
+
+    rows = [r.model_copy(update={"cells": mark(r.hub_id, r.cells)[0]}) for r in matrix.rows]
+    excluded: list[Exclusion] = []
+    for e in matrix.excluded:
+        cells, marked = mark(e.hub_id, e.cells)
+        reason = e.reason
+        if marked:
+            failure = "; ".join(metrics.source_failure_reason(src, code) for src, code in marked)
+            reason = failure if "unavailable" in reason else f"{reason}; {failure}"
+        excluded.append(e.model_copy(update={"cells": cells, "reason": reason}))
+    context = matrix.context
+    if isinstance(context, HubBreakdownContext):
+        code = failed.get(metrics.FEMA_SOURCE, {}).get(context.hub_id)
+        if code is not None:
+
+            def fema_mark(cell: Cell) -> Cell:
+                return (
+                    cell.model_copy(update={"source_error": code})
+                    if cell.status == CellStatus.UNAVAILABLE
+                    else cell
+                )
+
+            context = context.model_copy(
+                update={
+                    "index": fema_mark(context.index) if context.index else None,
+                    "category_totals": {k: fema_mark(c) for k, c in context.category_totals.items()},
+                }
+            )
+    return matrix.model_copy(update={"rows": rows, "excluded": excluded, "context": context})

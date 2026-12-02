@@ -7,7 +7,14 @@ import pytest
 from pydantic import ValidationError
 
 from app.contracts import GroupBy, PeriodSpec, RelativePeriod
-from app.periods import ERA5_START, PeriodError, group_buckets, period_label, resolve_period
+from app.periods import (
+    ERA5_START,
+    PeriodError,
+    group_buckets,
+    period_label,
+    readable_period,
+    resolve_period,
+)
 
 CLOCK = date(2026, 12, 2)  # TODAY_OVERRIDE used by the evaluations
 
@@ -128,6 +135,18 @@ def test_labels() -> None:
     assert period_label(date(2025, 3, 1), date(2025, 5, 31)) == "2025-03-01..2025-05-31"
 
 
+def test_d51_readable_period_labels_match_the_ui() -> None:
+    """D51: what users read (column labels, CSV, copied text) mirrors frontend/src/display.ts `periodText`;
+    the machine token in column keys is unchanged (D35), so existing evidence keys keep working."""
+    assert readable_period(date(2025, 1, 1), date(2025, 12, 31)) == "2025"
+    assert readable_period(date(2021, 1, 1), date(2025, 12, 31)) == "2021–2025"
+    assert readable_period(date(2025, 3, 1), date(2025, 3, 31)) == "Mar 2025"
+    assert readable_period(date(2026, 1, 1), date(2026, 12, 1)) == "1 Jan – 1 Dec 2026"
+    assert readable_period(date(2025, 12, 15), date(2026, 1, 3)) == "15 Dec 2025 – 3 Jan 2026"
+    assert readable_period(date(2026, 3, 4), date(2026, 3, 4)) == "4 Mar 2026"
+    assert period_label(date(2026, 1, 1), date(2026, 12, 1)) == "2026-01-01..2026-12-01"  # key token
+
+
 def test_year_buckets_clip_to_the_period() -> None:
     buckets = group_buckets(date(2024, 7, 1), date(2026, 3, 15), GroupBy.YEAR)
     assert [(b.label, b.start, b.end) for b in buckets] == [
@@ -139,7 +158,7 @@ def test_year_buckets_clip_to_the_period() -> None:
 
 def test_month_buckets() -> None:
     buckets = group_buckets(date(2024, 11, 15), date(2025, 2, 28), GroupBy.MONTH)
-    assert [b.label for b in buckets] == ["2024-11", "2024-12", "2025-01", "2025-02"]
+    assert [b.label for b in buckets] == ["Nov 2024", "Dec 2024", "Jan 2025", "Feb 2025"]
     assert buckets[0].start == date(2024, 11, 15) and buckets[1].end == date(2024, 12, 31)
     assert buckets[-1].end == date(2025, 2, 28)
 

@@ -203,9 +203,15 @@ export interface components {
          * @enum {string}
          */
         CandidateKind: "place" | "address" | "coordinates";
+        /**
+         * Category
+         * @enum {string}
+         */
+        Category: "Winter" | "Flood" | "Hurricane" | "Severe Storm" | "Heat";
         /** Cell */
         Cell: {
             coverage?: components["schemas"]["Coverage"] | null;
+            source_error?: components["schemas"]["SourceErrorCode"] | null;
             status: components["schemas"]["CellStatus"];
             /** Value */
             value?: number | null;
@@ -338,6 +344,12 @@ export interface components {
          * @enum {string}
          */
         Dimension: "physical_asset_risk" | "disruption_exposure";
+        /** DominantHazard */
+        DominantHazard: {
+            hazard: components["schemas"]["HazardCode"];
+            /** Share */
+            share: number;
+        };
         /**
          * ErrorCode
          * @enum {string}
@@ -352,7 +364,7 @@ export interface components {
          * EventStatus
          * @enum {string}
          */
-        EventStatus: "ok" | "rejected" | "error" | "reused";
+        EventStatus: "ok" | "rejected" | "error" | "reused" | "partial" | "failed";
         /** Exclusion */
         Exclusion: {
             /** Cells */
@@ -374,6 +386,15 @@ export interface components {
          * @enum {string}
          */
         HazardCode: "WNTW" | "CWAV" | "ISTM" | "IFLD" | "CFLD" | "HRCN" | "TRND" | "HAIL" | "SWND" | "HWAV";
+        /**
+         * HazardStanding
+         * @description [D50] One hazard of a hub breakdown, copied from `HubBreakdownContext` (never recomputed).
+         */
+        HazardStanding: {
+            rank?: components["schemas"]["RankAmongHubs"] | null;
+            /** Share */
+            share?: number | null;
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Api Key Configured */
@@ -568,6 +589,18 @@ export interface components {
              */
             start: string;
         };
+        /**
+         * RankAmongHubs
+         * @description Competition rank (1, 2, 2, 4) of one hub among the hubs that have a comparable value.
+         */
+        RankAmongHubs: {
+            /** Of */
+            of: number;
+            /** Rank */
+            rank?: number | null;
+            /** Tied With */
+            tied_with?: string[];
+        };
         /** RenameConversationRequest */
         RenameConversationRequest: {
             /** Title */
@@ -595,6 +628,26 @@ export interface components {
              * @description More than one eligible candidate: the user must choose
              */
             selection_required: boolean;
+        };
+        /**
+         * ResolvedBreakdown
+         * @description [D50, QA-16] The breakdown context shown with a `hub_breakdown` component, so every rank and share the
+         *     answer may cite is visible and verifiable. Copied exactly from `HubBreakdownContext`.
+         */
+        ResolvedBreakdown: {
+            /** Category Totals */
+            category_totals?: {
+                [key: string]: components["schemas"]["Cell"];
+            };
+            dominant?: components["schemas"]["DominantHazard"] | null;
+            /** Hazards */
+            hazards?: {
+                [key: string]: components["schemas"]["HazardStanding"];
+            };
+            /** Hub Id */
+            hub_id: string;
+            index?: components["schemas"]["Cell"] | null;
+            index_rank?: components["schemas"]["RankAmongHubs"] | null;
         };
         /** ResolvedColumn */
         ResolvedColumn: {
@@ -641,6 +694,7 @@ export interface components {
         ResolvedTable: {
             /** Axis Label */
             axis_label?: string | null;
+            breakdown?: components["schemas"]["ResolvedBreakdown"] | null;
             /** Cards */
             cards?: components["schemas"]["MetricCard"][];
             /** Columns */
@@ -705,6 +759,8 @@ export interface components {
             run_id: string;
             /** Seq */
             seq: number;
+            /** Source Issues */
+            source_issues?: components["schemas"]["SourceIssue"][];
             /** Sources */
             sources?: components["schemas"]["SourceRef"][];
             status: components["schemas"]["RunStatus"];
@@ -713,6 +769,31 @@ export interface components {
             trace?: components["schemas"]["TraceView"];
             /** User Text */
             user_text: string;
+        };
+        /**
+         * SourceErrorCode
+         * @description Why a source request failed (docs/architecture.md §5.6). Run-level mapping: SOURCE_DEADLINE ->
+         *     `ErrorCode.DEADLINE`; any other source failure is row-level (`unavailable`), never a run error.
+         * @enum {string}
+         */
+        SourceErrorCode: "SOURCE_TIMEOUT" | "SOURCE_RATE_LIMITED" | "SOURCE_UNAVAILABLE" | "SOURCE_REJECTED" | "SOURCE_INVALID_RESPONSE" | "SOURCE_DEADLINE";
+        /**
+         * SourceIssue
+         * @description [M5b, QA-17] A source that failed for some hubs of the evidence shown: those cells are `unavailable`
+         *     with `Cell.source_error`. Derived from the stored evidence, so it also holds for reused evidence.
+         */
+        SourceIssue: {
+            code: components["schemas"]["SourceErrorCode"];
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Hubs */
+            hubs: string[];
+            /** Message */
+            message: string;
+            /** Retryable */
+            retryable: boolean;
+            /** Source */
+            source: string;
         };
         /** SourceRef */
         SourceRef: {
@@ -732,22 +813,105 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * SourceRequestTelemetry
+         * @description One logical source request (all of its attempts).
+         */
+        SourceRequestTelemetry: {
+            /** Attempts */
+            attempts: number;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error */
+            error?: string | null;
+            error_code?: components["schemas"]["SourceErrorCode"] | null;
+            /** Method */
+            method: string;
+            /** Ok */
+            ok: boolean;
+            /** Retries */
+            retries?: components["schemas"]["SourceRetry"][];
+            /** Source */
+            source?: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status Code */
+            status_code?: number | null;
+            /** Url */
+            url: string;
+        };
+        /** SourceRetry */
+        SourceRetry: {
+            /** Attempt */
+            attempt: number;
+            /** Detail */
+            detail: string;
+            reason: components["schemas"]["SourceErrorCode"];
+            /** Wait Ms */
+            wait_ms: number;
+        };
+        /**
+         * TraceCache
+         * @description [M5b, QA-13] How a tool's source data was obtained: cache lookups by outcome, plus requests that joined
+         *     an identical in-flight request.
+         */
+        TraceCache: {
+            /**
+             * Deduplicated
+             * @default 0
+             */
+            deduplicated: number;
+            /**
+             * Expired
+             * @default 0
+             */
+            expired: number;
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /**
+             * Misses
+             * @default 0
+             */
+            misses: number;
+            /**
+             * Stale Served
+             * @default 0
+             */
+            stale_served: number;
+        };
         /** TraceEvent */
         TraceEvent: {
+            /** Arguments */
+            arguments?: string | null;
+            cache?: components["schemas"]["TraceCache"] | null;
             /** Detail */
             detail?: string | null;
             /** Duration Ms */
             duration_ms?: number | null;
             /** Evidence Id */
             evidence_id?: string | null;
+            /** Input Tokens */
+            input_tokens?: number | null;
             kind: components["schemas"]["EventKind"];
             /** Name */
             name?: string | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
             /** Seq */
             seq: number;
+            /** Source Requests */
+            source_requests?: components["schemas"]["SourceRequestTelemetry"][];
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["EventStatus"];
+            /** Warnings */
+            warnings?: string[];
         };
         /** TraceView */
         TraceView: {

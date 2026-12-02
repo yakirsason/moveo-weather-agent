@@ -82,6 +82,18 @@ class LimitationCode(StrEnum):
     PERIOD_CLIPPED = "PERIOD_CLIPPED"  # D33
 
 
+class SourceErrorCode(StrEnum):
+    """Why a source request failed (docs/architecture.md §5.6). Run-level mapping: SOURCE_DEADLINE ->
+    `ErrorCode.DEADLINE`; any other source failure is row-level (`unavailable`), never a run error."""
+
+    TIMEOUT = "SOURCE_TIMEOUT"  # every attempt timed out
+    RATE_LIMITED = "SOURCE_RATE_LIMITED"  # HTTP 429 (or a Retry-After longer than the retry wait limit)
+    UNAVAILABLE = "SOURCE_UNAVAILABLE"  # 5xx, connection failure, upstream server error in a 200 body
+    REJECTED = "SOURCE_REJECTED"  # non-retryable 4xx (or an upstream client error in a 200 body)
+    INVALID_RESPONSE = "SOURCE_INVALID_RESPONSE"  # non-JSON, wrong shape, failed validation
+    DEADLINE = "SOURCE_DEADLINE"  # the run's remaining time cannot fit another attempt or wait
+
+
 Region = Literal["Northeast", "Midwest", "South", "West"]
 FipsCode = Annotated[str, Field(pattern=r"^\d{5}$")]
 HubId = Annotated[str, Field(pattern=r"^[a-z0-9_]+$", max_length=40)]
@@ -242,6 +254,9 @@ class Cell(BaseModel):
     status: CellStatus
     coverage: Coverage | None = None
     value_date: date | None = None  # [M3] day of an extreme (e.g. maximum_wind_gust)
+    # [M5b, QA-17] set on an `unavailable` cell when the source request for this hub failed (retry later),
+    # as opposed to a source that answered without data for the period
+    source_error: SourceErrorCode | None = None
 
     @model_validator(mode="after")
     def _status_matches_value(self) -> Cell:
@@ -252,6 +267,8 @@ class Cell(BaseModel):
         if self.status in (CellStatus.NOT_APPLICABLE, CellStatus.INSUFFICIENT_DATA, CellStatus.UNAVAILABLE):
             if self.value is not None:
                 raise ValueError(f"status '{self.status}' must not carry a value")
+        if self.source_error is not None and self.status != CellStatus.UNAVAILABLE:
+            raise ValueError("source_error is only set on an 'unavailable' cell")
         return self
 
 
@@ -518,6 +535,70 @@ class AgentAnswer(BaseModel):
     )
 
 
+# --------------------------------------------------------------------------- [M5] source reliability
+# Typed outcome and telemetry of outbound source requests (sources/http.py). [M5b] Exposed in the Analysis
+# Trace (`TraceEvent.source_requests`, `TraceEvent.cache`; QA-09/QA-13).
+
+
+class CacheOutcome(StrEnum):
+    HIT = "hit"  # fresh cached entry used, no request
+    MISS = "miss"  # nothing cached, fetched
+    EXPIRED = "expired"  # cached entry past `fresh_until`, re-fetched
+    STALE_SERVED = "stale_served"  # re-fetch failed, the expired entry was served (flagged stale)
+
+
+class SourceRetry(BaseModel):
+    attempt: int  # 1-based attempt that failed and was retried
+    reason: SourceErrorCode
+    detail: str
+    wait_ms: int  # backoff or Retry-After wait before the next attempt
+
+
+class SourceRequestTelemetry(BaseModel):
+    """One logical source request (all of its attempts)."""
+
+    source: str | None = None  # e.g. "fema_nri", "openmeteo_archive"
+    method: str
+    url: str  # without the query string
+    started_at: datetime
+    duration_ms: int
+    attempts: int  # HTTP attempts actually sent (0 when the deadline left no time)
+    retries: list[SourceRetry] = Field(default_factory=list)
+    status_code: int | None = None  # of the last response, if any
+    ok: bool
+    error_code: SourceErrorCode | None = None
+    error: str | None = None
+
+
+class SourceCacheEvent(BaseModel):
+    source: str
+    key: str
+    outcome: CacheOutcome
+
+
+class SourceTelemetry(BaseModel):
+    """Everything source-related recorded within one `record_source_telemetry()` scope (one run)."""
+
+    requests: list[SourceRequestTelemetry] = Field(default_factory=list)
+    cache: list[SourceCacheEvent] = Field(default_factory=list)
+    deduplicated: int = 0  # requests that joined another caller's identical in-flight request
+
+    @property
+    def attempts(self) -> int:
+        return sum(r.attempts for r in self.requests)
+
+    @property
+    def retries(self) -> int:
+        return sum(len(r.retries) for r in self.requests)
+
+    @property
+    def failures(self) -> int:
+        return sum(1 for r in self.requests if not r.ok)
+
+    def cache_count(self, outcome: CacheOutcome) -> int:
+        return sum(1 for c in self.cache if c.outcome == outcome)
+
+
 # --------------------------------------------------------------------------- run view (app -> UI)
 
 
@@ -542,6 +623,10 @@ class EventStatus(StrEnum):
     REJECTED = "rejected"
     ERROR = "error"
     REUSED = "reused"
+    # [M5b, QA-11] a tool that stored evidence although its source failed for some hubs (partial) or for
+    # every hub (failed: the evidence holds no retrieved values); never reused for a later identical request
+    PARTIAL = "partial"
+    FAILED = "failed"
 
 
 class ErrorCode(StrEnum):
@@ -604,6 +689,25 @@ class MetricCard(BaseModel):
     cell: Cell
 
 
+class HazardStanding(BaseModel):
+    """[D50] One hazard of a hub breakdown, copied from `HubBreakdownContext` (never recomputed)."""
+
+    share: float | None = None  # share of the hub's building-loss index (0..1); Not Applicable -> 0
+    rank: RankAmongHubs | None = None  # building-loss-rate rank among the active hubs
+
+
+class ResolvedBreakdown(BaseModel):
+    """[D50, QA-16] The breakdown context shown with a `hub_breakdown` component, so every rank and share the
+    answer may cite is visible and verifiable. Copied exactly from `HubBreakdownContext`."""
+
+    hub_id: str
+    index: Cell | None = None  # the hub's building-loss index, %/yr
+    index_rank: RankAmongHubs | None = None
+    dominant: DominantHazard | None = None
+    hazards: dict[HazardCode, HazardStanding] = Field(default_factory=dict)
+    category_totals: dict[Category, Cell] = Field(default_factory=dict)
+
+
 class ResolvedTable(BaseModel):
     """One resolved component of any type (docs/architecture.md §5.5). `columns`/`rows` always hold the
     resolved view (they are what the table and the CSV export show); charts add `series`, metric cards add
@@ -623,6 +727,7 @@ class ResolvedTable(BaseModel):
     cards: list[MetricCard] = Field(default_factory=list)  # M6: metric_cards
     notes: list[str] = Field(default_factory=list)  # M6: e.g. columns left out of a chart
     csv_url: str | None = None  # M6: same view as CSV (§5.7)
+    breakdown: ResolvedBreakdown | None = None  # [D50] set for components of a hub_breakdown result
 
 
 class LimitationView(BaseModel):
@@ -647,6 +752,17 @@ class MetricInfo(BaseModel):
     limitations: list[LimitationView] = Field(default_factory=list)
 
 
+class TraceCache(BaseModel):
+    """[M5b, QA-13] How a tool's source data was obtained: cache lookups by outcome, plus requests that joined
+    an identical in-flight request."""
+
+    hits: int = 0
+    misses: int = 0
+    expired: int = 0
+    stale_served: int = 0
+    deduplicated: int = 0
+
+
 class TraceEvent(BaseModel):
     seq: int
     kind: EventKind
@@ -654,8 +770,15 @@ class TraceEvent(BaseModel):
     status: EventStatus
     started_at: datetime | None = None
     duration_ms: int | None = None
-    detail: str | None = None
+    detail: str | None = None  # error or rejection text; for tools, the readable warnings
     evidence_id: str | None = None
+    # [M5b, QA-09] (additive)
+    arguments: str | None = None  # tool calls: the actual arguments, compact JSON text
+    input_tokens: int | None = None  # model requests
+    output_tokens: int | None = None
+    source_requests: list[SourceRequestTelemetry] = Field(default_factory=list)  # tools: outbound requests
+    cache: TraceCache | None = None  # tools that read a source
+    warnings: list[str] = Field(default_factory=list)  # tools: per-hub source failures, clipping, stale data
 
 
 class UsageView(BaseModel):
@@ -674,8 +797,20 @@ class TraceView(BaseModel):
 
 class RunError(BaseModel):
     code: ErrorCode
-    message: str
+    message: str  # [M5b] user-readable; the raw error text is in the trace (run_error / model_request event)
     retryable: bool
+
+
+class SourceIssue(BaseModel):
+    """[M5b, QA-17] A source that failed for some hubs of the evidence shown: those cells are `unavailable`
+    with `Cell.source_error`. Derived from the stored evidence, so it also holds for reused evidence."""
+
+    source: str  # readable source name, e.g. "Open-Meteo"
+    code: SourceErrorCode
+    hubs: list[str]  # hub display names
+    evidence_ids: list[str]
+    retryable: bool
+    message: str  # readable, e.g. "Open-Meteo did not respond in time for Denver. Try again later."
 
 
 class RunView(BaseModel):
@@ -693,6 +828,7 @@ class RunView(BaseModel):
     limitations: list[LimitationView] = Field(default_factory=list)
     trace: TraceView = Field(default_factory=TraceView)
     error: RunError | None = None
+    source_issues: list[SourceIssue] = Field(default_factory=list)  # [M5b, QA-17]
 
 
 # --------------------------------------------------------------------------- API
@@ -855,79 +991,3 @@ class UpdateHubRequest(BaseModel):
         if self.name is None and self.candidate is None:
             raise ValueError("provide a new name, a new location candidate, or both")
         return self
-
-
-# --------------------------------------------------------------------------- [M5] source reliability
-# Typed outcome and telemetry of outbound source requests (sources/http.py). Not part of the HTTP API
-# yet; M5b turns them into Analysis Trace events (QA-09).
-
-
-class SourceErrorCode(StrEnum):
-    """Why a source request failed (docs/architecture.md §5.6). Run-level mapping: SOURCE_DEADLINE ->
-    `ErrorCode.DEADLINE`; any other source failure is row-level (`unavailable`), never a run error."""
-
-    TIMEOUT = "SOURCE_TIMEOUT"  # every attempt timed out
-    RATE_LIMITED = "SOURCE_RATE_LIMITED"  # HTTP 429 (or a Retry-After longer than the retry wait limit)
-    UNAVAILABLE = "SOURCE_UNAVAILABLE"  # 5xx, connection failure, upstream server error in a 200 body
-    REJECTED = "SOURCE_REJECTED"  # non-retryable 4xx (or an upstream client error in a 200 body)
-    INVALID_RESPONSE = "SOURCE_INVALID_RESPONSE"  # non-JSON, wrong shape, failed validation
-    DEADLINE = "SOURCE_DEADLINE"  # the run's remaining time cannot fit another attempt or wait
-
-
-class CacheOutcome(StrEnum):
-    HIT = "hit"  # fresh cached entry used, no request
-    MISS = "miss"  # nothing cached, fetched
-    EXPIRED = "expired"  # cached entry past `fresh_until`, re-fetched
-    STALE_SERVED = "stale_served"  # re-fetch failed, the expired entry was served (flagged stale)
-
-
-class SourceRetry(BaseModel):
-    attempt: int  # 1-based attempt that failed and was retried
-    reason: SourceErrorCode
-    detail: str
-    wait_ms: int  # backoff or Retry-After wait before the next attempt
-
-
-class SourceRequestTelemetry(BaseModel):
-    """One logical source request (all of its attempts)."""
-
-    source: str | None = None  # e.g. "fema_nri", "openmeteo_archive"
-    method: str
-    url: str  # without the query string
-    started_at: datetime
-    duration_ms: int
-    attempts: int  # HTTP attempts actually sent (0 when the deadline left no time)
-    retries: list[SourceRetry] = Field(default_factory=list)
-    status_code: int | None = None  # of the last response, if any
-    ok: bool
-    error_code: SourceErrorCode | None = None
-    error: str | None = None
-
-
-class SourceCacheEvent(BaseModel):
-    source: str
-    key: str
-    outcome: CacheOutcome
-
-
-class SourceTelemetry(BaseModel):
-    """Everything source-related recorded within one `record_source_telemetry()` scope (one run)."""
-
-    requests: list[SourceRequestTelemetry] = Field(default_factory=list)
-    cache: list[SourceCacheEvent] = Field(default_factory=list)
-    deduplicated: int = 0  # requests that joined another caller's identical in-flight request
-
-    @property
-    def attempts(self) -> int:
-        return sum(r.attempts for r in self.requests)
-
-    @property
-    def retries(self) -> int:
-        return sum(len(r.retries) for r in self.requests)
-
-    @property
-    def failures(self) -> int:
-        return sum(1 for r in self.requests if not r.ok)
-
-    def cache_count(self, outcome: CacheOutcome) -> int:
-        return sum(1 for c in self.cache if c.outcome == outcome)

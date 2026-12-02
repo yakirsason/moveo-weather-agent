@@ -71,8 +71,10 @@ export function plotValue(cell: Cell | undefined | null): number | null {
   return cell.status === 'value' && cell.value != null ? cell.value : null
 }
 
+/** A share (0..1) as a whole percent; a positive share that rounds to 0 reads "<1%", never a false "0%". */
 export function formatShare(share: number): string {
-  return `${Math.round(share * 100)}%`
+  const percent = Math.round(share * 100)
+  return percent === 0 && share > 0 ? '<1%' : `${percent}%`
 }
 
 export function formatCoverage(cell: Cell | undefined | null): string | null {

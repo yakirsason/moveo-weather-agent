@@ -379,7 +379,8 @@ def _rule_tools(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[R
     results = []
     listed = list(expect.get("tools_any_of") or [])
     minimum = expect.get("min_tool_calls", 1)
-    succeeded = [c for c in obs.tool_calls if c.kind == "tool_call" and c.status in ("ok", "reused")]
+    stored = ("ok", "reused", "partial")  # M5b: a partial tool (some hubs' source failed) stored evidence
+    succeeded = [c for c in obs.tool_calls if c.kind == "tool_call" and c.status in stored]
     names = [c.name for c in succeeded]
     if minimum >= 1 or listed:
         if gap := _tools_gap(expect, ctx.caps):

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
-from app import engine
+from app import engine, metrics
 from app.contracts import (
     DailyWeather,
     GroupBy,
@@ -21,10 +21,11 @@ from app.contracts import (
     Matrix,
     MetricRequest,
     PeriodRange,
+    SourceErrorCode,
     SourceRef,
 )
 from app.periods import ResolvedPeriod
-from app.sources.http import SourceError
+from app.sources.http import Deadline, SourceError
 from app.sources.openmeteo import OpenMeteoClient
 
 
@@ -41,6 +42,7 @@ class WeatherData:
     series: dict[str, DailyWeather] = field(default_factory=dict)  # hub_id -> daily series
     sources: list[SourceRef] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    failures: dict[str, SourceErrorCode] = field(default_factory=dict)  # [M5b] hub_id -> why its fetch failed
 
 
 def merge_series(parts: list[DailyWeather]) -> DailyWeather:
@@ -81,33 +83,51 @@ async def fetch(
     ranges: Sequence[PeriodRange],
     *,
     today: date,
+    deadline: Deadline | None = None,
 ) -> WeatherData:
     """Fetch every distinct period for every hub (concurrently across hubs; the shared HTTP client bounds
-    concurrency). Year chunks are cached, so overlapping periods reuse data."""
+    concurrency). Year chunks are cached, so overlapping periods reuse data. `deadline` (the run's remaining
+    time) bounds every request and retry. A hub whose fetch fails is recorded in `failures` with its typed
+    code and a readable warning; the other hubs are unaffected."""
     distinct = sorted({(r.start, r.end) for r in ranges})
 
-    async def one(target: WeatherTarget) -> tuple[str, DailyWeather | None, list[SourceRef], str | None]:
+    async def one(
+        target: WeatherTarget,
+    ) -> tuple[str, DailyWeather | None, list[SourceRef], SourceErrorCode | None]:
         parts: list[DailyWeather] = []
         refs: list[SourceRef] = []
         try:
             for start, end in distinct:
                 weather, ref = await client.daily(
-                    target.hub.lat, target.hub.lon, target.timezone, start, end, today=today
+                    target.hub.lat,
+                    target.hub.lon,
+                    target.timezone,
+                    start,
+                    end,
+                    today=today,
+                    deadline=deadline,
                 )
                 parts.append(weather)
                 refs.append(ref)
         except SourceError as exc:
-            return target.hub.hub_id, None, refs, f"Open-Meteo is unavailable for {target.hub.name}: {exc}"
+            return target.hub.hub_id, None, refs, exc.code
         return target.hub.hub_id, merge_series(parts), refs, None
 
     data = WeatherData()
     all_refs: list[SourceRef] = []
-    for hub_id, series, refs, warning in await asyncio.gather(*(one(t) for t in targets)):
+    names = {t.hub.hub_id: t.hub.name for t in targets}
+    for hub_id, series, refs, code in await asyncio.gather(*(one(t) for t in targets)):
         all_refs.extend(refs)
         if series is not None:
             data.series[hub_id] = series
-        if warning:
-            data.warnings.append(warning)
+        if code is not None:
+            data.failures[hub_id] = code
+    by_code: dict[SourceErrorCode, list[str]] = {}
+    for hub_id, code in data.failures.items():
+        by_code.setdefault(code, []).append(names[hub_id])
+    data.warnings.extend(
+        metrics.source_failure_message(metrics.WEATHER_SOURCE, code, hubs) for code, hubs in by_code.items()
+    )
     data.sources = _combined_source(all_refs)
     if any(s.stale for s in data.sources):
         data.warnings.append("Open-Meteo was unreachable; cached weather data (possibly outdated) was used.")

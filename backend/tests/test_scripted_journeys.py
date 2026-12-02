@@ -184,7 +184,8 @@ def test_csv_export_matches_component_view(scripted):
     assert "# Attribution: This product uses the Federal Emergency Management Agency" in text
     rows = list(csv.DictReader(io.StringIO("\n".join(x for x in text.splitlines() if not x.startswith("#")))))
     key = component["columns"][0]["key"]
-    assert [x["hub_id"] for x in rows] == [x["hub_id"] for x in component["rows"]] == GOLDEN[:3]
+    assert [x["hub"] for x in rows] == [x["hub_name"] for x in component["rows"]]
+    assert [x["hub_id"] for x in component["rows"]] == GOLDEN[:3]
     assert [float(x["value"]) for x in rows] == [x["cells"][key]["value"] for x in component["rows"]]
     # other conversation, unknown evidence, mismatched or invalid view
     other = new_conversation(client)
@@ -206,7 +207,7 @@ def test_failed_and_partial_states(scripted):
     partial = ask(client, new_conversation(client), "[scripted-partial] Which hubs are most at risk?")
     assert partial["status"] == "partial"
     assert partial["answer_markdown"] is None  # degraded: no LLM text
-    assert [c["title"] for c in partial["components"]] == ["Partial result"]
+    assert [c["title"] for c in partial["components"]] == ["Partial result: Building-loss index"]
     assert [r["hub_id"] for r in partial["components"][0]["rows"]] == GOLDEN
 
 
@@ -264,3 +265,25 @@ def test_starter_comparison_without_hazard_words_completes(scripted):
     assert view["status"] == "complete", view["error"]
     assert tool_events(view) == [("compare_hubs", "ok")]
     assert [c["type"] for c in view["components"]] == ["bar_chart"]
+
+
+def test_d50_breakdown_component_shows_the_context_ranks_and_shares(scripted):
+    """D50 / QA-16: the breakdown component carries the hub's index rank and each hazard's share and rank,
+    exactly as stored in the analyze_hub evidence context."""
+    client, settings, _ = scripted
+    cid = new_conversation(client)
+    ask(client, cid, "Which distribution hubs are most at risk?")
+    view = ask(client, cid, "Why is Houston ranked first?")
+    (component,) = [c for c in view["components"] if c["matrix_kind"] == "hub_breakdown"][:1]
+    stored = Matrix.model_validate_json(
+        store.get_evidence(settings.db_path, cid, [component["evidence_id"]])[component["evidence_id"]]
+    )
+    ctx = stored.context
+    b = component["breakdown"]
+    assert b["hub_id"] == "houston" == ctx.hub_id
+    assert b["index_rank"] == ctx.index_rank.model_dump(mode="json") and b["index_rank"]["rank"] == 1
+    assert b["index"]["value"] == ctx.index.value
+    for hazard, share in ctx.shares.items():
+        assert b["hazards"][hazard.value]["share"] == share
+    for hazard, rank in ctx.hazard_ranks.items():
+        assert b["hazards"][hazard.value]["rank"] == rank.model_dump(mode="json")

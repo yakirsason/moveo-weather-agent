@@ -7,11 +7,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -42,10 +43,12 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
 
-from app import engine, grounding, metrics, presentation, scripted, store, weather
+from app import engine, grounding, metrics, presentation, scripted, store, usage, weather
 from app.config import Settings
 from app.contracts import (
     AgentAnswer,
+    CacheOutcome,
+    CellStatus,
     ErrorCode,
     EventKind,
     EventStatus,
@@ -61,12 +64,16 @@ from app.contracts import (
     Region,
     RunError,
     RunStatus,
+    SourceErrorCode,
     SourceRef,
+    SourceTelemetry,
+    TraceCache,
 )
 from app.hubs import HubRegistry, UnknownHubError
 from app.periods import PeriodError, ResolvedPeriod, group_buckets, resolve_period
 from app.sources import SourceError
 from app.sources.fema import FEMA_EXPECTED_VERSION, FemaClient
+from app.sources.http import Deadline, record_source_telemetry
 from app.sources.openmeteo import MODEL as WEATHER_MODEL
 from app.sources.openmeteo import OpenMeteoClient
 
@@ -178,6 +185,17 @@ def build_model_settings(settings: Settings) -> GoogleModelSettings:
 
 
 @dataclass
+class UsageTally:
+    """[M5b] Token usage of the run's successful model responses, counted by the after_model_request hook,
+    so partial and failed runs report usage too (RunView.trace.usage)."""
+
+    requests: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+
+
+@dataclass
 class Deps:
     settings: Settings
     db_path: Path
@@ -189,6 +207,7 @@ class Deps:
     request_started: tuple[str, float] | None = None  # set by the before_model_request hook
     run_gone: bool = False  # D40: the conversation (and this run) was deleted while the run was in flight
     weather: OpenMeteoClient | None = None  # [M3] historical weather source
+    usage: UsageTally = field(default_factory=UsageTally)  # [M5b] filled by the model-request hook
 
 
 async def _db(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -275,6 +294,7 @@ Numbers and evidence:
   Do not repeat full tables in text.
 - Quote values exactly as displayed: each cell in a tool result has "shown", the text the table and chart
   show (e.g. 0.189, not 0.1895). Prefer ranks the user can see in a component.
+- Write numbers as plain text, never in inline code (bold is fine for emphasis): "0.189 %/yr", not `0.189`.
 - State a comparison between hubs only as the evidence gives it: attribute each value to its own hub and
   period (e.g. "Chicago had 45 snow days in 2023, Denver 29").
 Reusing earlier evidence (the evidence index lists what this conversation already holds):
@@ -454,41 +474,76 @@ async def _guarded(deps: Deps, name: str, args: dict[str, Any], check: Callable[
             EventKind.TOOL_CALL,
             EventStatus.REJECTED,
             name=name,
-            payload_json=json.dumps(args, default=str),
+            payload_json=json.dumps({"args": args}, default=str),
             error=str(exc),
         )
         raise ModelRetry(str(exc)) from None
 
 
+@dataclass(frozen=True)
+class Loaded:
+    """Source inputs of one tool call: engine data, source references, readable warnings for the model and
+    the trace, and [M5b] which hubs' source requests failed (column source -> hub_id -> code)."""
+
+    data: engine.SourceData
+    sources: list[SourceRef]
+    warnings: list[str]
+    failed: dict[str, dict[str, SourceErrorCode]]
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """What a tool's compute step produced: the matrix (before source-failure marking) and its warnings."""
+
+    matrix: Matrix
+    warnings: list[str] = field(default_factory=list)
+    failed: dict[str, dict[str, SourceErrorCode]] = field(default_factory=dict)
+
+
 async def _load_source_data(
-    deps: Deps, hubs: list[HubSnapshot], requests: list[MetricRequest], checked: Checked
-) -> tuple[engine.SourceData, list[SourceRef], list[str]]:
+    deps: Deps,
+    hubs: list[HubSnapshot],
+    requests: list[MetricRequest],
+    checked: Checked,
+    deadline: Deadline | None = None,
+) -> Loaded:
     """Fetch what the requested metrics need, per source: one consolidated FEMA request; Open-Meteo year
-    chunks per hub for every distinct resolved period (cached). A source outage becomes `unavailable` cells
-    plus a warning, never invented values."""
+    chunks per hub for every distinct resolved period (cached). `deadline` is the run's remaining time
+    (sources/http.py fails fast past it). A source failure becomes `unavailable` cells marked with the typed
+    `SourceErrorCode` (`engine.apply_source_failures`) plus a readable warning, never invented values."""
     needed = {metrics.REGISTRY[r.metric_id].source for r in requests}
     sources: list[SourceRef] = []
     warnings: list[str] = []
+    failed: dict[str, dict[str, SourceErrorCode]] = {}
     fema: dict = {}
     series: dict = {}
     if metrics.FEMA_SOURCE in needed:
         try:
-            fema, source = await deps.fema.counties(h.county_fips for h in hubs)
+            fema, source = await deps.fema.counties((h.county_fips for h in hubs), deadline=deadline)
             sources.append(source)
-            missing = [h.hub_id for h in hubs if h.county_fips not in fema]
-            if missing:
-                warnings.append(f"FEMA NRI returned no record for: {', '.join(missing)}")
+            missing = [h.name for h in hubs if h.county_fips not in fema]
+            if missing:  # FEMA answered without these counties: no data, not a failed request
+                warnings.append(f"FEMA NRI returned no record for the county of: {', '.join(missing)}")
         except SourceError as exc:  # whole-source outage: every FEMA cell becomes unavailable
-            warnings.append(f"FEMA NRI is unavailable: {exc}")
+            failed[metrics.FEMA_SOURCE] = {h.hub_id: exc.code for h in hubs}
+            warnings.append(
+                metrics.source_failure_message(metrics.FEMA_SOURCE, exc.code, [h.name for h in hubs])
+            )
     if metrics.WEATHER_SOURCE in needed:
         if deps.weather is None:
             raise RuntimeError("the weather source is not configured")
         used = [checked.periods[engine.period_key(r)] for r in requests if metrics.is_weather(r.metric_id)]
         data = await weather.fetch(
-            deps.weather, _weather_targets(deps, hubs), [p.range for p in used], today=deps.today
+            deps.weather,
+            _weather_targets(deps, hubs),
+            [p.range for p in used],
+            today=deps.today,
+            deadline=deadline,
         )
         series = data.series
         sources.extend(data.sources)
+        if data.failures:
+            failed[metrics.WEATHER_SOURCE] = dict(data.failures)
         for period in used:
             warnings.extend(n for n in period.notes if n not in warnings)
         warnings.extend(data.warnings)
@@ -498,8 +553,13 @@ async def _load_source_data(
         for key, p in checked.periods.items()
         if p.requested_end is not None
     }
-    data = engine.SourceData(fema=fema, weather=series, periods=periods, requested=requested)
-    return data, sources, warnings
+    source_data = engine.SourceData(fema=fema, weather=series, periods=periods, requested=requested)
+    return Loaded(data=source_data, sources=sources, warnings=warnings, failed=failed)
+
+
+def _deadline(ctx: RunContext[Deps]) -> Deadline | None:
+    """The run's remaining time as a source deadline (no source attempt or retry wait goes past it)."""
+    return Deadline.from_remaining(ctx.remaining_time())
 
 
 def _request_payload(
@@ -537,18 +597,53 @@ def _weather_targets(deps: Deps, hubs: list[HubSnapshot]) -> list[weather.Weathe
     return [weather.WeatherTarget(h, deps.registry.get(h.hub_id).timezone) for h in hubs]
 
 
+def _tool_status(matrix: Matrix, failed: dict[str, dict[str, SourceErrorCode]]) -> EventStatus:
+    """QA-11: a tool whose source failed is never plain `ok`: `failed` when nothing was retrieved (every cell
+    unavailable), else `partial`."""
+    if not any(failed.values()):
+        return EventStatus.OK
+    cells = [c for r in matrix.rows for c in r.cells.values()] + [
+        c for e in matrix.excluded for c in e.cells.values()
+    ]
+    if all(c.status == CellStatus.UNAVAILABLE for c in cells):
+        return EventStatus.FAILED
+    return EventStatus.PARTIAL
+
+
+def _cache_summary(telemetry: SourceTelemetry) -> TraceCache:
+    return TraceCache(
+        hits=telemetry.cache_count(CacheOutcome.HIT),
+        misses=telemetry.cache_count(CacheOutcome.MISS),
+        expired=telemetry.cache_count(CacheOutcome.EXPIRED),
+        stale_served=telemetry.cache_count(CacheOutcome.STALE_SERVED),
+        deduplicated=telemetry.deduplicated,
+    )
+
+
+def _tool_payload(args: dict[str, Any], telemetry: SourceTelemetry | None, **extra: Any) -> str:
+    """run_events.payload_json of a tool call (QA-09): the actual arguments, plus the source requests and
+    cache outcomes recorded while it ran (`record_source_telemetry`)."""
+    payload: dict[str, Any] = {"args": args, **extra}
+    if telemetry is not None and (telemetry.requests or telemetry.cache or telemetry.deduplicated):
+        payload["source_requests"] = [r.model_dump(mode="json") for r in telemetry.requests]
+        payload["cache"] = _cache_summary(telemetry).model_dump(mode="json")
+    return json.dumps(payload, default=str)
+
+
 async def _run_tool(
     deps: Deps,
     name: str,
     args: dict[str, Any],
     request_payload: dict[str, Any],
-    compute: Callable[[], Any],
+    compute: Callable[[], Awaitable[ToolResult]],
 ) -> dict[str, Any]:
     """Shared wrapper: reuse identical evidence, otherwise compute, store immutable evidence and record the
-    tool_call event. Rejections and errors are recorded and re-raised."""
+    tool_call event with its arguments, source requests and cache outcomes (QA-09/13). A source failure makes
+    the event `partial` or `failed` (QA-11); such evidence is never reused. Rejections and errors are recorded
+    and re-raised."""
     started, t0 = _now()
-    args_json = json.dumps(args, default=str)
     key = _request_key(name, request_payload)
+    telemetry: SourceTelemetry | None = None
     try:
         reused = await _db(store.find_reusable, deps.db_path, deps.conversation_id, key)
         if reused is not None:
@@ -561,28 +656,32 @@ async def _run_tool(
                 name=name,
                 started_at=started,
                 duration_ms=_elapsed_ms(t0),
-                payload_json=json.dumps({"args": args, "evidence_id": evidence_id}),
+                payload_json=json.dumps({"args": args, "evidence_id": evidence_id}, default=str),
             )
             return _for_model(Matrix.model_validate_json(result_json), deps.settings.model_rows_cap)
-        matrix, warnings = await compute()
-        if len(matrix.columns) > deps.settings.max_metric_columns:
+        with record_source_telemetry() as telemetry:
+            result = await compute()
+        if len(result.matrix.columns) > deps.settings.max_metric_columns:
             raise ModelRetry(
-                f"Too many metric columns ({len(matrix.columns)}); the maximum per result is "
+                f"Too many metric columns ({len(result.matrix.columns)}); the maximum per result is "
                 f"{deps.settings.max_metric_columns}."
             )
+        matrix = engine.apply_source_failures(result.matrix, result.failed)
+        status = _tool_status(matrix, result.failed)
         evidence_id = await _write(
             deps,
             store.add_evidence,
             name=name,
+            status=status.value,
             started_at=started,
             duration_ms=_elapsed_ms(t0),
-            payload_json=json.dumps({"args": args, "warnings": warnings}),
+            payload_json=_tool_payload(args, telemetry, warnings=result.warnings),
             request_key=key,
             summary=engine.summarize(matrix),
             result_json_for=lambda eid: matrix.model_copy(update={"evidence_id": eid}).model_dump_json(),
         )
         stored = matrix.model_copy(update={"evidence_id": evidence_id})
-        return _for_model(stored, deps.settings.model_rows_cap, warnings)
+        return _for_model(stored, deps.settings.model_rows_cap, result.warnings)
     except ModelRetry as exc:
         await _write(
             deps,
@@ -592,22 +691,23 @@ async def _run_tool(
             name=name,
             started_at=started,
             duration_ms=_elapsed_ms(t0),
-            payload_json=args_json,
+            payload_json=_tool_payload(args, telemetry),
             error=str(exc),
         )
         raise
     except Exception as exc:
-        await _write(
-            deps,
-            store.add_event,
-            kind=EventKind.TOOL_CALL.value,
-            status=EventStatus.ERROR.value,
-            name=name,
-            started_at=started,
-            duration_ms=_elapsed_ms(t0),
-            payload_json=args_json,
-            error=f"{type(exc).__name__}: {exc}",
-        )
+        if not deps.run_gone:
+            await _write(
+                deps,
+                store.add_event,
+                kind=EventKind.TOOL_CALL.value,
+                status=EventStatus.ERROR.value,
+                name=name,
+                started_at=started,
+                duration_ms=_elapsed_ms(t0),
+                payload_json=_tool_payload(args, telemetry),
+                error=f"{type(exc).__name__}: {exc}",
+            )
         raise
 
 
@@ -756,10 +856,17 @@ def _trace_hooks() -> Hooks:
     ) -> Any:
         started, t0 = ctx.deps.request_started or _now()
         tool_calls = [p.tool_name for p in response.parts if isinstance(p, ToolCallPart)]
+        tokens = response.usage
+        tally = ctx.deps.usage
+        tally.requests += 1
+        tally.input_tokens += tokens.input_tokens
+        tally.output_tokens += tokens.output_tokens
+        tally.cache_read_tokens += tokens.cache_read_tokens
         payload = {
             "model": response.model_name,
-            "input_tokens": response.usage.input_tokens,
-            "output_tokens": response.usage.output_tokens,
+            "input_tokens": tokens.input_tokens,
+            "output_tokens": tokens.output_tokens,
+            "cache_read_tokens": tokens.cache_read_tokens,
             "tool_calls": tool_calls,
         }
         await event(
@@ -816,6 +923,8 @@ def _trace_hooks() -> Hooks:
         raise error
 
     async def run_error(ctx: RunContext[Deps], *, error: BaseException) -> Any:
+        if isinstance(error, asyncio.CancelledError):
+            raise error  # the run deadline cancelled the run: run_question records the RunTimedOut event
         await error_event(
             ctx,
             EventKind.RUN_ERROR,
@@ -871,8 +980,10 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         deps = ctx.deps
         snapshots = [deps.registry.snapshot(h.hub_id) for h in deps.registry.list_active(region)]
 
-        async def compute() -> tuple[Matrix, list[str]]:
-            return engine.build_hub_list(hubs=snapshots, region=region, generated_at=datetime.now(UTC)), []
+        async def compute() -> ToolResult:
+            return ToolResult(
+                engine.build_hub_list(hubs=snapshots, region=region, generated_at=datetime.now(UTC))
+            )
 
         payload = {"region": region, "hubs": [(h.hub_id, h.revision) for h in snapshots]}
         return await _run_tool(deps, "get_hubs", {"region": region}, payload, compute)
@@ -906,7 +1017,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             name="get_metrics",
             started_at=started,
             duration_ms=_elapsed_ms(t0),
-            payload_json=json.dumps(args),
+            payload_json=json.dumps({"args": args}),
         )
         return infos
 
@@ -940,19 +1051,19 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         filters = (hubs.filters if hubs else None) or []
         used = [metric, *(f.metric for f in filters)]
 
-        async def compute() -> tuple[Matrix, list[str]]:
-            data, sources, warnings = await _load_source_data(deps, selected, used, checked)
+        async def compute() -> ToolResult:
+            loaded = await _load_source_data(deps, selected, used, checked, _deadline(ctx))
             matrix = engine.build_ranking(
                 metric=metric,
                 hubs=selected,
-                data=data,
+                data=loaded.data,
                 order=order,
                 limit=limit,
                 generated_at=datetime.now(UTC),
-                sources=sources,
+                sources=loaded.sources,
                 filters=filters,
             )
-            return matrix, warnings
+            return ToolResult(matrix, loaded.warnings, loaded.failed)
 
         payload = _request_payload(args, selected, checked, used)
         return await _run_tool(deps, "rank_hubs", args, payload, compute)
@@ -991,8 +1102,9 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         filters = hubs.filters or []
         used = [*requested, *(f.metric for f in filters)]
 
-        async def compute() -> tuple[Matrix, list[str]]:
-            data, sources, warnings = await _load_source_data(deps, selected, used, checked)
+        async def compute() -> ToolResult:
+            loaded = await _load_source_data(deps, selected, used, checked, _deadline(ctx))
+            data, sources = loaded.data, loaded.sources
             if group_by is not None and grouped_period is not None:
                 matrix = engine.build_grouped_comparison(
                     requests=requested,
@@ -1014,7 +1126,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
                     sources=sources,
                     filters=filters,
                 )
-            return matrix, warnings
+            return ToolResult(matrix, loaded.warnings, loaded.failed)
 
         payload = _request_payload(args, selected, checked, used)
         return await _run_tool(deps, "compare_hubs", args, payload, compute)
@@ -1048,17 +1160,22 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         hub, peers = await _guarded(deps, "analyze_hub", args, check)
         everyone = peers if any(p.hub_id == hub.hub_id for p in peers) else [*peers, hub]
 
-        async def compute() -> tuple[Matrix, list[str]]:
-            data, sources, warnings = await _load_source_data(
+        async def compute() -> ToolResult:
+            loaded = await _load_source_data(
                 deps,
                 everyone,
                 [MetricRequest(metric_id="aggregate_building_loss_rate")],
                 Checked(everyone, {}),
+                _deadline(ctx),
             )
             matrix = engine.build_hub_breakdown(
-                hub=hub, peers=peers, data=data, generated_at=datetime.now(UTC), sources=sources
+                hub=hub,
+                peers=peers,
+                data=loaded.data,
+                generated_at=datetime.now(UTC),
+                sources=loaded.sources,
             )
-            return matrix, warnings
+            return ToolResult(matrix, loaded.warnings, loaded.failed)
 
         payload = {**args, "hub_revisions": _hub_keys(everyone), "datasets": [FEMA_EXPECTED_VERSION]}
         return await _run_tool(deps, "analyze_hub", args, payload, compute)
@@ -1089,6 +1206,22 @@ def analyst_agent() -> Agent[Deps, AgentAnswer]:
     return _ANALYST
 
 
+# [M5b] User-readable run errors (the status banner shows these); the raw error text stays in the trace
+# (`run_error` / `model_request` events), never in the banner.
+RUN_ERROR_TEXT: dict[ErrorCode, str] = {
+    ErrorCode.DEADLINE: "The analysis took longer than its time limit.",
+    ErrorCode.LIMIT: "The analysis reached its limit of steps before it could finish.",
+    ErrorCode.PROVIDER: "The AI model service did not respond successfully.",
+    ErrorCode.OUTPUT_INVALID: "The written answer could not be checked against the retrieved data.",
+    ErrorCode.INTERNAL: "An unexpected error stopped the analysis.",
+}
+MISSING_KEY_TEXT = "The AI model is not configured: no Gemini API key is set."
+
+
+def _run_error(code: ErrorCode, *, retryable: bool) -> RunError:
+    return RunError(code=code, message=RUN_ERROR_TEXT[code], retryable=retryable)
+
+
 UNFINISHED_TURN_NOTE = (
     "[This earlier question ended without a final answer (the run was stopped or failed). Evidence it "
     "stored, if any, is listed in the evidence index.]"
@@ -1109,6 +1242,16 @@ def _load_history(db_path: Path, conversation_id: str) -> list[ModelMessage]:
             turn.append(ModelResponse(parts=[TextPart(UNFINISHED_TURN_NOTE)]))
         messages.extend(turn)
     return repair_messages(messages)
+
+
+async def _record_run_error(deps: Deps, detail: str) -> None:
+    """A run_error trace event for an error the Hooks capability does not see (deadline, missing key)."""
+    if deps.run_gone:
+        return
+    try:
+        await _record(deps, EventKind.RUN_ERROR, EventStatus.ERROR, error=detail[:500])
+    except store.RunMissingError:
+        pass  # D40: handled by the caller (deps.run_gone)
 
 
 def _run_deleted(exc: BaseException) -> bool:
@@ -1147,7 +1290,7 @@ async def run_question(
         weather=weather,
     )
     history = await _db(_load_history, db_path, conversation_id)
-    status, answer_json, error, usage_json, model_id = RunStatus.FAILED, None, None, None, settings.model_id
+    status, answer_json, error, model_id = RunStatus.FAILED, None, None, settings.model_id
     new_messages: list[ModelMessage] = []
     try:
         live = model is None
@@ -1168,64 +1311,44 @@ async def run_question(
                 )
                 status, answer_json = RunStatus.COMPLETE, result.output.model_dump_json()
                 new_messages = result.new_messages()
-                usage = result.usage
-                usage_json = json.dumps(
-                    {
-                        "model_id": model_id,
-                        "requests": usage.requests,
-                        "input_tokens": usage.input_tokens,
-                        "output_tokens": usage.output_tokens,
-                        "cost_usd": float(usage.cost) if usage.cost is not None else None,
-                    }
-                )
             except RunTimedOut as exc:
                 new_messages = exc.all_messages()[len(history) :]
-                error = RunError(
-                    code=ErrorCode.DEADLINE, message="The analysis exceeded its time limit.", retryable=True
+                error = _run_error(ErrorCode.DEADLINE, retryable=True)
+                await _record_run_error(
+                    deps, f"RunTimedOut: the analysis exceeded its {settings.run_deadline_s:g} s deadline"
                 )
-            except UsageLimitExceeded as exc:
+            except UsageLimitExceeded:
                 new_messages = captured[len(history) :]
-                error = RunError(
-                    code=ErrorCode.LIMIT, message=f"Execution limit reached: {exc}", retryable=False
-                )
-            except ModelAPIError as exc:
+                error = _run_error(ErrorCode.LIMIT, retryable=False)
+            except ModelAPIError:
                 new_messages = captured[len(history) :]
-                error = RunError(
-                    code=ErrorCode.PROVIDER, message=f"The model provider failed: {exc}"[:500], retryable=True
-                )
-            except UnexpectedModelBehavior as exc:
+                error = _run_error(ErrorCode.PROVIDER, retryable=True)
+            except UnexpectedModelBehavior:
                 new_messages = captured[len(history) :]
-                error = RunError(
-                    code=ErrorCode.OUTPUT_INVALID,
-                    message=f"Invalid model output: {exc}"[:500],
-                    retryable=True,
-                )
+                error = _run_error(ErrorCode.OUTPUT_INVALID, retryable=True)
     except MissingApiKeyError as exc:
-        error = RunError(code=ErrorCode.PROVIDER, message=str(exc), retryable=False)
-        try:
-            await _write(
-                deps,
-                store.add_event,
-                kind=EventKind.RUN_ERROR.value,
-                status=EventStatus.ERROR.value,
-                started_at=store.now_iso(),
-                error=str(exc),
-            )
-        except store.RunMissingError:
-            pass  # D40: handled below (deps.run_gone)
+        error = RunError(code=ErrorCode.PROVIDER, message=MISSING_KEY_TEXT, retryable=False)
+        await _record_run_error(deps, str(exc))
     except Exception as exc:  # never leave a run in 'running'
         if _run_deleted(exc) or await _db(store.get_run, db_path, run_id) is None:
             deps.run_gone = True
-        error = RunError(
-            code=ErrorCode.INTERNAL, message=f"{type(exc).__name__}: {exc}"[:500], retryable=False
-        )
+        error = _run_error(ErrorCode.INTERNAL, retryable=False)
     if deps.run_gone:
         # D40 (approved, option b): the conversation was deleted mid-run. Its runs and events are gone with
         # it; nothing is written or recreated, and the caller finds no run (HTTP 404).
         return run_id
     if error is not None:
-        evidence = await _db(store.run_evidence_ids, db_path, run_id)
-        status = RunStatus.PARTIAL if evidence else RunStatus.FAILED
+        # Evidence this run produced OR reused (M8b finding: a run whose only tool call was `reused` keeps
+        # that evidence on screen, so it ends partial, not failed).
+        events = await _db(store.list_events, db_path, run_id)
+        status = RunStatus.PARTIAL if presentation.run_result_ids(events) else RunStatus.FAILED
+    usage_json = usage.usage_view(
+        model_id,
+        requests=deps.usage.requests,
+        input_tokens=deps.usage.input_tokens,
+        output_tokens=deps.usage.output_tokens,
+        cache_read_tokens=deps.usage.cache_read_tokens,
+    ).model_dump_json()
     # A delete landing between here and the update leaves finish_run a no-op (0 rows, nothing recreated).
     await _db(
         store.finish_run,

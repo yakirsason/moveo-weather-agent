@@ -322,6 +322,6 @@ def test_d33_clipped_period_in_a_grouped_history(run):
     )
     e1 = evidence(settings, cid, "E1")
     assert (
-        str(e1.columns[0].requested_period.end) == "2026-12-31" and e1.context.period_labels[-1] == "2026-12"
+        str(e1.columns[0].requested_period.end) == "2026-12-31" and e1.context.period_labels[-1] == "Dec 2026"
     )
     assert "PERIOD_CLIPPED" in {lim["code"] for lim in view["limitations"]}

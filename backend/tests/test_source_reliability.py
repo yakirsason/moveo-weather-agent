@@ -305,12 +305,27 @@ async def test_arcgis_client_error_is_rejected_without_retry(db):
     assert exc.value.code == SourceErrorCode.REJECTED and http.attempts == 1
 
 
-async def test_deduplicated_callers_share_one_retry_sequence(db):
-    async def slow_503(request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(0.01)
+async def _two_concurrent_callers(db) -> None:
+    """Two callers ask for the same counties at the same time. Ordering is controlled explicitly: the first
+    request is held in flight until the second caller has reached `dedupe` (each caller first reads the cache
+    in worker threads, so under machine load the second could otherwise arrive after the first caller's
+    whole retry sequence had finished; such calls are not concurrent and are rightly not de-duplicated)."""
+    joined = asyncio.Event()
+
+    async def held_503(request: httpx.Request) -> httpx.Response:
+        await asyncio.wait_for(joined.wait(), timeout=10)
         return httpx.Response(503)
 
-    http, _ = make_http(db, httpx.MockTransport(slow_503))
+    http, _ = make_http(db, httpx.MockTransport(held_503))
+    dedupe, arrivals = http.dedupe, []
+
+    async def observed(key, factory):
+        arrivals.append(key)
+        if len(arrivals) == 2:
+            joined.set()  # the second caller joins before the held first request can answer
+        return await dedupe(key, factory)
+
+    http.dedupe = observed  # type: ignore[method-assign]
     fema = FemaClient(http)
     with record_source_telemetry() as tel:
         results = await asyncio.gather(
@@ -318,6 +333,17 @@ async def test_deduplicated_callers_share_one_retry_sequence(db):
         )
     assert all(isinstance(r, SourceError) for r in results)
     assert http.attempts == 3 and tel.deduplicated == 1 and len(tel.requests) == 1
+
+
+async def test_deduplicated_callers_share_one_retry_sequence(db):
+    await _two_concurrent_callers(db)
+
+
+async def test_deduplicated_callers_stress(db):
+    """The same scenario 50 times: de-duplication is deterministic (a failed fetch caches nothing, so every
+    round starts from the same empty cache)."""
+    for _ in range(50):
+        await _two_concurrent_callers(db)
 
 
 async def test_openmeteo_outage_costs_exactly_three_attempts(db):

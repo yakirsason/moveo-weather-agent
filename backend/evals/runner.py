@@ -224,7 +224,11 @@ def _event_args(payload_json: str | None) -> tuple[str | None, str | None]:
         data = json.loads(payload_json)
     except ValueError:
         return payload_json, None
-    if isinstance(data, dict) and "args" in data and set(data) <= {"args", "warnings", "evidence_id"}:
+    if (
+        isinstance(data, dict)
+        and "args" in data
+        and set(data) <= {"args", "warnings", "evidence_id", "source_requests", "cache"}
+    ):
         reused = data.get("evidence_id")
         return json.dumps(data["args"]), reused if isinstance(reused, str) else None
     return payload_json, None
@@ -323,6 +327,12 @@ def _turn_entry(
         "run_id": view.run_id if view else None,
         "run_status": view.status.value if view else None,
         "error": obs.error or (view.error.message if view and view.error else None),
+        # M5b: the banner message is user-readable; the raw failure is the trace's error events
+        "error_events": [
+            f"{e.kind.value} {e.name or ''}: {e.detail}".replace(" :", ":")
+            for e in (view.trace.events if view else [])
+            if e.status.value in ("error", "failed", "partial") and e.detail
+        ],
         "latency_ms": obs.latency_ms,
         "trace_duration_ms": view.trace.duration_ms if view else None,
         "model_requests": obs.model_requests,

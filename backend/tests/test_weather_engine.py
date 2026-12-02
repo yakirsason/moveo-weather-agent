@@ -156,17 +156,17 @@ def test_monthly_time_series_matches_research_snow_days_by_month() -> None:
     assert m.columns[0].group_by == GroupBy.MONTH
     by_month = [int(r.cells[key].value) for r in m.rows]
     assert by_month == [13, 10, 3, 4, 0, 0, 0, 0, 0, 0, 2, 2]  # research denver_snowfall_2025.json
-    assert [r.period_label for r in m.rows][:2] == ["2025-01", "2025-02"]
+    assert [r.period_label for r in m.rows][:2] == ["Jan 2025", "Feb 2025"]
     assert m.rows[1].cells[key].coverage.expected_days == 28
     assert LimitationCode.DESCRIPTIVE_NOT_TREND in m.limitation_codes
     stats = m.context.period_stats[0]
-    assert (stats.first_label, stats.first, stats.last_label, stats.last) == ("2025-01", 13, "2025-12", 2)
+    assert (stats.first_label, stats.first, stats.last_label, stats.last) == ("Jan 2025", 13, "Dec 2025", 2)
     assert (stats.change, stats.max, stats.max_label, stats.min, stats.min_label) == (
         -11,
         13,
-        "2025-01",
+        "Jan 2025",
         0,
-        "2025-05",
+        "May 2025",
     )
     assert stats.periods_with_value == 12
 

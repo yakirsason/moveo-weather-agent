@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import type { Cell, ResolvedTable } from '../api/client'
-import { componentTitle, subtitleParts } from '../display'
+import { componentTitle, rankText, subtitleParts } from '../display'
 import { isIncompleteCoverage } from '../format'
 import { Breakdown } from './Breakdown'
 import { DataTable } from './DataTable'
@@ -66,6 +66,8 @@ export function ComponentView({ component }: { component: ResolvedTable }) {
   // The unit is said where the values are (axis caption, column header, card), not again in the subtitle.
   const units = [...new Set(component.columns.map((c) => c.unit))].join(', ')
   const meta = subtitleParts(component.subtitle).filter((part) => part !== units)
+  const indexRank = rankText(component.breakdown?.index_rank) // D50: the hub's index rank, from evidence
+  if (indexRank) meta.unshift(`Index rank ${indexRank}`)
   const coverage = coverageNote(component)
   const hasFooter = excluded.length > 0 || notes.length > 0 || coverage != null
 

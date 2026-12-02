@@ -32,6 +32,7 @@ from app.contracts import (
     LimitationView,
     MetricInfo,
     MetricRequest,
+    SourceErrorCode,
     WeatherVariable,
 )
 
@@ -89,8 +90,8 @@ LIMITATION_TEXT: dict[LimitationCode, str] = {
         "are never treated as 0, and affected hubs are not ranked on incomplete data."
     ),
     LimitationCode.NOT_APPLICABLE_HAZARD: (
-        "N/A means FEMA marks the hazard 'Not Applicable' for that county (it is not modelled there). It is "
-        "shown as N/A, never as 0 and never as missing data."
+        "'Not applicable' means FEMA marks the hazard 'Not Applicable' for that county (it is not modelled "
+        "there). It is shown as 'Not applicable', never as 0 and never as missing data."
     ),
     LimitationCode.NOT_COMPARABLE_COVERAGE: (
         "Some hubs have weather values for fewer days of the period than others. Their values are shown with "
@@ -620,3 +621,75 @@ def weather_cell(metric_id: str, weather: DailyWeather | None, start: date, end:
         value_date, value = max(valid, key=lambda dv: (dv[1], -dv[0].toordinal()))
     status = CellStatus.ZERO if value == 0 else CellStatus.VALUE
     return Cell(value=value, status=status, coverage=coverage, value_date=value_date)
+
+
+# =========================================================================== source failures (M5b, QA-17)
+# Readable wording for a per-hub source failure (`Cell.source_error`), shared by the engine's exclusion
+# reasons, the run's source issues, the trace and the CSV. "Source failed (retry later)" must never read like
+# "no data for this period".
+
+SOURCE_NAMES: dict[str, str] = {FEMA_SOURCE: "FEMA National Risk Index", WEATHER_SOURCE: "Open-Meteo"}
+
+SOURCE_ERROR_TEXT: dict[SourceErrorCode, str] = {
+    SourceErrorCode.TIMEOUT: "did not respond in time",
+    SourceErrorCode.RATE_LIMITED: "is limiting the number of requests",
+    SourceErrorCode.UNAVAILABLE: "was temporarily unavailable",
+    SourceErrorCode.REJECTED: "rejected the request",
+    SourceErrorCode.INVALID_RESPONSE: "returned an unusable response",
+    SourceErrorCode.DEADLINE: "could not be asked again within the analysis time limit",
+}
+RETRYABLE_SOURCE_ERRORS = frozenset(
+    {
+        SourceErrorCode.TIMEOUT,
+        SourceErrorCode.RATE_LIMITED,
+        SourceErrorCode.UNAVAILABLE,
+        SourceErrorCode.DEADLINE,
+    }
+)
+
+
+def source_failure_text(code: SourceErrorCode) -> str:
+    """Short readable status of a failed source request, e.g. 'source failed (did not respond in time);
+    try again later'. Used where the cell's source is already clear (a column or row of that source)."""
+    retry = "; try again later" if code in RETRYABLE_SOURCE_ERRORS else ""
+    return f"source failed ({SOURCE_ERROR_TEXT[code]}){retry}"
+
+
+def source_failure_reason(source: str, code: SourceErrorCode) -> str:
+    """Exclusion reason of a hub whose source request failed, e.g. 'unavailable: Open-Meteo did not respond in
+    time; try again later' (never 'no data for the period')."""
+    retry = "; try again later" if code in RETRYABLE_SOURCE_ERRORS else ""
+    return f"unavailable: {SOURCE_NAMES.get(source, source)} {SOURCE_ERROR_TEXT[code]}{retry}"
+
+
+def source_failure_message(source: str, code: SourceErrorCode, hub_names: list[str]) -> str:
+    """One readable sentence for the answer's warning and the trace, e.g. 'Open-Meteo did not respond in time
+    for Denver, CO and Miami, FL. Their values are shown as unavailable; try again later.'"""
+    if len(hub_names) > 1:
+        hubs = f"{', '.join(hub_names[:-1])} and {hub_names[-1]}"
+        whose = "Their values are"
+    else:
+        hubs = hub_names[0] if hub_names else "some hubs"
+        whose = "Its values are"
+    retry = "; try again later" if code in RETRYABLE_SOURCE_ERRORS else ""
+    return (
+        f"{SOURCE_NAMES.get(source, source)} {SOURCE_ERROR_TEXT[code]} for {hubs}. "
+        f"{whose} shown as unavailable{retry}."
+    )
+
+
+def source_of_key(key: str) -> str | None:
+    """Source of a column key (`<metric_id>` or `<metric_id>:<period>`), e.g. for filter columns that are not
+    matrix columns."""
+    definition = REGISTRY.get(key.split(":", 1)[0])
+    return definition.source if definition else None
+
+
+# Readable cell statuses for CSV lines and exclusion reasons (QA-18, D51); the UI uses the same words.
+CELL_STATUS_TEXT: dict[str, str] = {
+    CellStatus.VALUE: "Value",
+    CellStatus.ZERO: "Zero",
+    CellStatus.NOT_APPLICABLE: "Not applicable",
+    CellStatus.INSUFFICIENT_DATA: "Insufficient data",
+    CellStatus.UNAVAILABLE: "Unavailable",
+}

@@ -1,8 +1,17 @@
 import type { ReactNode } from 'react'
-import type { LimitationView, RunView, SourceRef, TraceEvent } from '../api/client'
+import type { LimitationView, SourceRef } from '../api/client'
 
-/** A quiet disclosure row: chevron, title and a muted count, opening to an indented panel. */
-function Section({ title, meta, children }: { title: string; meta?: string; children: ReactNode }) {
+/** A quiet disclosure row: chevron, title and a muted count, opening to an indented panel. Shared by
+ * Sources, Limitations and the Analysis trace. */
+export function Section({
+  title,
+  meta,
+  children,
+}: {
+  title: string
+  meta?: string
+  children: ReactNode
+}) {
   return (
     <details className="group text-body text-ink-2">
       <summary className="flex w-fit cursor-pointer select-none items-center gap-1.5 rounded-control py-1 pr-2 text-meta text-muted hover:text-ink">
@@ -70,45 +79,6 @@ export function LimitationsPanel({ limitations }: { limitations: LimitationView[
           <li key={l.code}>{l.text}</li>
         ))}
       </ul>
-    </Section>
-  )
-}
-
-function eventLabel(e: TraceEvent): string {
-  return `${e.kind.replace('_', ' ')}${e.name ? ` ${e.name}` : ''}`
-}
-
-/** Analysis Trace: ordered events with status and duration, plus usage. A technical log, so it keeps the
- * monospace face; anything other than ok is marked with a warning colour and its status word. */
-export function TracePanel({ run }: { run: RunView }) {
-  const events = run.trace?.events ?? []
-  if (events.length === 0) return null
-  const usage = run.trace?.usage
-  const duration = run.trace?.duration_ms
-  return (
-    <Section
-      title="Analysis trace"
-      meta={`${events.length} steps${duration != null ? `, ${(duration / 1000).toFixed(1)} s` : ''}`}
-    >
-      <ol className="space-y-1 py-1 font-mono text-caption">
-        {events.map((e) => (
-          <li key={e.seq} className={e.status === 'ok' ? 'text-ink-2' : 'text-warn'}>
-            {e.seq}. {eventLabel(e)} · {e.status}
-            {e.evidence_id ? ` → ${e.evidence_id}` : ''}
-            {e.duration_ms != null ? ` · ${e.duration_ms} ms` : ''}
-            {e.detail && e.status !== 'ok' && (
-              <span className="block pl-4 whitespace-pre-wrap text-muted">{e.detail}</span>
-            )}
-          </li>
-        ))}
-      </ol>
-      {usage && (
-        <p className="mt-2 text-caption text-muted">
-          {usage.model_id} · {usage.requests} model requests · {usage.input_tokens} in /{' '}
-          {usage.output_tokens} out tokens
-          {usage.cost_usd != null && ` · $${usage.cost_usd.toFixed(4)}`}
-        </p>
-      )}
     </Section>
   )
 }

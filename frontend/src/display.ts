@@ -2,7 +2,7 @@
 // are formatted only by `format.ts`. Column labels arrive from the backend as "<metric> — <period label>"
 // (D35, engine.weather_column) together with the structured period, so the UI can show the metric and a
 // readable period separately (e.g. "Snow days" + "1 Jan – 1 Dec 2026" instead of "2026-01-01..2026-12-01").
-import type { ResolvedColumn, ResolvedTable } from './api/client'
+import type { ResolvedColumn, ResolvedTable, Schemas } from './api/client'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const LABEL_SEPARATOR = ' — '
@@ -124,4 +124,11 @@ export function niceTicks(min: number, max: number, target = 5): number[] {
   const ticks: number[] = []
   for (let v = start; v <= end + step / 2; v += step) ticks.push(Number(v.toPrecision(12)))
   return ticks
+}
+
+/** D50: "#1 of 8" (or "#2 of 8, tied") for a rank among hubs; the rank and its denominator come from the
+ * evidence context, never computed here. Null when the hub has no comparable value. */
+export function rankText(rank: Schemas['RankAmongHubs'] | null | undefined): string | null {
+  if (!rank || rank.rank == null) return null
+  return `#${rank.rank} of ${rank.of}${rank.tied_with?.length ? ', tied' : ''}`
 }

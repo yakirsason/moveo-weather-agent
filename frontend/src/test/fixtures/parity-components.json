@@ -1,6 +1,7 @@
 [
   {
     "axis_label": "Hub",
+    "breakdown": null,
     "cards": [],
     "columns": [
       {
@@ -37,6 +38,7 @@
         "cells": {
           "aggregate_building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.1894784115786227,
             "value_date": null
@@ -55,6 +57,7 @@
         "cells": {
           "aggregate_building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.16371354366511184,
             "value_date": null
@@ -73,6 +76,7 @@
         "cells": {
           "aggregate_building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.14186180460779274,
             "value_date": null
@@ -91,6 +95,7 @@
         "cells": {
           "aggregate_building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.30000000000000004,
             "value_date": null
@@ -109,6 +114,7 @@
         "cells": {
           "aggregate_building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 1e-07,
             "value_date": null
@@ -127,6 +133,7 @@
         "cells": {
           "aggregate_building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "zero",
             "value": 0.0,
             "value_date": null
@@ -149,6 +156,7 @@
   },
   {
     "axis_label": "Hub",
+    "breakdown": null,
     "cards": [],
     "columns": [
       {
@@ -193,18 +201,21 @@
         "cells": {
           "building_loss_rate:HRCN": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.08069312333480552,
             "value_date": null
           },
           "building_loss_rate:IFLD": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.012345678901234,
             "value_date": null
           },
           "hazard_frequency:HRCN": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.6,
             "value_date": null
@@ -223,18 +234,21 @@
         "cells": {
           "building_loss_rate:HRCN": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.05102848699428368,
             "value_date": null
           },
           "building_loss_rate:IFLD": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.11,
             "value_date": null
           },
           "hazard_frequency:HRCN": {
             "coverage": null,
+            "source_error": null,
             "status": "not_applicable",
             "value": null,
             "value_date": null
@@ -257,6 +271,7 @@
   },
   {
     "axis_label": "Period",
+    "breakdown": null,
     "cards": [],
     "columns": [
       {
@@ -289,6 +304,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "value",
             "value": 100.0,
             "value_date": null
@@ -310,6 +326,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "value",
             "value": 103.25,
             "value_date": null
@@ -331,6 +348,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "value",
             "value": 106.5,
             "value_date": null
@@ -352,6 +370,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "value",
             "value": 109.75,
             "value_date": null
@@ -373,6 +392,7 @@
               "expected_days": 365,
               "valid_days": 360
             },
+            "source_error": null,
             "status": "value",
             "value": 113.0,
             "value_date": null
@@ -394,6 +414,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "zero",
             "value": 0.0,
             "value_date": null
@@ -415,6 +436,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "zero",
             "value": 0.0,
             "value_date": null
@@ -436,6 +458,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "zero",
             "value": 0.0,
             "value_date": null
@@ -457,6 +480,7 @@
               "expected_days": 365,
               "valid_days": 365
             },
+            "source_error": null,
             "status": "zero",
             "value": 0.0,
             "value_date": null
@@ -478,6 +502,7 @@
               "expected_days": 365,
               "valid_days": 360
             },
+            "source_error": null,
             "status": "zero",
             "value": 0.0,
             "value_date": null
@@ -506,6 +531,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "value",
               "value": 100.0,
               "value_date": null
@@ -518,6 +544,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "value",
               "value": 103.25,
               "value_date": null
@@ -530,6 +557,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "value",
               "value": 106.5,
               "value_date": null
@@ -542,6 +570,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "value",
               "value": 109.75,
               "value_date": null
@@ -554,6 +583,7 @@
                 "expected_days": 365,
                 "valid_days": 360
               },
+              "source_error": null,
               "status": "value",
               "value": 113.0,
               "value_date": null
@@ -574,6 +604,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "zero",
               "value": 0.0,
               "value_date": null
@@ -586,6 +617,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "zero",
               "value": 0.0,
               "value_date": null
@@ -598,6 +630,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "zero",
               "value": 0.0,
               "value_date": null
@@ -610,6 +643,7 @@
                 "expected_days": 365,
                 "valid_days": 365
               },
+              "source_error": null,
               "status": "zero",
               "value": 0.0,
               "value_date": null
@@ -622,6 +656,7 @@
                 "expected_days": 365,
                 "valid_days": 360
               },
+              "source_error": null,
               "status": "zero",
               "value": 0.0,
               "value_date": null
@@ -631,12 +666,66 @@
         ]
       }
     ],
-    "subtitle": "cm | 2021-01-01 to 2025-12-31 | by year | Open-Meteo ERA5 December 2025",
+    "subtitle": "cm | 2021-01-01 to 2025-12-31 | by year | Open-Meteo ERA5",
     "title": "Total snowfall",
     "type": "line_chart"
   },
   {
     "axis_label": "Hazard",
+    "breakdown": {
+      "category_totals": {},
+      "dominant": {
+        "hazard": "IFLD",
+        "share": 0.6174
+      },
+      "hazards": {
+        "CWAV": {
+          "rank": {
+            "of": 7,
+            "rank": null,
+            "tied_with": []
+          },
+          "share": null
+        },
+        "HRCN": {
+          "rank": {
+            "of": 8,
+            "rank": 2,
+            "tied_with": []
+          },
+          "share": 0.2692
+        },
+        "IFLD": {
+          "rank": {
+            "of": 8,
+            "rank": 1,
+            "tied_with": []
+          },
+          "share": 0.6174
+        },
+        "TRND": {
+          "rank": {
+            "of": 8,
+            "rank": 5,
+            "tied_with": []
+          },
+          "share": 0.0211
+        }
+      },
+      "hub_id": "houston",
+      "index": {
+        "coverage": null,
+        "source_error": null,
+        "status": "value",
+        "value": 0.1894784115786227,
+        "value_date": null
+      },
+      "index_rank": {
+        "of": 8,
+        "rank": 1,
+        "tied_with": []
+      }
+    },
     "cards": [],
     "columns": [
       {
@@ -664,6 +753,7 @@
         "cells": {
           "building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.117,
             "value_date": null
@@ -682,6 +772,7 @@
         "cells": {
           "building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.051,
             "value_date": null
@@ -700,6 +791,7 @@
         "cells": {
           "building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "value",
             "value": 0.004,
             "value_date": null
@@ -718,6 +810,7 @@
         "cells": {
           "building_loss_rate": {
             "coverage": null,
+            "source_error": null,
             "status": "insufficient_data",
             "value": null,
             "value_date": null
@@ -743,6 +836,7 @@
           {
             "cell": {
               "coverage": null,
+              "source_error": null,
               "status": "value",
               "value": 0.117,
               "value_date": null
@@ -752,6 +846,7 @@
           {
             "cell": {
               "coverage": null,
+              "source_error": null,
               "status": "value",
               "value": 0.051,
               "value_date": null
@@ -761,6 +856,7 @@
           {
             "cell": {
               "coverage": null,
+              "source_error": null,
               "status": "value",
               "value": 0.004,
               "value_date": null
@@ -770,6 +866,7 @@
           {
             "cell": {
               "coverage": null,
+              "source_error": null,
               "status": "insufficient_data",
               "value": null,
               "value_date": null

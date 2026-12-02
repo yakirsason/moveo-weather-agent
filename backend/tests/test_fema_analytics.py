@@ -325,7 +325,7 @@ def test_filter_by_fema_threshold_excludes_with_reasons(hubs, data):
     assert {e.hub_id for e in m.excluded} == {e["hub_id"] for e in expected_excluded}
     assert 0 < len(m.excluded) < len(hubs)
     for e in m.excluded:
-        assert re.fullmatch(r"\d+(\.\d+)?(e-\d+)? building loss rate \(HAIL\), not > 0\.02", e.reason), (
+        assert re.fullmatch(r"\d+(\.\d+)?(e-\d+)? building loss rate \(Hail\), not > 0\.02", e.reason), (
             e.reason
         )
     # The filter column is part of the matrix and shown for the kept hubs.
@@ -351,7 +351,7 @@ def test_filter_on_not_applicable_excludes_never_zero(hubs, data):
     m = _rank(AGG, hubs, data, filters=[flt])
     excluded = {e.hub_id: e.reason for e in m.excluded}
     assert set(excluded) == {"denver", "minneapolis"}
-    assert excluded["denver"] == "not applicable hazard frequency (HRCN), not >= 0"
+    assert excluded["denver"] == "not applicable hazard frequency (Hurricane), not >= 0"
     assert len(m.rows) == 6
 
 
@@ -379,7 +379,9 @@ def test_multiple_filters_first_failure_is_the_reason_and_limit_applies_after(hu
             1
         ]
         if golden_suffix.startswith("building loss rate,"):
-            golden_suffix = golden_suffix.replace("building loss rate,", "building loss rate (IFLD),", 1)
+            golden_suffix = golden_suffix.replace(
+                "building loss rate,", "building loss rate (Inland Flooding),", 1
+            )
         assert e.reason.split(" ", 1)[1] == golden_suffix
     # Only one column for a metric used both as ranking metric and filter.
     assert [c.key for c in m.columns] == ["aggregate_building_loss_rate", "building_loss_rate:IFLD"]
@@ -394,12 +396,12 @@ def test_insufficient_data_filter_value_is_excluded_not_zero(hubs, data):
     flt = MetricFilter(metric=MetricRequest(metric_id="building_loss_rate", hazard="TRND"), op="lt", value=1)
     m = _rank(AGG, hubs, patched, filters=[flt])
     assert {e.hub_id: e.reason for e in m.excluded} == {
-        "dallas": "insufficient data building loss rate (TRND), not < 1"
+        "dallas": "insufficient data building loss rate (Tornado), not < 1"
     }
     assert LimitationCode.INCOMPLETE_DATA in m.limitation_codes
     # The index itself is incomplete for Dallas: unranked and excluded, never 0.
     m2 = _rank(AGG, hubs, patched)
-    assert {e.hub_id for e in m2.excluded} == {"dallas"} and "insufficient_data" in m2.excluded[0].reason
+    assert {e.hub_id for e in m2.excluded} == {"dallas"} and "insufficient data" in m2.excluded[0].reason
 
 
 def test_comparison_filters_and_unavailable_rows(hubs, data):

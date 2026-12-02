@@ -10,12 +10,33 @@
         "title": "CandidateKind",
         "type": "string"
       },
+      "Category": {
+        "enum": [
+          "Winter",
+          "Flood",
+          "Hurricane",
+          "Severe Storm",
+          "Heat"
+        ],
+        "title": "Category",
+        "type": "string"
+      },
       "Cell": {
         "properties": {
           "coverage": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Coverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceErrorCode"
               },
               {
                 "type": "null"
@@ -323,6 +344,25 @@
         "title": "Dimension",
         "type": "string"
       },
+      "DominantHazard": {
+        "properties": {
+          "hazard": {
+            "$ref": "#/components/schemas/HazardCode"
+          },
+          "share": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hazard",
+          "share"
+        ],
+        "title": "DominantHazard",
+        "type": "object"
+      },
       "ErrorCode": {
         "enum": [
           "DEADLINE",
@@ -351,7 +391,9 @@
           "ok",
           "rejected",
           "error",
-          "reused"
+          "reused",
+          "partial",
+          "failed"
         ],
         "title": "EventStatus",
         "type": "string"
@@ -412,6 +454,34 @@
         ],
         "title": "HazardCode",
         "type": "string"
+      },
+      "HazardStanding": {
+        "description": "[D50] One hazard of a hub breakdown, copied from `HubBreakdownContext` (never recomputed).",
+        "properties": {
+          "rank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RankAmongHubs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          }
+        },
+        "title": "HazardStanding",
+        "type": "object"
       },
       "HealthResponse": {
         "properties": {
@@ -922,6 +992,40 @@
         "title": "PeriodRange",
         "type": "object"
       },
+      "RankAmongHubs": {
+        "description": "Competition rank (1, 2, 2, 4) of one hub among the hubs that have a comparable value.",
+        "properties": {
+          "of": {
+            "minimum": 0.0,
+            "title": "Of",
+            "type": "integer"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "tied_with": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tied With",
+            "type": "array"
+          }
+        },
+        "required": [
+          "of"
+        ],
+        "title": "RankAmongHubs",
+        "type": "object"
+      },
       "RenameConversationRequest": {
         "additionalProperties": false,
         "properties": {
@@ -991,6 +1095,70 @@
           "selection_required"
         ],
         "title": "ResolveHubResponse",
+        "type": "object"
+      },
+      "ResolvedBreakdown": {
+        "description": "[D50, QA-16] The breakdown context shown with a `hub_breakdown` component, so every rank and share the\nanswer may cite is visible and verifiable. Copied exactly from `HubBreakdownContext`.",
+        "properties": {
+          "category_totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Cell"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "title": "Category Totals",
+            "type": "object"
+          },
+          "dominant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DominantHazard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hazards": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HazardStanding"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/HazardCode"
+            },
+            "title": "Hazards",
+            "type": "object"
+          },
+          "hub_id": {
+            "title": "Hub Id",
+            "type": "string"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cell"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "index_rank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RankAmongHubs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hub_id"
+        ],
+        "title": "ResolvedBreakdown",
         "type": "object"
       },
       "ResolvedColumn": {
@@ -1151,6 +1319,16 @@
               }
             ],
             "title": "Axis Label"
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResolvedBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cards": {
             "items": {
@@ -1362,6 +1540,13 @@
             "title": "Seq",
             "type": "integer"
           },
+          "source_issues": {
+            "items": {
+              "$ref": "#/components/schemas/SourceIssue"
+            },
+            "title": "Source Issues",
+            "type": "array"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SourceRef"
@@ -1395,6 +1580,63 @@
           "status"
         ],
         "title": "RunView",
+        "type": "object"
+      },
+      "SourceErrorCode": {
+        "description": "Why a source request failed (docs/architecture.md \u00a75.6). Run-level mapping: SOURCE_DEADLINE ->\n`ErrorCode.DEADLINE`; any other source failure is row-level (`unavailable`), never a run error.",
+        "enum": [
+          "SOURCE_TIMEOUT",
+          "SOURCE_RATE_LIMITED",
+          "SOURCE_UNAVAILABLE",
+          "SOURCE_REJECTED",
+          "SOURCE_INVALID_RESPONSE",
+          "SOURCE_DEADLINE"
+        ],
+        "title": "SourceErrorCode",
+        "type": "string"
+      },
+      "SourceIssue": {
+        "description": "[M5b, QA-17] A source that failed for some hubs of the evidence shown: those cells are `unavailable`\nwith `Cell.source_error`. Derived from the stored evidence, so it also holds for reused evidence.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/SourceErrorCode"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "hubs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hubs",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "code",
+          "hubs",
+          "evidence_ids",
+          "retryable",
+          "message"
+        ],
+        "title": "SourceIssue",
         "type": "object"
       },
       "SourceRef": {
@@ -1448,8 +1690,178 @@
         "title": "SourceRef",
         "type": "object"
       },
+      "SourceRequestTelemetry": {
+        "description": "One logical source request (all of its attempts).",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "retries": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRetry"
+            },
+            "title": "Retries",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "url",
+          "started_at",
+          "duration_ms",
+          "attempts",
+          "ok"
+        ],
+        "title": "SourceRequestTelemetry",
+        "type": "object"
+      },
+      "SourceRetry": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SourceErrorCode"
+          },
+          "wait_ms": {
+            "title": "Wait Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt",
+          "reason",
+          "detail",
+          "wait_ms"
+        ],
+        "title": "SourceRetry",
+        "type": "object"
+      },
+      "TraceCache": {
+        "description": "[M5b, QA-13] How a tool's source data was obtained: cache lookups by outcome, plus requests that joined\nan identical in-flight request.",
+        "properties": {
+          "deduplicated": {
+            "default": 0,
+            "title": "Deduplicated",
+            "type": "integer"
+          },
+          "expired": {
+            "default": 0,
+            "title": "Expired",
+            "type": "integer"
+          },
+          "hits": {
+            "default": 0,
+            "title": "Hits",
+            "type": "integer"
+          },
+          "misses": {
+            "default": 0,
+            "title": "Misses",
+            "type": "integer"
+          },
+          "stale_served": {
+            "default": 0,
+            "title": "Stale Served",
+            "type": "integer"
+          }
+        },
+        "title": "TraceCache",
+        "type": "object"
+      },
       "TraceEvent": {
         "properties": {
+          "arguments": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arguments"
+          },
+          "cache": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceCache"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "detail": {
             "anyOf": [
               {
@@ -1483,6 +1895,17 @@
             ],
             "title": "Evidence Id"
           },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
           "kind": {
             "$ref": "#/components/schemas/EventKind"
           },
@@ -1497,9 +1920,27 @@
             ],
             "title": "Name"
           },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
           "seq": {
             "title": "Seq",
             "type": "integer"
+          },
+          "source_requests": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRequestTelemetry"
+            },
+            "title": "Source Requests",
+            "type": "array"
           },
           "started_at": {
             "anyOf": [
@@ -1515,6 +1956,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [

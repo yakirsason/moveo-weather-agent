@@ -420,10 +420,12 @@ def add_evidence(
     request_key: str,
     summary: str,
     result_json_for: Callable[[str], str],
+    status: str = "ok",
 ) -> str:
-    """Store a successful tool result as immutable evidence; assigns the next conversation-scoped E#.
+    """Store a tool result as immutable evidence; assigns the next conversation-scoped E#.
 
-    `result_json_for(evidence_id)` renders the stored result so it embeds its own id.
+    `result_json_for(evidence_id)` renders the stored result so it embeds its own id. `status` is 'ok', or
+    [M5b] 'partial' / 'failed' when a source failed for some or all hubs (such evidence is never reused).
     """
     with connect(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -438,13 +440,14 @@ def add_evidence(
             "INSERT INTO run_events (id, run_id, conversation_id, seq, kind, name, status, started_at,"
             " duration_ms,"
             " payload_json, evidence_id, request_key, result_json, summary)"
-            " VALUES (?, ?, ?, ?, 'tool_call', ?, 'ok', ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, 'tool_call', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 uuid.uuid4().hex,
                 run_id,
                 conversation_id,
                 seq,
                 name,
+                status,
                 started_at,
                 duration_ms,
                 payload_json,
@@ -459,11 +462,13 @@ def add_evidence(
 
 
 def find_reusable(db_path: Path, conversation_id: str, request_key: str) -> tuple[str, str] | None:
-    """(evidence_id, result_json) of an identical earlier request in this conversation, if any."""
+    """(evidence_id, result_json) of an identical earlier request in this conversation, if any. [M5b] Only
+    complete results are reused: evidence whose source failed for some hubs ('partial' / 'failed') is fetched
+    again, so "try again later" can succeed (D27: compatible results are reused)."""
     with connect(db_path) as conn:
         r = conn.execute(
             "SELECT evidence_id, result_json FROM run_events WHERE conversation_id = ? AND request_key = ?"
-            " AND evidence_id IS NOT NULL ORDER BY seq LIMIT 1",
+            " AND evidence_id IS NOT NULL AND status = 'ok' ORDER BY seq LIMIT 1",
             (conversation_id, request_key),
         ).fetchone()
     return (r[0], r[1]) if r else None

@@ -117,6 +117,9 @@ def allowed_from(
             allowed.add(*_numbers_in(DATE_RE.sub(" ", f"{column.label} {column.unit}")))
             if column.period is not None:
                 allowed.add((column.period.end - column.period.start).days + 1)
+            for rng in (column.period, column.requested_period):  # D51: "1 Jan – 1 Dec 2026" in prose
+                if rng is not None:
+                    allowed.add(rng.start.day, rng.end.day, rng.start.year, rng.end.year)
         for row in m.rows:
             for cell in row.cells.values():
                 _add_cell(allowed, cell)

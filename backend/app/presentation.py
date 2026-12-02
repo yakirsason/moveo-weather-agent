@@ -12,11 +12,14 @@ import csv
 import io
 import json
 import math
+import re
 import sqlite3
+from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import quote
 
 from app import metrics, store
@@ -26,13 +29,19 @@ from app.contracts import (
     ChartSeries,
     Column,
     ConversationDetail,
+    EventKind,
+    EventStatus,
     Exclusion,
+    HazardStanding,
+    HubBreakdownContext,
     LimitationCode,
     LimitationView,
     Matrix,
     MatrixKind,
     MetricCard,
+    RankAmongHubs,
     RankingContext,
+    ResolvedBreakdown,
     ResolvedColumn,
     ResolvedRow,
     ResolvedTable,
@@ -40,9 +49,13 @@ from app.contracts import (
     RunError,
     RunStatus,
     RunView,
+    SourceErrorCode,
+    SourceIssue,
     SourceRef,
+    SourceRequestTelemetry,
     TableComponent,
     TimeSeriesContext,
+    TraceCache,
     TraceEvent,
     TraceView,
     UsageView,
@@ -83,10 +96,9 @@ def display_text(value: float | None, status: str, unit: str, decimals: int) -> 
     return f"{value:,.{decimals}f}"
 
 
-CSV_FIELDS = (
+CSV_FIELDS = (  # QA-18 / D39: readable labels in data rows; machine keys only in the "#" header lines
     "rank",
-    "hub_id",
-    "hub_name",
+    "hub",
     "hazard",
     "period",
     "metric",
@@ -96,7 +108,10 @@ CSV_FIELDS = (
     "valid_days",
     "expected_days",
     "value_date",
+    "share_of_index",  # D50: hub breakdown, loss-rate lines: the hazard's share of the hub's index (0..1)
+    "rank_among_hubs",  # D50: hub breakdown, loss-rate lines: e.g. "1 of 8"
 )
+BREAKDOWN_RANKED_COLUMN = "building_loss_rate"  # hazard ranks and shares are about the loss rate
 
 
 class RunNotFoundError(LookupError):
@@ -298,6 +313,24 @@ def _cards(columns: list[Column], rows: list[Row]) -> list[MetricCard]:
     ]
 
 
+def resolved_breakdown(matrix: Matrix) -> ResolvedBreakdown | None:
+    """D50: the hub breakdown's index, ranks and shares, copied from the stored context (never computed)."""
+    ctx = matrix.context
+    if not isinstance(ctx, HubBreakdownContext):
+        return None
+    hazards = list(
+        dict.fromkeys([*(r.hazard for r in matrix.rows if r.hazard), *ctx.shares, *ctx.hazard_ranks])
+    )
+    return ResolvedBreakdown(
+        hub_id=ctx.hub_id,
+        index=ctx.index,
+        index_rank=ctx.index_rank,
+        dominant=ctx.dominant,
+        hazards={h: HazardStanding(share=ctx.shares.get(h), rank=ctx.hazard_ranks.get(h)) for h in hazards},
+        category_totals=dict(ctx.category_totals),
+    )
+
+
 def csv_url(conversation_id: str, component: TableComponent) -> str:
     view = component.model_dump_json(exclude_none=True)
     return (
@@ -347,6 +380,7 @@ def resolve_component(
         cards=cards,
         notes=notes,
         csv_url=csv_url(conversation_id, component) if conversation_id else None,
+        breakdown=resolved_breakdown(matrix),
     )
 
 
@@ -354,28 +388,52 @@ def resolve_component(
 
 
 def _csv_value(value: float | None) -> str:
-    # repr() is the shortest text that parses back to the identical float (JS Number() included), so
-    # formatting the exported value with the shared UI formatter gives exactly the displayed value.
-    return "" if value is None else repr(float(value))
+    """Full precision as a plain decimal (QA-18: never scientific notation). The digits are those of repr(),
+    the shortest text that parses back to the identical float (JS Number() included), so formatting the
+    exported value with the shared UI formatter gives exactly the displayed value."""
+    if value is None:
+        return ""
+    text = format(Decimal(repr(float(value))), "f")
+    return text
+
+
+def csv_status(status: str, source_error: SourceErrorCode | None = None) -> str:
+    """Readable status of a CSV line (QA-18): 'Value', 'Zero', 'Not applicable', 'Insufficient data',
+    'Unavailable', or 'Unavailable: source failed (...); try again later' after a failed source request."""
+    text = metrics.CELL_STATUS_TEXT[status]
+    if source_error is not None:
+        return f"{text}: {metrics.source_failure_text(source_error)}"
+    return text
+
+
+def _source_text(column: Column) -> str:
+    """'FEMA NRI December 2025', 'Open-Meteo ERA5' (the version is not repeated when the name has it)."""
+    version = column.dataset_version
+    if not version:
+        return column.source
+    return column.source if version in column.source else f"{column.source} {version}"
 
 
 def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
     """The same resolved rows and columns the component shows, one line per (row, column), at full
-    precision with unit and status columns. Comment lines carry the evidence id, versions, periods and
-    attribution."""
+    precision with unit and status columns. Data rows carry readable labels only (hub names, hazard names,
+    readable statuses); comment lines carry the machine keys, evidence id, versions, periods and attribution
+    (D39, QA-18)."""
     columns, rows, excluded = _apply_view(matrix, component)
     eid = matrix.evidence_id or component.evidence_id
+    names = {h.hub_id: h.name for h in matrix.hub_snapshots} | {r.hub_id: r.hub_name for r in matrix.rows}
     out = io.StringIO()
     out.write(f"# Evidence {eid} ({matrix.kind.value}) generated {matrix.generated_at.isoformat()}\n")
     for c in columns:
         period = f"{c.period.start.isoformat()} to {c.period.end.isoformat()}" if c.period else "n/a"
-        version = c.dataset_version or "n/a"
         digits = SIGNIFICANT_DIGITS_BY_UNIT.get(c.unit)
         display = f"{digits} significant digits" if digits else f"{c.decimals} decimals"
         out.write(
-            f"# Column {c.key}: {c.label} [{c.unit}] | source {c.source} {version} | period {period}"
+            f"# Column {c.key}: {c.label} [{c.unit}] | source {_source_text(c)} | period {period}"
             f" | displayed with {display}\n"
         )
+    for hub_id in dict.fromkeys([*(r.hub_id for r in rows), *(e.hub_id for e in excluded)]):
+        out.write(f"# Hub {hub_id}: {names.get(hub_id, hub_id)}\n")
     for s in matrix.sources:
         accessed = s.accessed_at.isoformat() if s.accessed_at else "n/a"
         out.write(
@@ -383,31 +441,57 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
         )
         out.write(f"# Attribution: {s.attribution_text}\n")
     for e in excluded:
-        out.write(f"# Excluded {e.hub_id}: {e.reason}\n")
+        out.write(f"# Excluded {names.get(e.hub_id, e.hub_id)}: {e.reason}\n")
+    breakdown = resolved_breakdown(matrix)
+    if breakdown is not None:
+        out.write(_breakdown_header(breakdown, names.get(breakdown.hub_id, breakdown.hub_id)))
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(CSV_FIELDS)
     for r in rows:
+        standing = None
+        if breakdown is not None and r.hazard is not None:
+            standing = breakdown.hazards.get(r.hazard)
         for c in columns:
             cell = r.cells.get(c.key)
             if cell is None:
                 continue
+            ranked = standing if c.key == BREAKDOWN_RANKED_COLUMN else None
             writer.writerow(
                 (
                     "" if r.rank is None else r.rank,
-                    r.hub_id,
                     r.hub_name,
-                    r.hazard.value if r.hazard else "",
+                    metrics.HAZARD_LABELS[r.hazard] if r.hazard else "",
                     r.period_label or "",
                     c.label,  # D35: readable label; the machine key is in the "# Column" header line
                     c.unit,
                     _csv_value(cell.value),
-                    cell.status.value,
+                    csv_status(cell.status.value, cell.source_error),
                     "" if cell.coverage is None else cell.coverage.valid_days,
                     "" if cell.coverage is None else cell.coverage.expected_days,
                     "" if cell.value_date is None else cell.value_date.isoformat(),
+                    _csv_value(ranked.share) if ranked else "",
+                    _rank_text(ranked.rank) if ranked else "",
                 )
             )
     return out.getvalue()
+
+
+def _rank_text(rank: RankAmongHubs | None) -> str:
+    return "" if rank is None or rank.rank is None else f"{rank.rank} of {rank.of}"
+
+
+def _breakdown_header(breakdown: ResolvedBreakdown, hub_name: str) -> str:
+    """D50: the hub's building-loss index and its rank among the active hubs, as a header line."""
+    index = breakdown.index
+    if index is not None and index.value is not None:
+        value = f"{_csv_value(index.value)} %/yr"
+    elif index is not None:
+        value = csv_status(index.status.value, index.source_error)
+    else:
+        value = "Unavailable"
+    rank = _rank_text(breakdown.index_rank)
+    suffix = f" | rank {rank} among active hubs" if rank else ""
+    return f"# Building-loss index of {hub_name}: {value}{suffix}\n"
 
 
 def evidence_csv(db_path: Path, conversation_id: str, component: TableComponent) -> str | None:
@@ -442,21 +526,51 @@ _LIMITATION_PHRASES: dict[LimitationCode, tuple[str, ...]] = {
     LimitationCode.DESCRIPTIVE_NOT_TREND: ("descriptive", "not a trend", "established trend"),
     LimitationCode.MODELLED_WEATHER: ("era5", "reanalysis", "station"),
     LimitationCode.PARTIAL_COVERAGE: ("coverage", "missing days", "not yet available"),
+    # M5b (QA-05): codes added after M6
+    LimitationCode.NOT_APPLICABLE_HAZARD: ("not applicable",),
+    LimitationCode.NOT_COMPARABLE_COVERAGE: ("not comparable", "fewer days", "not ranked"),
+    LimitationCode.PERIOD_CLIPPED: ("clipped", "effective period", "beyond the latest available"),
+    LimitationCode.COUNTY_DOLLAR_SCALE: ("scale with", "county size", "large counties"),
+    LimitationCode.FREQUENCY_BASIS_DIFFERS: ("hazard-specific unit", "across hazards", "record period"),
 }
+_WORD = re.compile(r"[a-z0-9%]+(?:[-'][a-z0-9]+)*")
+_STOP = frozenset(
+    "the a an and or of to in on for is are be it its this that these those with as by not no from at than "
+    "only may can was were has have values value data".split()
+)
+
+
+def _norm(text: str) -> str:
+    return " ".join(_WORD.findall(text.lower()))
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in _WORD.findall(text.lower()) if w not in _STOP and len(w) > 2}
+
+
+def _restates(caveat: str, limitation: str) -> bool:
+    """QA-05: the caveat repeats the limitation: one contains the other, the texts are near-identical, or
+    nearly every content word of the caveat appears in the limitation."""
+    c, lim = _norm(caveat), _norm(limitation)
+    if not c:
+        return True
+    if c in lim or lim in c or SequenceMatcher(None, c, lim).ratio() > 0.75:
+        return True
+    words = _content_words(caveat)
+    return len(words) >= 4 and len(words & _content_words(limitation)) >= 0.8 * len(words)
 
 
 def dedupe_caveats(caveats: list[str], limitations: list[LimitationView]) -> list[str]:
-    """Drop caveats that repeat a shown limitation (by its code's key phrases or near-identical text) or
-    another caveat. Caveats about anything else are kept as written."""
+    """Drop caveats that repeat a shown limitation (by its code's key phrases, containment, near-identical
+    text or near-complete word overlap) or another caveat. Caveats about anything else are kept as written."""
     shown = {lim.code for lim in limitations}
-    texts = [lim.text.lower() for lim in limitations]
     kept: list[str] = []
     for caveat in caveats:
         low = caveat.lower()
         repeats_limitation = any(
             phrase in low for code in shown for phrase in _LIMITATION_PHRASES.get(code, ())
-        ) or any(SequenceMatcher(None, low, t).ratio() > 0.75 for t in texts)
-        if not repeats_limitation and low not in (k.lower() for k in kept):
+        ) or any(_restates(caveat, lim.text) for lim in limitations)
+        if not repeats_limitation and not any(_restates(caveat, k) and _restates(k, caveat) for k in kept):
             kept.append(caveat)
     return kept
 
@@ -480,6 +594,82 @@ def _limitations(matrices: list[Matrix]) -> list[LimitationView]:
     return [LimitationView(code=c, text=metrics.LIMITATION_TEXT[c]) for c in codes]
 
 
+def run_result_ids(events: Sequence[sqlite3.Row]) -> list[str]:
+    """Evidence ids a run produced or reused, in event order (no duplicates). A `reused` tool event points at
+    earlier evidence through its payload (traceable reuse, M4b)."""
+    ids: list[str] = []
+    for e in events:
+        eid = e["evidence_id"]
+        if eid is None and e["status"] == EventStatus.REUSED.value and e["payload_json"]:
+            eid = json.loads(e["payload_json"]).get("evidence_id")
+        if eid and eid not in ids:
+            ids.append(eid)
+    return ids
+
+
+def _compact(value: Any) -> Any:
+    """Arguments without null fields (what the model actually set), for a readable trace."""
+    if isinstance(value, dict):
+        return {k: _compact(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_compact(v) for v in value]
+    return value
+
+
+def _model_detail(payload: dict[str, Any]) -> str | None:
+    calls = [c for c in payload.get("tool_calls") or [] if isinstance(c, str)]
+    tools = [c for c in calls if not c.startswith("final_result")]
+    if tools:
+        return f"called {', '.join(tools)}"
+    return "wrote the answer" if calls else None
+
+
+def _trace_event(e: sqlite3.Row) -> TraceEvent:
+    """One run_events row as a typed trace event (QA-09). Tool payloads written before M5b were the bare
+    arguments, or {"args", "warnings"}; both still read."""
+    raw = json.loads(e["payload_json"]) if e["payload_json"] else None
+    payload = raw if isinstance(raw, dict) else {}
+    kind, status = e["kind"], e["status"]
+    fields: dict[str, Any] = {}
+    detail = e["error"]
+    evidence_id = e["evidence_id"]
+    if kind in (EventKind.TOOL_CALL.value, EventKind.TOOL_VALIDATION.value) and raw is not None:
+        tagged = "args" in payload and isinstance(payload.get("args"), dict | type(None))
+        args = payload.get("args") if tagged else raw
+        if args is not None:
+            fields["arguments"] = json.dumps(_compact(args), separators=(", ", ": "), default=str)[:2000]
+        if tagged:
+            warnings = [w for w in payload.get("warnings") or [] if isinstance(w, str)]
+            fields["warnings"] = warnings
+            fields["source_requests"] = [
+                SourceRequestTelemetry.model_validate(r) for r in payload.get("source_requests") or []
+            ]
+            if payload.get("cache") is not None:
+                fields["cache"] = TraceCache.model_validate(payload["cache"])
+            if detail is None and warnings:
+                detail = " ".join(warnings)
+            if evidence_id is None and status == EventStatus.REUSED.value:
+                evidence_id = payload.get("evidence_id")
+    elif kind == EventKind.MODEL_REQUEST.value and payload:
+        fields["input_tokens"] = payload.get("input_tokens")
+        fields["output_tokens"] = payload.get("output_tokens")
+        if detail is None:
+            detail = _model_detail(payload)
+    elif detail is None and e["payload_json"]:
+        detail = e["payload_json"][:500]
+    return TraceEvent(
+        seq=e["seq"],
+        kind=kind,
+        name=e["name"],
+        status=status,
+        started_at=e["started_at"],
+        duration_ms=e["duration_ms"],
+        detail=detail,
+        evidence_id=evidence_id,
+        **fields,
+    )
+
+
 def _trace(
     db_path: Path,
     run_id: str,
@@ -488,27 +678,7 @@ def _trace(
     finished: str | None,
     reader: RunReader = store,
 ) -> TraceView:
-    events = []
-    for e in reader.list_events(db_path, run_id):
-        detail = e["error"]
-        if detail is None and e["payload_json"]:
-            detail = e["payload_json"][:500]
-        evidence_id = e["evidence_id"]
-        if evidence_id is None and e["status"] == "reused" and e["payload_json"]:
-            # M4b: a reused tool call points at the earlier evidence it returned (traceable reuse, D27)
-            evidence_id = json.loads(e["payload_json"]).get("evidence_id")
-        events.append(
-            TraceEvent(
-                seq=e["seq"],
-                kind=e["kind"],
-                name=e["name"],
-                status=e["status"],
-                started_at=e["started_at"],
-                duration_ms=e["duration_ms"],
-                detail=detail,
-                evidence_id=evidence_id,
-            )
-        )
+    events = [_trace_event(e) for e in reader.list_events(db_path, run_id)]
     usage = UsageView(**json.loads(usage_json)) if usage_json else None
     duration = None
     if finished:
@@ -516,6 +686,56 @@ def _trace(
             (datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds() * 1000
         )
     return TraceView(events=events, usage=usage, duration_ms=duration)
+
+
+def source_issues(matrices: list[Matrix]) -> list[SourceIssue]:
+    """QA-17: the sources that failed for some hubs of the evidence shown (from `Cell.source_error`), one
+    readable issue per source and error code."""
+    grouped: dict[tuple[str, SourceErrorCode], tuple[list[str], list[str]]] = {}
+    for m in matrices:
+        sources = {c.key: c.source for c in m.columns}
+        names = {h.hub_id: h.name for h in m.hub_snapshots}
+        holders = [(r.hub_id, r.hub_name, r.cells) for r in m.rows] + [
+            (e.hub_id, names.get(e.hub_id, e.hub_id), e.cells) for e in m.excluded
+        ]
+        for _, hub_name, cells in holders:
+            for key, cell in cells.items():
+                if cell.source_error is None:
+                    continue
+                source = sources.get(key) or metrics.source_of_key(key) or ""
+                hubs, evidence = grouped.setdefault((source, cell.source_error), ([], []))
+                if hub_name not in hubs:
+                    hubs.append(hub_name)
+                if m.evidence_id and m.evidence_id not in evidence:
+                    evidence.append(m.evidence_id)
+    return [
+        SourceIssue(
+            source=metrics.SOURCE_NAMES.get(source, source),
+            code=code,
+            hubs=hubs,
+            evidence_ids=evidence,
+            retryable=code in metrics.RETRYABLE_SOURCE_ERRORS,
+            message=metrics.source_failure_message(source, code, hubs),
+        )
+        for (source, code), (hubs, evidence) in grouped.items()
+    ]
+
+
+def build_degraded(matrices: list[Matrix], conversation_id: str) -> list[ResolvedTable]:
+    """§5.6: the components of a partial run, built from the evidence it stored or reused, with fixed titles
+    and no LLM text (the status banner explains what failed)."""
+    return [
+        resolve_component(
+            m,
+            TableComponent(
+                evidence_id=m.evidence_id or "",
+                title=f"Partial result: {', '.join(dict.fromkeys(c.label for c in m.columns))}",
+            ),
+            conversation_id,
+        )
+        for m in matrices
+        if m.columns
+    ]
 
 
 def build_run_view(db_path: Path, run_id: str, reader: RunReader = store) -> RunView:
@@ -540,20 +760,14 @@ def build_run_view(db_path: Path, run_id: str, reader: RunReader = store) -> Run
             for c in answer.components
             if c.evidence_id in evidence
         ]
-    else:  # partial or failed run: show whatever evidence this run produced, as plain tables, no LLM text
-        own = reader.run_evidence_ids(db_path, run_id)
+    else:  # partial or failed run: the evidence it produced or reused, as plain tables, no LLM text
+        own = run_result_ids(reader.list_events(db_path, run_id))
         evidence = {
             k: Matrix.model_validate_json(v)
             for k, v in reader.get_evidence(db_path, conversation_id, own).items()
         }
         matrices = [evidence[i] for i in own if i in evidence]
-        components = [
-            resolve_component(
-                m, TableComponent(evidence_id=m.evidence_id or "", title="Partial result"), conversation_id
-            )
-            for m in matrices
-            if m.columns
-        ]
+        components = build_degraded(matrices, conversation_id)
     limitations = _limitations(matrices)
     return RunView(
         run_id=run["id"],
@@ -570,6 +784,7 @@ def build_run_view(db_path: Path, run_id: str, reader: RunReader = store) -> Run
         limitations=limitations,
         trace=_trace(db_path, run_id, run["usage_json"], run["started_at"], run["finished_at"], reader),
         error=RunError.model_validate_json(run["error_json"]) if run["error_json"] else None,
+        source_issues=source_issues(matrices),
     )
 
 

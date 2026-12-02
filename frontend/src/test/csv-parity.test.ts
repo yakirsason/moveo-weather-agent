@@ -5,12 +5,21 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Cell, ResolvedTable } from '../api/client.ts'
-import { formatCell, formatNumber } from '../format.ts'
+import { formatCell, formatNumber, formatShare, HAZARD_LABELS } from '../format.ts'
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf-8'))
 const components = fixture('parity-components.json') as ResolvedTable[]
 const csvByEvidence = fixture('parity-csv.json') as Record<string, string>
+
+// QA-18: CSV data rows carry readable statuses; a failed source adds ": source failed (...)".
+const CSV_STATUS: Record<string, Cell['status']> = {
+  Value: 'value',
+  Zero: 'zero',
+  'Not applicable': 'not_applicable',
+  'Insufficient data': 'insufficient_data',
+  Unavailable: 'unavailable',
+}
 
 /** RFC 4180 subset: quoted fields with "" escapes; '#' comment lines are skipped. */
 function parseCsv(text: string): Record<string, string>[] {
@@ -49,18 +58,30 @@ for (const component of components) {
         const shown = row.cells[col.key]
         const line = exported.find(
           (e) =>
-            e.hub_id === row.hub_id &&
+            e.hub === row.hub_name &&
             e.metric === col.label &&
-            e.hazard === (row.hazard ?? '') &&
+            e.hazard === (row.hazard ? HAZARD_LABELS[row.hazard] : '') &&
             e.period === (row.period_label ?? ''),
         )
         assert.ok(line, `CSV has ${row.hub_id} ${col.key}`)
         const fromCsv: Cell = {
           value: line.value === '' ? null : Number(line.value),
-          status: line.status as Cell['status'],
+          status: CSV_STATUS[line.status.split(':')[0]],
         }
+        assert.ok(fromCsv.status, `readable CSV status ${line.status}`)
+        assert.doesNotMatch(line.value, /e/i, 'plain decimals, no scientific notation (QA-18)')
         assert.equal(fromCsv.value, shown.value ?? null, 'full precision round-trips exactly')
         assert.equal(formatCell(fromCsv, col), formatCell(shown, col))
+        // D50: a breakdown's share and rank in the CSV equal what the component shows
+        const standing = row.hazard ? component.breakdown?.hazards?.[row.hazard] : undefined
+        if (standing && col.key === 'building_loss_rate') {
+          assert.equal(
+            line.share_of_index === '' ? '' : formatShare(Number(line.share_of_index)),
+            standing.share == null ? '' : formatShare(standing.share),
+          )
+          const rank = standing.rank?.rank
+          assert.equal(line.rank_among_hubs, rank == null ? '' : `${rank} of ${standing.rank!.of}`)
+        }
         compared++
       }
     }

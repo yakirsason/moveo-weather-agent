@@ -1,13 +1,22 @@
-import type { ResolvedTable } from '../api/client'
-import { columnText } from '../display'
-import { plotValue } from '../format'
+import type { HazardCode, ResolvedTable } from '../api/client'
+import { columnText, rankText } from '../display'
+import { formatShare, HAZARD_LABELS, plotValue } from '../format'
 import { CellText } from './StatusBadge'
+
+const HAZARD_BY_LABEL = new Map(
+  Object.entries(HAZARD_LABELS).map(([code, label]) => [label, code as HazardCode]),
+)
+// D50: shares of the hub's index and ranks among hubs are about the building-loss rate
+const RANKED_COLUMN = 'building_loss_rate'
 
 /** Hazard breakdown of one hub as a ranked list with horizontal bars in the accent. Bar length is only a
  * visual scale relative to the largest value shown; every printed number is an evidence cell through the
- * shared formatter. Missing values get no bar and show their status chip instead of a 0. */
+ * shared formatter. Missing values get no bar and show their status chip instead of a 0. D50: the loss-rate
+ * list also shows each hazard's share of the hub's index and its rank among the active hubs, copied from
+ * the evidence context (`component.breakdown`), so ranks and shares cited in the answer are visible. */
 export function Breakdown({ component }: { component: ResolvedTable }) {
   const columns = new Map(component.columns.map((c) => [c.key, c]))
+  const standings = component.breakdown?.hazards ?? {}
   const series = component.series ?? []
   if (series.length === 0) {
     return <p className="px-4 py-6 text-body text-muted">No numeric values to show.</p>
@@ -18,6 +27,7 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
         const col = columns.get(s.column_key)
         if (!col) return null
         const max = Math.max(0, ...s.points.map((p) => plotValue(p.cell) ?? 0))
+        const ranked = s.column_key === RANKED_COLUMN && component.breakdown != null
         return (
           <div key={s.key}>
             <div className="mb-1.5 flex items-baseline justify-between gap-4 text-caption text-muted">
@@ -28,10 +38,17 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
               {s.points.map((p) => {
                 const v = plotValue(p.cell)
                 const width = v != null && max > 0 ? `${(v / max) * 100}%` : '0%'
+                const hazard = HAZARD_BY_LABEL.get(p.label)
+                const standing = ranked && hazard ? standings[hazard] : undefined
+                const rank = rankText(standing?.rank)
                 return (
                   <li
                     key={p.label}
-                    className="grid grid-cols-[minmax(7rem,10rem)_1fr_minmax(6rem,auto)] items-center gap-4 py-1.5 text-body"
+                    className={`grid items-center gap-x-4 py-1.5 text-body ${
+                      ranked
+                        ? 'grid-cols-[minmax(7rem,10rem)_1fr_minmax(6rem,auto)] sm:grid-cols-[minmax(7rem,10rem)_1fr_minmax(6rem,auto)_minmax(7.5rem,auto)]'
+                        : 'grid-cols-[minmax(7rem,10rem)_1fr_minmax(6rem,auto)]'
+                    }`}
                   >
                     <span className="truncate text-ink" title={p.label}>
                       {p.label}
@@ -47,6 +64,16 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
                     <span className="text-right whitespace-nowrap tabular-nums text-ink">
                       <CellText cell={p.cell} spec={col} />
                     </span>
+                    {ranked && (
+                      <span className="col-span-3 flex justify-end gap-3 text-caption whitespace-nowrap tabular-nums text-muted sm:col-span-1">
+                        <span title="Share of the hub's building-loss index">
+                          {standing?.share != null ? `share ${formatShare(standing.share)}` : ''}
+                        </span>
+                        <span title="Building-loss rate rank among the active hubs">
+                          {rank ?? ''}
+                        </span>
+                      </span>
+                    )}
                   </li>
                 )
               })}
