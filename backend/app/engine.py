@@ -551,7 +551,42 @@ def summarize(matrix: Matrix) -> str:
         parts.append(f"{len(matrix.excluded)} excluded")
     if versions:
         parts.append("FEMA NRI " + "/".join(versions))
+    parts.extend(_index_details(matrix))
     return " | ".join(parts)
+
+
+INDEX_MAX_HUB_IDS = 10
+
+
+def _index_details(matrix: Matrix) -> list[str]:
+    """[M4b] What the agent needs to recognise and reuse evidence without calling a tool again (QA-08):
+    hubs in row order (= rank order for rankings), readable column labels (to word answers without internal
+    ids, QA-10), and the effective period with clipping and coverage as computed (D33, QA-12)."""
+    details: list[str] = []
+    hub_ids = list(dict.fromkeys(r.hub_id for r in matrix.rows))
+    if hub_ids and not isinstance(matrix.context, HubBreakdownContext):
+        shown = ", ".join(hub_ids[:INDEX_MAX_HUB_IDS])
+        more = len(hub_ids) - INDEX_MAX_HUB_IDS
+        details.append(f"hubs {shown}" + (f" +{more} more" if more > 0 else ""))
+    if matrix.excluded:
+        details.append("excluded " + ", ".join(dict.fromkeys(e.hub_id for e in matrix.excluded)))
+    if matrix.columns:
+        details.append("labels " + "; ".join(f'{c.key} = "{c.label}" ({c.unit})' for c in matrix.columns))
+    periods: list[str] = []
+    for c in matrix.columns:
+        if c.period is None:
+            continue
+        text = f"{c.period.start.isoformat()}..{c.period.end.isoformat()}"
+        if c.requested_period is not None:
+            text += f" (clipped; requested to {c.requested_period.end.isoformat()})"
+        if text not in periods:
+            periods.append(text)
+    if periods:
+        details.append("effective period " + ", ".join(periods))
+    cells = [cell for r in matrix.rows for cell in r.cells.values()]
+    if any(c.coverage is not None and c.coverage.valid_days < c.coverage.expected_days for c in cells):
+        details.append("partial coverage (see each cell's coverage)")
+    return details
 
 
 # =========================================================================== FEMA (M2)

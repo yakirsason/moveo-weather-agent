@@ -218,17 +218,23 @@ def create_app(
         db_path = state.settings.db_path
         if await anyio.to_thread.run_sync(store.get_conversation, db_path, conversation_id) is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        run_id = await run_question(
-            conversation_id=conversation_id,
-            text=body.text,
-            settings=state.settings,
-            db_path=db_path,
-            registry=state.registry,
-            fema=state.fema,
-            model=model,
-            weather=state.weather,
-        )
-        return await anyio.to_thread.run_sync(presentation.build_run_view, db_path, run_id)
+        gone = HTTPException(status_code=404, detail="Conversation not found (deleted during the analysis)")
+        try:
+            run_id = await run_question(
+                conversation_id=conversation_id,
+                text=body.text,
+                settings=state.settings,
+                db_path=db_path,
+                registry=state.registry,
+                fema=state.fema,
+                model=model,
+                weather=state.weather,
+            )
+            return await anyio.to_thread.run_sync(presentation.build_run_view, db_path, run_id)
+        except (store.RunMissingError, presentation.RunNotFoundError):
+            # D40 (proposed, option b): the conversation was deleted while this question ran. The delete
+            # stands; the run is gone with it, so there is no RunView to return.
+            raise gone from None
 
     @app.get(
         "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv",

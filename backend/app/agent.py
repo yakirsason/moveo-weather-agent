@@ -28,7 +28,15 @@ from pydantic_ai.exceptions import (
     UnexpectedModelBehavior,
     UsageLimitExceeded,
 )
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    repair_messages,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
@@ -93,7 +101,7 @@ _METRIC_LINE = re.compile(r"^- ([a-z0-9_]+) \[", re.MULTILINE)
 
 def _script_turn(messages: list[ModelMessage], info: AgentInfo) -> scripted.ScriptTurn:
     """Typed view of the conversation for app.scripted (which must not import pydantic_ai)."""
-    from pydantic_ai.messages import ModelRequest, RetryPromptPart, ToolReturnPart, UserPromptPart
+    from pydantic_ai.messages import RetryPromptPart, ToolReturnPart, UserPromptPart
 
     tools = [t.name for t in info.function_tools]
     args_by_id = {
@@ -179,11 +187,26 @@ class Deps:
     run_id: str
     today: date
     request_started: tuple[str, float] | None = None  # set by the before_model_request hook
+    run_gone: bool = False  # D40: the conversation (and this run) was deleted while the run was in flight
     weather: OpenMeteoClient | None = None  # [M3] historical weather source
 
 
 async def _db(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     return await anyio.to_thread.run_sync(lambda: fn(*args, **kwargs))
+
+
+async def _write(deps: Deps, fn: Callable[..., T], **kwargs: Any) -> T:
+    """Every run_events write of a run (trace and evidence). D40 (approved, option b): once the run's
+    conversation has been deleted, the first write raises `store.RunMissingError` (checked inside its
+    transaction, nothing written) and marks the run gone; later writes are not attempted at all, so the
+    in-flight run stops without orphaned or failing inserts and recreates nothing."""
+    if deps.run_gone:
+        raise store.RunMissingError(f"run {deps.run_id} was deleted")
+    try:
+        return await _db(fn, deps.db_path, run_id=deps.run_id, conversation_id=deps.conversation_id, **kwargs)
+    except store.RunMissingError:
+        deps.run_gone = True
+        raise
 
 
 def _now() -> tuple[str, float]:
@@ -222,8 +245,19 @@ Numbers and evidence:
   The final answer is checked: every number and rank must appear in the evidence you cite.
 - Show results with components that reference evidence ids (e.g. a table of E1).
   Do not repeat full tables in text.
-- To change only how earlier results are shown, reference the existing evidence id
-  instead of calling tools again.
+Reusing earlier evidence (the evidence index lists what this conversation already holds):
+- Before calling a tool, check the evidence index. When existing evidence already covers the question (same
+  metric, hubs and period), answer from it and cite its id: explaining or comparing values already retrieved,
+  naming the top hubs of an earlier ranking, or showing it differently.
+- To change only how earlier results are shown ("as a table", "only the top three", "just Denver and Miami"),
+  reference the existing evidence id with view options (type, columns, top_n, sort, hub_ids) and call no tool.
+- Call tools only for data the conversation does not hold yet (another hub, metric, hazard, period or
+  filter). Proactive analysis stays welcome: add the one extra check that would change the conclusion.
+Wording (user-facing text: answer, premise_check, caveats, titles, suggestions):
+- Use hub names ("St. Louis", "Denver"), readable metric labels (the quoted labels in the evidence index,
+  e.g. "snow days", "building-loss index") and plain periods ("2025", "2021-2025").
+- Never write internal identifiers: hub ids, metric ids, column keys (metric:period), period tokens such as
+  last_n_years, or tool names, and never put them in inline code. Evidence ids (E1) are fine.
 - Use only hub ids from the hub list. If the user names a hub that is not registered, say so (it can be added
   through hub management); never substitute another hub and give no numbers for it.
 Two dimensions, never merged into one score:
@@ -258,6 +292,9 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
 - Weather values are modelled ERA5 reanalysis, not station measurements: say so. State coverage when it is
   below 100% and say when a period was clipped; never present a partial period as complete. If a period is
   unavailable (e.g. before 1940), explain the availability instead of giving numbers.
+- State the effective period as the evidence gives it (its start and end dates; the index shows it), not the
+  period you asked for. ERA5 is published about 5 days late, so recent days are usually missing: never say
+  the data runs "until today", "until yesterday" or is "up to date"; give the coverage instead.
 - Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
   lower than other hubs.
 - Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period); name the
@@ -478,11 +515,9 @@ async def _run_tool(
         reused = await _db(store.find_reusable, deps.db_path, deps.conversation_id, key)
         if reused is not None:
             evidence_id, result_json = reused
-            await _db(
+            await _write(
+                deps,
                 store.add_event,
-                deps.db_path,
-                run_id=deps.run_id,
-                conversation_id=deps.conversation_id,
                 kind=EventKind.TOOL_CALL.value,
                 status=EventStatus.REUSED.value,
                 name=name,
@@ -497,11 +532,9 @@ async def _run_tool(
                 f"Too many metric columns ({len(matrix.columns)}); the maximum per result is "
                 f"{deps.settings.max_metric_columns}."
             )
-        evidence_id = await _db(
+        evidence_id = await _write(
+            deps,
             store.add_evidence,
-            deps.db_path,
-            run_id=deps.run_id,
-            conversation_id=deps.conversation_id,
             name=name,
             started_at=started,
             duration_ms=_elapsed_ms(t0),
@@ -513,11 +546,9 @@ async def _run_tool(
         stored = matrix.model_copy(update={"evidence_id": evidence_id})
         return _for_model(stored, deps.settings.model_rows_cap, warnings)
     except ModelRetry as exc:
-        await _db(
+        await _write(
+            deps,
             store.add_event,
-            deps.db_path,
-            run_id=deps.run_id,
-            conversation_id=deps.conversation_id,
             kind=EventKind.TOOL_CALL.value,
             status=EventStatus.REJECTED.value,
             name=name,
@@ -528,11 +559,9 @@ async def _run_tool(
         )
         raise
     except Exception as exc:
-        await _db(
+        await _write(
+            deps,
             store.add_event,
-            deps.db_path,
-            run_id=deps.run_id,
-            conversation_id=deps.conversation_id,
             kind=EventKind.TOOL_CALL.value,
             status=EventStatus.ERROR.value,
             name=name,
@@ -546,11 +575,9 @@ async def _run_tool(
 
 async def _record(deps: Deps, kind: EventKind, status: EventStatus, **kw: Any) -> None:
     kw.setdefault("started_at", store.now_iso())
-    await _db(
+    await _write(
+        deps,
         store.add_event,
-        deps.db_path,
-        run_id=deps.run_id,
-        conversation_id=deps.conversation_id,
         kind=kind.value,
         status=status.value,
         **kw,
@@ -580,7 +607,44 @@ async def _answer_problem(
         problem = presentation.component_problem(matrix, component)
         if problem:
             return problem
-    return _grounding_problem(deps, output, [Matrix.model_validate_json(found[i]) for i in ids], prompt)
+    cited = [Matrix.model_validate_json(found[i]) for i in ids]
+    # One corrective message for every text problem: the output gets a single repair (A6).
+    problems = [_wording_problem(deps, output, cited), _grounding_problem(deps, output, cited, prompt)]
+    return "\n".join(p for p in problems if p) or None
+
+
+def _wording_problem(deps: Deps, output: AgentAnswer, cited: list[Matrix]) -> str | None:
+    """QA-10: no internal identifiers in user-facing text (answer, premise check, caveats, titles,
+    suggestions). QA-12: no "until today / yesterday" claims about weather evidence (ERA5 lags about 5 days);
+    the effective period and coverage come from the evidence (D33)."""
+    text = "\n".join(
+        [
+            output.answer,
+            output.premise_check or "",
+            *output.caveats,
+            *(c.title or "" for c in output.components),
+            *output.suggestions,
+        ]
+    )
+    hub_ids = {h.hub_id for h in deps.registry.list_all()} | {
+        s.hub_id for m in cited for s in m.hub_snapshots
+    }
+    problems: list[str] = []
+    leaked = grounding.internal_identifiers(text, grounding.identifiers(hub_ids))
+    if leaked:
+        problems.append(
+            f"Internal identifiers in the user-facing text: {leaked[:6]}. Write hub names (e.g. "
+            "'St. Louis'), the readable metric labels and plain periods (e.g. '2025', '2021-2025') "
+            "instead, without inline code; evidence ids such as E1 may stay."
+        )
+    weather = any(c.source == metrics.WEATHER_SOURCE for m in cited for c in m.columns)
+    recency = grounding.recency_claims(text) if weather else []
+    if recency:
+        problems.append(
+            f"Unsupported recency claims {recency[:3]}: ERA5 weather data is published about 5 days late. "
+            "State the effective period from the evidence (its start and end dates) and the coverage instead."
+        )
+    return " ".join(problems) or None
 
 
 def _grounding_problem(
@@ -621,15 +685,18 @@ def _trace_hooks() -> Hooks:
     Tool calls are recorded by the tool wrapper. Error hooks re-raise so normal handling continues."""
 
     async def event(ctx: RunContext[Deps], kind: EventKind, status: EventStatus, **kw: Any) -> None:
-        await _db(
+        await _write(
+            ctx.deps,
             store.add_event,
-            ctx.deps.db_path,
-            run_id=ctx.deps.run_id,
-            conversation_id=ctx.deps.conversation_id,
             kind=kind.value,
             status=status.value,
             **kw,
         )
+
+    async def error_event(ctx: RunContext[Deps], kind: EventKind, status: EventStatus, **kw: Any) -> None:
+        """Error hooks record their event, except for a deleted run (D40): no write, the error goes on."""
+        if not ctx.deps.run_gone:
+            await event(ctx, kind, status, **kw)
 
     async def before_model_request(ctx: RunContext[Deps], request_context: Any) -> Any:
         ctx.deps.request_started = _now()
@@ -663,7 +730,7 @@ def _trace_hooks() -> Hooks:
 
     async def model_request_error(ctx: RunContext[Deps], *, request_context: Any, error: Exception) -> Any:
         started, t0 = ctx.deps.request_started or _now()
-        await event(
+        await error_event(
             ctx,
             EventKind.MODEL_REQUEST,
             EventStatus.ERROR,
@@ -676,7 +743,7 @@ def _trace_hooks() -> Hooks:
     async def tool_validate_error(
         ctx: RunContext[Deps], *, call: ToolCallPart, tool_def: Any, args: Any, error: Exception
     ) -> Any:
-        await event(
+        await error_event(
             ctx,
             EventKind.TOOL_VALIDATION,
             EventStatus.REJECTED,
@@ -690,7 +757,7 @@ def _trace_hooks() -> Hooks:
     async def output_validate_error(
         ctx: RunContext[Deps], *, output_context: Any, output: Any, error: Exception
     ) -> Any:
-        await event(
+        await error_event(
             ctx,
             EventKind.OUTPUT_REPAIR,
             EventStatus.REJECTED,
@@ -700,7 +767,7 @@ def _trace_hooks() -> Hooks:
         raise error
 
     async def run_error(ctx: RunContext[Deps], *, error: BaseException) -> Any:
-        await event(
+        await error_event(
             ctx,
             EventKind.RUN_ERROR,
             EventStatus.ERROR,
@@ -740,7 +807,9 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             f"Today's date: {ctx.deps.today.isoformat()}.\n"
             f"Active distribution hubs:\n{hubs}\n"
             f"Metric catalog:\n{metrics.catalog_text()}\n"
-            f"Evidence available in this conversation:\n{evidence}"
+            "Evidence available in this conversation (kind | column keys | hub count | ... | hubs in row "
+            "order | labels | effective period); reuse it before calling tools:\n"
+            f"{evidence}"
         )
 
     @agent.tool
@@ -971,11 +1040,36 @@ def analyst_agent() -> Agent[Deps, AgentAnswer]:
     return _ANALYST
 
 
+UNFINISHED_TURN_NOTE = (
+    "[This earlier question ended without a final answer (the run was stopped or failed). Evidence it "
+    "stored, if any, is listed in the evidence index.]"
+)
+
+
 def _load_history(db_path: Path, conversation_id: str) -> list[ModelMessage]:
+    """[M4b] Replayable history of the earlier runs (D18/A4). Each run's stored messages are repaired
+    (`repair_messages`: a run stopped mid-tool leaves tool calls without results, which Pydantic AI and Gemini
+    reject before a new prompt), and a run that ended without a final answer gets a short model note, so the
+    next question is not read as a continuation of the unanswered one."""
     messages: list[ModelMessage] = []
-    for raw in store.load_history(db_path, conversation_id):
-        messages.extend(ModelMessagesTypeAdapter.validate_json(raw))
-    return messages
+    for run in store.load_history_runs(db_path, conversation_id):
+        turn = repair_messages(ModelMessagesTypeAdapter.validate_json(run.messages_json))
+        if not turn:
+            continue
+        if run.status != RunStatus.COMPLETE.value and not isinstance(turn[-1], ModelResponse):
+            turn.append(ModelResponse(parts=[TextPart(UNFINISHED_TURN_NOTE)]))
+        messages.extend(turn)
+    return repair_messages(messages)
+
+
+def _run_deleted(exc: BaseException) -> bool:
+    """D40: the run's conversation was deleted while it ran (possibly raised inside parallel tool calls)."""
+    if isinstance(exc, store.RunMissingError):
+        return True
+    if isinstance(exc, BaseExceptionGroup):
+        return any(_run_deleted(e) for e in exc.exceptions)
+    cause = exc.__cause__ or exc.__context__
+    return cause is not None and cause is not exc and _run_deleted(cause)
 
 
 async def run_question(
@@ -992,7 +1086,7 @@ async def run_question(
 ) -> str:
     """Run one user question end to end; everything (answer, messages, usage, events, errors) is persisted.
     Returns the run id; presentation builds the RunView from the store."""
-    run_id, _ = await _db(store.start_run, db_path, conversation_id, text)
+    run_id, _ = await _db(store.start_run, db_path, conversation_id, text)  # RunMissingError if deleted
     deps = Deps(
         settings=settings,
         db_path=db_path,
@@ -1059,23 +1153,31 @@ async def run_question(
                 )
     except MissingApiKeyError as exc:
         error = RunError(code=ErrorCode.PROVIDER, message=str(exc), retryable=False)
-        await _db(
-            store.add_event,
-            db_path,
-            run_id=run_id,
-            conversation_id=conversation_id,
-            kind=EventKind.RUN_ERROR.value,
-            status=EventStatus.ERROR.value,
-            started_at=store.now_iso(),
-            error=str(exc),
-        )
+        try:
+            await _write(
+                deps,
+                store.add_event,
+                kind=EventKind.RUN_ERROR.value,
+                status=EventStatus.ERROR.value,
+                started_at=store.now_iso(),
+                error=str(exc),
+            )
+        except store.RunMissingError:
+            pass  # D40: handled below (deps.run_gone)
     except Exception as exc:  # never leave a run in 'running'
+        if _run_deleted(exc) or await _db(store.get_run, db_path, run_id) is None:
+            deps.run_gone = True
         error = RunError(
             code=ErrorCode.INTERNAL, message=f"{type(exc).__name__}: {exc}"[:500], retryable=False
         )
+    if deps.run_gone:
+        # D40 (approved, option b): the conversation was deleted mid-run. Its runs and events are gone with
+        # it; nothing is written or recreated, and the caller finds no run (HTTP 404).
+        return run_id
     if error is not None:
         evidence = await _db(store.run_evidence_ids, db_path, run_id)
         status = RunStatus.PARTIAL if evidence else RunStatus.FAILED
+    # A delete landing between here and the update leaves finish_run a no-op (0 rows, nothing recreated).
     await _db(
         store.finish_run,
         db_path,

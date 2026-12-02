@@ -498,7 +498,11 @@ def test_registry_entries_have_complete_definitions():
 def test_ranking_context_and_summary_without_filters_unchanged(hubs, data):
     m = _rank(AGG, hubs, data)
     assert isinstance(m.context, RankingContext) and m.context.filters == []
-    assert engine.summarize(m) == "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"
+    assert engine.summarize(m) == (
+        "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"
+        " | hubs houston, miami, st_louis, denver, dallas, chicago, minneapolis, detroit"
+        ' | labels aggregate_building_loss_rate = "Building-loss index" (%/yr)'
+    )
 
 
 # ------------------------------------------------------- limitation codes follow the evidence (QA-02)

@@ -464,6 +464,10 @@ def _trace(
         detail = e["error"]
         if detail is None and e["payload_json"]:
             detail = e["payload_json"][:500]
+        evidence_id = e["evidence_id"]
+        if evidence_id is None and e["status"] == "reused" and e["payload_json"]:
+            # M4b: a reused tool call points at the earlier evidence it returned (traceable reuse, D27)
+            evidence_id = json.loads(e["payload_json"]).get("evidence_id")
         events.append(
             TraceEvent(
                 seq=e["seq"],
@@ -473,7 +477,7 @@ def _trace(
                 started_at=e["started_at"],
                 duration_ms=e["duration_ms"],
                 detail=detail,
-                evidence_id=e["evidence_id"],
+                evidence_id=evidence_id,
             )
         )
     usage = UsageView(**json.loads(usage_json)) if usage_json else None

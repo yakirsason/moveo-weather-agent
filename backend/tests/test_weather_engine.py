@@ -228,4 +228,4 @@ def test_monthly_grouping_over_60_months_is_rejected() -> None:
 
 def test_fema_summaries_are_unchanged() -> None:
     m = engine.build_hub_list(hubs=snapshots(ALL), region=None, generated_at=NOW)
-    assert engine.summarize(m) == "hub_list | hubs | 8 hubs"
+    assert engine.summarize(m).startswith("hub_list | hubs | 8 hubs | hubs ")

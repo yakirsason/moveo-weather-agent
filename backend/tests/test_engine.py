@@ -251,4 +251,8 @@ def test_summary_line(records, hubs):
         generated_at=NOW,
         sources=[],
     )
-    assert engine.summarize(m) == "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"
+    assert engine.summarize(m) == (
+        "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"
+        " | hubs houston, miami, st_louis, denver, dallas, chicago, minneapolis, detroit"
+        ' | labels aggregate_building_loss_rate = "Building-loss index" (%/yr)'
+    )

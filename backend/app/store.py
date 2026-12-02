@@ -61,6 +61,11 @@ MIGRATIONS: list[str] = [
 ]
 
 
+class RunMissingError(LookupError):
+    """The run (or its conversation) no longer exists: the conversation was deleted while a question was
+    running (D40, proposed option b). Raised instead of a foreign-key error so the agent can stop cleanly."""
+
+
 def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
@@ -130,9 +135,14 @@ def start_run(db_path: Path, conversation_id: str, user_text: str) -> tuple[str,
     run_id = uuid.uuid4().hex
     with connect(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        seq = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM runs WHERE conversation_id = ?", (conversation_id,)
-        ).fetchone()[0]
+        exists, seq = conn.execute(
+            "SELECT (SELECT COUNT(*) FROM conversations WHERE id = ?), COALESCE(MAX(seq), 0) + 1 FROM runs"
+            " WHERE conversation_id = ?",
+            (conversation_id, conversation_id),
+        ).fetchone()
+        if not exists:
+            conn.execute("ROLLBACK")
+            raise RunMissingError(f"conversation {conversation_id} does not exist")
         conn.execute(
             "INSERT INTO runs (id, conversation_id, seq, user_text, status, started_at) VALUES (?, ?, ?, ?,"
             " ?, ?)",
@@ -153,13 +163,25 @@ def finish_run(
     model_id: str | None,
     usage_json: str | None,
     error_json: str | None,
-) -> None:
+) -> bool:
+    """False when the run no longer exists (its conversation was deleted while it ran, D40)."""
     with connect(db_path) as conn:
-        conn.execute(
-            "UPDATE runs SET status = ?, answer_json = ?, model_messages_json = ?, model_id = ?, usage_json"
-            " = ?,"
-            " error_json = ?, finished_at = ? WHERE id = ?",
-            (status, answer_json, model_messages_json, model_id, usage_json, error_json, now_iso(), run_id),
+        return (
+            conn.execute(
+                "UPDATE runs SET status = ?, answer_json = ?, model_messages_json = ?, model_id = ?,"
+                " usage_json = ?, error_json = ?, finished_at = ? WHERE id = ?",
+                (
+                    status,
+                    answer_json,
+                    model_messages_json,
+                    model_id,
+                    usage_json,
+                    error_json,
+                    now_iso(),
+                    run_id,
+                ),
+            ).rowcount
+            > 0
         )
 
 
@@ -170,14 +192,26 @@ def get_run(db_path: Path, run_id: str) -> sqlite3.Row | None:
 
 def load_history(db_path: Path, conversation_id: str, max_runs: int = 20) -> list[str]:
     """Model-message JSON of earlier runs (oldest first), one query."""
+    return [h.messages_json for h in load_history_runs(db_path, conversation_id, max_runs)]
+
+
+@dataclass(frozen=True)
+class HistoryRun:
+    status: str  # complete | partial | failed (running only for a run still in flight)
+    messages_json: str
+
+
+def load_history_runs(db_path: Path, conversation_id: str, max_runs: int = 20) -> list[HistoryRun]:
+    """Model messages of the latest `max_runs` earlier runs with their status (oldest first), one query.
+    Partial and failed runs keep the messages they produced (§5.6), so a follow-up can continue."""
     with connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT model_messages_json FROM (SELECT seq, model_messages_json FROM runs WHERE"
-            " conversation_id = ?"
-            " AND model_messages_json IS NOT NULL ORDER BY seq DESC LIMIT ?) ORDER BY seq",
+            "SELECT status, model_messages_json FROM (SELECT seq, status, model_messages_json FROM runs"
+            " WHERE conversation_id = ? AND model_messages_json IS NOT NULL ORDER BY seq DESC LIMIT ?)"
+            " ORDER BY seq",
             (conversation_id, max_runs),
         ).fetchall()
-    return [r[0] for r in rows]
+    return [HistoryRun(status=r[0], messages_json=r[1]) for r in rows]
 
 
 # --------------------------------------------------------------------------- conversations (M4)
@@ -319,6 +353,20 @@ def delete_conversation(db_path: Path, conversation_id: str) -> bool:
 # --------------------------------------------------------------------------- run events (trace + evidence)
 
 
+def _next_event_seq(conn: sqlite3.Connection, run_id: str) -> int:
+    """Next event seq of a run, inside the caller's transaction. One statement that also checks the run still
+    exists, so an event for a deleted run raises RunMissingError (D40) rather than a foreign-key error."""
+    exists, seq = conn.execute(
+        "SELECT (SELECT COUNT(*) FROM runs WHERE id = ?), COALESCE(MAX(seq), 0) + 1 FROM run_events"
+        " WHERE run_id = ?",
+        (run_id, run_id),
+    ).fetchone()
+    if not exists:
+        conn.execute("ROLLBACK")
+        raise RunMissingError(f"run {run_id} no longer exists")
+    return seq
+
+
 def add_event(
     db_path: Path,
     *,
@@ -337,9 +385,7 @@ def add_event(
     event_id = uuid.uuid4().hex
     with connect(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        seq = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?", (run_id,)
-        ).fetchone()[0]
+        seq = _next_event_seq(conn, run_id)
         conn.execute(
             "INSERT INTO run_events (id, run_id, conversation_id, seq, kind, name, status, started_at,"
             " duration_ms,"
@@ -386,9 +432,7 @@ def add_evidence(
             (conversation_id,),
         ).fetchone()[0]
         evidence_id = f"E{count + 1}"
-        seq = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?", (run_id,)
-        ).fetchone()[0]
+        seq = _next_event_seq(conn, run_id)
         result_json = result_json_for(evidence_id)
         conn.execute(
             "INSERT INTO run_events (id, run_id, conversation_id, seq, kind, name, status, started_at,"

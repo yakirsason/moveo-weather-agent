@@ -226,3 +226,76 @@ def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
             if not (_matches(token, decimals, scale, allowed) or _matches(token, decimals, 1.0, allowed)):
                 problems.append(m.group(0) + (scale_match.group(0) if scale_match else ""))
     return list(dict.fromkeys(problems))
+
+
+# =========================================================================== wording (M4b: QA-10, QA-12)
+# Deterministic checks of the user-facing text next to the numerical grounding above. Kept narrow so that
+# ordinary prose passes: hub *names* ("Denver", "St. Louis") are fine; only identifier-shaped text fails.
+
+TOOL_NAMES = ("get_hubs", "get_metrics", "rank_hubs", "compare_hubs", "analyze_hub")
+INLINE_CODE_RE = re.compile(r"`([^`\n]{1,80})`")
+SNAKE_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")  # snake_case token
+KEY_RE = re.compile(r"^[a-z][a-z0-9_]*:[\w.\-]+$")  # column key such as metric_id:2025
+RECENCY_RE = re.compile(
+    r"\b(?:until|till|through|thru|up to|up until|to|as of|including)\s+(?:yesterday|today|now|the present)\b"
+    r"|\bup[- ]to[- ]date\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class Identifiers:
+    """Internal identifiers that must not appear in user-facing text (QA-10)."""
+
+    metric_ids: frozenset[str]
+    hub_ids: frozenset[str]
+    tokens: frozenset[str]  # period tokens, tool names, matrix kinds, cell statuses
+
+    @property
+    def snake(self) -> set[str]:
+        return {i for i in self.metric_ids | self.hub_ids | self.tokens if "_" in i}
+
+    @property
+    def all(self) -> frozenset[str]:
+        return self.metric_ids | self.hub_ids | self.tokens
+
+
+def identifiers(hub_ids: Iterable[str], extra_tokens: Iterable[str] = ()) -> Identifiers:
+    from app.contracts import CellStatus, MatrixKind, RelativePeriod
+
+    tokens = {
+        *(p.value for p in RelativePeriod),
+        *TOOL_NAMES,
+        *(k.value for k in MatrixKind),
+        *(s.value for s in CellStatus if "_" in s.value),
+        *extra_tokens,
+    }
+    return Identifiers(
+        metric_ids=frozenset(metrics.REGISTRY), hub_ids=frozenset(hub_ids), tokens=frozenset(tokens)
+    )
+
+
+def internal_identifiers(text: str, ids: Identifiers) -> list[str]:
+    """Identifier-shaped text in a user-facing field (QA-10): a known snake_case identifier anywhere
+    (`snowfall_days`, `last_n_years`, `st_louis`, `snowfall_days:2025`), any snake_case or `key:value` token
+    in inline code, a known identifier in inline code (`denver`), or a bare hub id in parentheses or
+    brackets ("(denver)"). Evidence ids (E1) and hub names are fine."""
+    found: list[str] = []
+    for m in INLINE_CODE_RE.finditer(text):
+        code = m.group(1).strip()
+        words = re.findall(r"[a-z][a-z0-9_]*", code)
+        if SNAKE_RE.match(code) or KEY_RE.match(code) or any(w in ids.all for w in words):
+            found.append(code)
+    for ident in sorted(ids.snake, key=len, reverse=True):
+        if re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", text):
+            found.append(ident)
+    for hub_id in ids.hub_ids:
+        if re.search(rf"[(\[]\s*{re.escape(hub_id)}\s*[)\]]", text):
+            found.append(hub_id)
+    return list(dict.fromkeys(found))
+
+
+def recency_claims(text: str) -> list[str]:
+    """Claims that weather data runs until today/yesterday or is up to date (QA-12). ERA5 is published about
+    5 days late; the answer must state the effective period and coverage as computed (D33)."""
+    return list(dict.fromkeys(m.group(0) for m in RECENCY_RE.finditer(text)))

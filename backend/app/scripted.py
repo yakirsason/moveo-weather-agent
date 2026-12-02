@@ -49,10 +49,17 @@ class ResultRow(_Loose):
     period_label: str | None = None
 
 
+class ResultPeriod(_Loose):
+    start: str
+    end: str
+
+
 class ResultColumn(_Loose):
     key: str
     label: str
     metric_id: str
+    period: ResultPeriod | None = None  # effective (clipped) period of a weather column
+    requested_period: ResultPeriod | None = None  # set when the requested period was clipped (D33)
 
 
 class Dominant(_Loose):
@@ -301,12 +308,26 @@ def _weather_answer(result: ToolResult) -> AgentAnswer:
     shown_2024 = any("2024" in c.label for c in view.columns)
     single = len(view.rows) * len(view.columns) <= 4
     return _answer(
-        f"Modelled ERA5 weather for {hubs} ({eid}); coverage is shown with each value.",
+        f"Modelled ERA5 weather for {hubs} ({eid}); coverage is shown with each value.{_period_note(view)}",
         [_component("metric_cards", eid)]
         if single
         else [_component("bar_chart", eid), _component("table", eid)],
         [s for s in ("And in 2024?", "Show the last five years") if not shown_2024 or "2024" not in s],
     )
+
+
+def _period_note(view: ResultView) -> str:
+    """QA-12 / D33: state the effective period as computed (never "until today"), and the clipping."""
+    column = next((c for c in view.columns if c.period is not None), None)
+    if column is None or column.period is None:
+        return ""
+    note = f" Effective period: {column.period.start} to {column.period.end}"
+    if column.requested_period is not None:
+        note += (
+            f" (requested to {column.requested_period.end}; ERA5 is published about 5 days late, so the most "
+            "recent days may have no value yet)"
+        )
+    return note + "."
 
 
 def _no_result_answer() -> AgentAnswer:
@@ -347,6 +368,8 @@ def _period(prompt: str) -> tuple[dict[str, object] | None, str | None]:
         return {"start": f"{y}-01-01", "end": f"{y}-12-31"}, None
     if "last year" in prompt:
         return {"relative": "last_calendar_year"}, None
+    if "this year" in prompt or "so far" in prompt or "year to date" in prompt:
+        return {"relative": "year_to_date"}, None
     return None, None
 
 
