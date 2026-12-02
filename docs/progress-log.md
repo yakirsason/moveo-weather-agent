@@ -603,3 +603,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Sonnet loop:** identical calls returned identical payloads with no signal, and the rank instruction plus repair hint said "call rank_hubs"; reproduced offline (11 requests → `UsageLimitExceeded`), now 7 requests and a complete answer.
 - **Offline rescore of the saved reports (repo scorer):** C1 16, C2 12, C3 14, C4 14, C5 15, C6 16, C7 15, C10 15, C11 13, C12 16, C13 12, C14 13, C15 14 (= audit column A); no saved pass flips to fail.
 - **Status:** implemented on `m8f-eval-fixes`, pending owner review; a live rerun is needed to measure the instruction and harness changes.
+
+## 2026-12-02 Recheck of the two strongest candidates (16 × 2) + independent audit C1–C15
+- **Independent audit** (offline, $0; `docs/audit/eval-audit-2026-12-02.md` arrives with M8f): no product defects and no wrong numbers. Several failures are evaluation defects (prose-only rules vs QA-05; bold numbers; "reanalysis"; single-hazard category). The Sonnet 5.5 request-limit loop is confirmed (identical tool calls repeated 10–12×; only Sonnet). Fixes are in M8f (confirmed low-risk rules, general instructions, harness loop guard); disputed rule changes R3/R5/R1b/R6 are not implemented.
+- **Recheck, claude-haiku-5-5 HIGH, 2 runs per case:** 11/16 cases passed both runs (failures E01, E03, E09, E10, E15, the audit's rule/instruction categories); $0.073. The earlier single-run 16/16 was not stable.
+- **Recheck, gemini-3.6-flash MEDIUM:** **invalid**. From E09#2 on, Gemini returned HTTP 429 RESOURCE_EXHAUSTED (the project's monthly spending cap) on every call, so 15 runs never reached the model. Before the cap: 5/16; the completed runs follow the audit's patterns. $0.51.
+- **Blocked:** Gemini runs need the owner to raise the Google spending cap; Claude runs are unaffected.
