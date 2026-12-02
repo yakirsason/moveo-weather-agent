@@ -256,6 +256,16 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D42 | **Eval readiness:** a case needing an unmerged tool/metric/component is `not_ready` and not run (no cost) unless `--force`; M8 acceptance needs zero `not_ready`. Plus question: may E03/E06/E14 also accept `rank_hubs` (it already produces the correct Denver evidence)? | M8a agent. **Approved on condition that each case still verifies its original intent:** a case accepts any tool that produces correct, suitable evidence (so E03/E06/E14 may also accept `rank_hubs`), while its evidence rules keep checking the intended metric, hubs, period and values. Applied in M8 |
 | D43 | **`snowfall_percentage` minimum coverage = 95 %** under D34 (normalized metric rule; per metric in the registry, not universal). Value chosen by the agent; owner to confirm or set | M2 agent. **Approved with a reservation:** the 95 % value is provisional. Keep the rationale next to the registry entry, report how many hubs it excludes in the full live evaluation (M8), and revisit it if it excludes hubs whose coverage is analytically adequate |
 
+### D44: Scope additions after the pre-evaluation QA
+
+**Approved** by the owner on 2026-12-02. These are the only additions beyond the original roadmap; anything else is proposed first.
+
+| Addition | Milestone |
+|---|---|
+| Direct value labels on short bar charts (shared formatter; identical to table and tooltip) | M6b |
+| Restore an archived hub (API + Hubs UI; earlier evidence unchanged; restore follows the D37 revision rules) | M7b (after M6b) |
+| Model cost and tokens hidden from the end-user view; still available in the trace details | M5b |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:

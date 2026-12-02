@@ -373,7 +373,7 @@ Already addressed in the merged build and re-verified in the rerun: raw Markdown
 
 Note: the QA brief's "Dallas: tornado #1, hail #2" means rank among hubs (Dallas is #1 of 8 for tornado). Within Dallas's own index, inland flooding is the largest share (59 %). The app was correct.
 
-**Post-completion list (outside the current plan, owner to decide later):** restore/undo for archived hubs; direct value labels on bar charts; hiding model cost/tokens from end users.
+**Approved additions (D44, 2026-12-02):** direct value labels on bar charts → M6b; restore of archived hubs (backend endpoint + Hubs UI, evidence unchanged, the same revision rules) → M7b after M6b merges; model cost/tokens hidden from end users (kept in the trace details) → M5b.
 
 ## 7. Testing strategy (risk → test)
 
