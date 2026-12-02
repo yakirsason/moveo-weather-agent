@@ -54,3 +54,5 @@ The backend and frontend skeletons are created in M0; until then only the check 
 - **Gemini via Pydantic AI:** don't force `tool_choice`. Set `max_retries` explicitly, because the Google SDK default is 0.
 - **ERA5 lag:** ERA5 lags about 5 days, so never treat recent nulls as zero. `TODAY_OVERRIDE` makes periods reproducible.
 - **Hooks trace:** must not turn requests into streamed ones; this is verified by a test in M1.
+- **Vite dev server:** it listens on `localhost`, which resolves to `::1` on this machine. Test it with `http://localhost:5173`, not `127.0.0.1` (on Windows a refused connection stalls about 2 s per try).
+- **Format hook:** runs `ruff check --fix` after every edit; F401 (unused import) is marked unfixable so an import added one edit before its first use is not deleted.

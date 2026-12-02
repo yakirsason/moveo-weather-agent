@@ -24,11 +24,13 @@ results: list[tuple[str, str, str]] = []  # (step, status, detail)
 
 def run(step: str, cmd: list[str], cwd: Path) -> None:
     try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=900)
+        # Explicit UTF-8: the Windows console code page (e.g. cp1255) cannot decode tool output.
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=900)
     except (OSError, subprocess.TimeoutExpired) as exc:
         results.append((step, "FAIL", str(exc)))
         return
-    tail = (proc.stdout + proc.stderr).strip().splitlines()[-15:]
+    tail = ((proc.stdout or "") + (proc.stderr or "")).strip().splitlines()[-15:]
     if proc.returncode == 0:
         results.append((step, "PASS", tail[-1] if tail else ""))
     else:
@@ -39,7 +41,7 @@ def git_files() -> list[str]:
     """Staged files in --fast/pre-commit mode; otherwise tracked + untracked-not-ignored files."""
     args = (["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"] if FAST
             else ["git", "ls-files", "--cached", "--others", "--exclude-standard"])
-    proc = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    proc = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return [f for f in proc.stdout.splitlines() if f]
 
 
@@ -69,6 +71,10 @@ def backend_python() -> str | None:
 
 
 def main() -> int:
+    # Tool output can contain symbols (e.g. a check mark) that a Windows code page cannot print.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     check_secrets()
     py = backend_python()
     if not (BACKEND / "pyproject.toml").exists():

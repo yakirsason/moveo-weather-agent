@@ -1,0 +1,95 @@
+"""Application settings, read from the process environment and `backend/.env`.
+
+The API key is held as a `SecretStr` and never appears in reprs, logs, traces or API responses.
+Process environment variables override values from the `.env` file.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field, SecretStr
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ENV_FILE = BACKEND_DIR / ".env"
+
+ThinkingLevel = Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"]
+
+
+class Settings(BaseModel):
+    """All runtime configuration. Every limit is configurable (D21, A6)."""
+
+    model_id: str = "google:gemini-4-hydrogen"
+    google_api_key: SecretStr | None = None
+    thinking_level: ThinkingLevel | None = None  # None = model default
+    model_max_retries: int = Field(2, ge=0)
+    request_limit: int = Field(10, ge=1)
+    tool_calls_limit: int = Field(24, ge=1)
+    run_deadline_s: float = Field(90, gt=0)
+    source_timeout_s: float = Field(10, gt=0)
+    source_max_retries: int = Field(2, ge=0)
+    source_concurrency: int = Field(5, ge=1)
+    db_path: Path = BACKEND_DIR / "data" / "app.db"
+    today_override: date | None = None
+
+    @property
+    def api_key_configured(self) -> bool:
+        return self.google_api_key is not None and bool(self.google_api_key.get_secret_value())
+
+    def redacted(self) -> dict:
+        """Safe-to-print view: the key is reported only as configured / not configured."""
+        data = self.model_dump(mode="json", exclude={"google_api_key"})
+        data["google_api_key"] = "***configured***" if self.api_key_configured else None
+        return data
+
+
+# environment variable -> Settings field
+_ENV_FIELDS = {
+    "MODEL_ID": "model_id",
+    "GOOGLE_API_KEY": "google_api_key",
+    "THINKING_LEVEL": "thinking_level",
+    "MODEL_MAX_RETRIES": "model_max_retries",
+    "REQUEST_LIMIT": "request_limit",
+    "TOOL_CALLS_LIMIT": "tool_calls_limit",
+    "RUN_DEADLINE_S": "run_deadline_s",
+    "SOURCE_TIMEOUT_S": "source_timeout_s",
+    "SOURCE_MAX_RETRIES": "source_max_retries",
+    "SOURCE_CONCURRENCY": "source_concurrency",
+    "DB_PATH": "db_path",
+    "TODAY_OVERRIDE": "today_override",
+}
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """Minimal `.env` parser: KEY=VALUE lines, `#` comments, optional `export`, optional quotes."""
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip().removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
+def load_settings(environ: Mapping[str, str] | None = None, env_file: Path = ENV_FILE) -> Settings:
+    merged = {**read_env_file(env_file), **dict(os.environ if environ is None else environ)}
+    # Pydantic AI's Google provider also accepts the legacy GEMINI_API_KEY name.
+    if not merged.get("GOOGLE_API_KEY") and merged.get("GEMINI_API_KEY"):
+        merged["GOOGLE_API_KEY"] = merged["GEMINI_API_KEY"]
+    data: dict[str, str] = {}
+    for env_name, field in _ENV_FIELDS.items():
+        value = merged.get(env_name, "").strip()
+        if value:  # empty values mean "not set"
+            data[field] = value.upper() if env_name == "THINKING_LEVEL" else value
+    return Settings(**data)

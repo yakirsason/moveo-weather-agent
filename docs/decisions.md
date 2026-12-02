@@ -199,7 +199,7 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | ID | Status |
 |---|---|
 | C1 unified `Matrix` results | **Approved (D24)** |
-| C2 persistence tables | **Awaiting owner confirmation** (see Open decisions) |
+| C2 persistence tables | **Approved** (2026-12-02) |
 | C3 trace via Pydantic AI `Hooks` | Implementation of approved A8 ("use hooks where practical"); no further approval needed |
 | C4 evidence reuse (request key + evidence index) | **Approved in direction (D27)**; mechanism is an implementation detail |
 | C5 filters, top-N, grouping, period comparison in the tool contracts | **Approved in direction (D25)** |
@@ -207,8 +207,8 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | C7 hub onboarding CLI-first | **Superseded by D26** (UI over a shared backend mechanism) |
 | C8 synchronous API first; live progress later via polling | Consistent with D30 (progress after the core is stable); no further approval needed |
 | C9 Mini Evaluation harness | **Obsolete** (D22 cancels the Mini Evaluation) |
-| C10 `run_events.summary` + indexes | **Awaiting owner confirmation** (part of the schema, with C2) |
-| C11 `PRAGMA user_version` migrations | **Awaiting owner confirmation** (with C2) |
+| C10 `run_events.summary` + indexes | **Approved** (2026-12-02) |
+| C11 `PRAGMA user_version` migrations | **Approved** (2026-12-02) |
 | C12 deploy-ready conventions (env config, relative `/api`, FastAPI can serve the built frontend) | Zero-cost good practice; no deployment work. No further approval needed |
 
 ## Phase 3 review owner decisions (D22–D30)
@@ -231,9 +231,9 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 
 These are the only items that still need the owner:
 
-1. **Authorise the implementation phase**, including the minimal paid Gemini calls in M0 and during development.
+1. ~~**Authorise the implementation phase**~~: **approved by the owner on 2026-12-02**, including the minimal paid Gemini calls in M0 and during development.
 2. ~~**Development-workflow setup**~~: **approved and done (2026-12-02).** See [dev-workflow.md](dev-workflow.md) and `docs/progress-log.md`.
-3. **Persistence schema confirmation (C2 + C10 + C11).**
+3. ~~**Persistence schema confirmation (C2 + C10 + C11).**~~ **Approved by the owner on 2026-12-02.**
    - Tables: `conversations`, `runs`, `run_events` (one table for trace events and evidence), `source_cache`, and `hubs` (needed by D26).
    - Additions: a `summary` column and the listed indexes on `run_events`.
    - Schema evolution through `PRAGMA user_version` migrations; no ORM and no Alembic.

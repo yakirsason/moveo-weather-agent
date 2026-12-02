@@ -16,6 +16,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 
 ## Started
 - 2026-12-02 S0 dev workflow setup started on `planning/phase-2-3`
+- 2026-12-02 M0 started on `m0-environment`
 
 ---
 
@@ -57,3 +58,27 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Deviations from plan:** `Write(...)` deny rules were dropped, because file-path permission rules use `Edit(path)` for all file-writing tools.
 - **Follow-ups / blockers:** hooks become active after a Claude Code restart, or after opening `/hooks` once.
 - **Commits:** S0 setup commit on `planning/phase-2-3`, fast-forwarded into `main` together with the planning commit `0d8f8a8` (see `git log`).
+
+## 2026-12-02 M0 (part 1) - Environment and skeletons
+- **Done:**
+  - **Backend:** `backend/pyproject.toml` (pinned `pydantic-ai-slim[google]==2.77.0`, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0; dev pytest 9.2.0, ruff 0.17.6); `app/config.py` (env + `backend/.env`, `SecretStr` key, redaction, all limits configurable); `app/contracts.py` (`HealthResponse`); `app/main.py` (`/api/health`); `app/agent.py` (Gemini model builder, explicit `max_retries`, thinking level, compat-check with fixture tools); `app/cli.py` (`compat-check`); `.env.example`.
+  - **Tests:** import boundaries, config and redaction, health, offline compat harness via `FunctionModel`; network guard plus `ALLOW_MODEL_REQUESTS=False`.
+  - **Frontend:** create-vite 9.4 react-ts (React 19, Vite 8, TS 7) + Tailwind 4.3.5 + Prettier 3.10.1, `/api` proxy, health page.
+- **How:**
+  - Pydantic AI's Google provider reads `GOOGLE_API_KEY` (legacy `GEMINI_API_KEY`); we pass the key explicitly from settings.
+  - Gemini thinking levels (google-genai): MINIMAL / LOW / MEDIUM / HIGH.
+  - Compat scenarios: tool call + structured output, parallel calls, sequential dependency, two-turn follow-up.
+- **Evidence:**
+  - `python scripts/check.py`: secrets, ruff format, ruff check, pytest (26 passed, 2 skipped), npm typecheck and build all PASS.
+  - Running backend: `/api/health` → `{"status":"ok",...,"api_key_configured":false}`.
+  - Through the Vite proxy (`http://localhost:5173/api/health`): same response.
+  - PostToolUse format hook fired on edits (ruff and prettier).
+- **Deviations / findings:**
+  - (1) The format hook's `ruff check --fix` deleted an import added one edit before its first use. Fixed with `unfixable = ["F401"]`.
+  - (2) `check.py` crashed on the cp1255 Windows code page. Fixed with explicit UTF-8 decoding and replace-on-print.
+  - (3) Vite listens on `::1`; test with `localhost`.
+  - (4) The context tool parameter must be typed `RunContext[...]`; caught by tests.
+  - Gotchas added to `CLAUDE.md`.
+- **Follow-ups / blockers:** the owner inserts the Gemini key → live compat-check → close M0.
+- **Commits:** see `git log` on `m0-environment`.
+

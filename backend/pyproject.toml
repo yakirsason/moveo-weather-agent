@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "weather-risk-analyst"
+version = "0.1.0"
+description = "AI Weather Risk Analyst - conversational logistics weather-risk agent (MOVEO assignment)"
+requires-python = ">=3.11"
+# Exact pins (D22, A1): Gemini is the only provider, so only the [google] extra is installed.
+dependencies = [
+  "pydantic-ai-slim[google]==2.77.0",
+  "fastapi==0.165.0",
+  "uvicorn==0.55.0",
+  "httpx==0.29.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+# The PostToolUse format hook runs `ruff check --fix` after every single edit. Auto-removing
+# "unused" imports would delete an import added one edit before its first use, so F401 is
+# reported (by scripts/check.py) but never auto-fixed.
+unfixable = ["F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "live: calls real external APIs or the paid Gemini model; run explicitly (pytest -m live)",
+]
