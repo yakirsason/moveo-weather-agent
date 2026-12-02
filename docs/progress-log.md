@@ -380,3 +380,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 ## 2026-12-02 M8a merged; D37–D43 approved
 - **M8a merged** (`7949e83`, merge `423ba39`): `run-evals` deterministic scorer adapted to M2/M6 contracts (breakdown context, `Exclusion.cells`, `not_comparable`, chart points = evidence) and to the central price table; all 16 cases ready (dry run, ~70 calls ≈ $1.40). Strict full check 8/8, 619 tests.
 - **Owner approved D37–D43**, with conditions: D40 safe in-flight handling (M4b); D42 any tool producing correct, suitable evidence while each case still checks its original intent (M8); D43 95 % is provisional, reviewed against the full live evaluation (M8).
+
+## 2026-12-02 Pre-evaluation Chrome QA (3 agents) on build `e7cbab7`
+- **A, weather:** 12/12 values correct (Denver 9.32 % / 7.92 %, Minneapolis 14.25 %, freezing ranking, 2021–2025 series). Markdown, weather-only limitations and coverage now correct. QA-10 identifier leaks in 13/15 answers. About $0.47.
+- **B, analytics:** 8/11 complete; values and exclusions correct (E15 golden reasons). Partial results traced to a `grounding.py` sentence-split bug on "St." (QA-14); a deadline run after a rejection; precision and comparison issues in the narrative (QA-15). About $0.6.
+- **C, UX/CSV/hubs** (isolated instance, own DB): 12/12 functional; no model call on load; CSV values = displayed; Memphis onboarding with 7 checks; evidence unchanged after rename/archive. About $0.15.
+- **Routing:** QA-14/15 and the chat/shell part of QA-19 → M4b (sent live); QA-16 and the component/Hubs part of QA-19 → M6b (sent live); QA-17/18 → M5b. Post-completion list recorded in `implementation-plan.md` §6.2.
