@@ -561,3 +561,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **D65 (owner):** default model `google:gemini-3.5-flash-lite` in `config.py` and `.env.example`; tests updated (757 passed). Hydrogen only with explicit approval.
 - **Finding:** the owner's `backend/.env` sets `MODEL_ID=google:gemini-4-hydrogen`, which overrode the default (`/api/health` showed hydrogen). Claude doesn't edit `.env`; until the owner changes it, the server and evaluation runs get `MODEL_ID=google:gemini-3.5-flash-lite` from the process environment, verified at runtime.
 - **Acknowledged:** the final acceptance run on hydrogen ($1.13) followed the D63 option, but should have been checked against the owner's earlier request to use the cheaper model.
+
+## 2026-12-02 M8: final evaluation on the default model (flash-lite)
+- **Runtime model verified:** the owner set `MODEL_ID` in `.env`; `/api/health` = `google:gemini-3.5-flash-lite`; the provider returned model name `gemini-3.5-flash-lite` in model_request events (sample question 2.6 s, $0.005). Compat check on the default config: 4/4, about $0.003 (`reports/compat-20261202T173738Z.json`).
+- **`run-evals --repeats 1`** (`reports/evals-20261202T173743Z.{json,md}`): **12/16 PASS**, 50 requests, **$0.16**, median latency **3.4 s** (max 10.1 s), model share 0.865. E13 and E15 pass after D64.
+- **Failures (all model quality, no product defect):** E02 compared Miami/Houston on a different metric (no building-loss-rate cells); E04 left the premise check empty; E05 follow-up didn't fetch Denver's hail value; E10 ended partial after the model twice wrote 0.9277 for 0.92777 (displayed 0.9278). The D36 check rejected it correctly; reproduced, the second repair succeeded.
+- **Comparison with hydrogen (same build before D64):** 14/16, $1.13, median 22.3 s; its two failures were the rule conflicts fixed by D64. Flash-lite is about 7× cheaper and about 6.5× faster, with 4 model-quality misses.

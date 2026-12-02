@@ -13,23 +13,23 @@
 | M5 Reliability + Analysis Trace | **done** | `main` | M5a sources + M5b: trace with arguments/tokens/sources/cache, truthful tool status, source issues, degraded answers, readable run errors, D44 hidden cost, D50/D51, QA-05/09/11/13/17/18; M5 acceptance table passes |
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
-| M8 Final evaluation + E2E | runner, Playwright (10/10), D61 done; evaluation in progress | `main` | hydrogen interim 10/10 runs passed before the cap; flash-lite 4/16 (validator date bug + spec drift + model quality); D63 fixes, then the final hydrogen run |
+| M8 Final evaluation + E2E | **done; awaiting owner review** | `main` | flash-lite (D65 default) 12/16, $0.16, median 3.4 s; 4 failures are model quality (no product defect); hydrogen 14/16 (both failures fixed by D64); E2E 10/10; 757 tests |
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- M8e (`m8e-eval-fixes` worktree): D36 date false positive + D63 eval rule alignment.
+- None. Waiting for the owner's review of M8.
 
 ## Next 3 actions
-1. Merge M8e; regression run on flash-lite (cheap).
-2. Final acceptance: all 16 cases × 1 on hydrogen (D63, about $1, capped) → evaluation report for the owner.
-3. Owner review. M9 on hold until the owner's full approval.
+1. Owner review of the M8 evaluation.
+2. The owner decides whether the flash-lite model-quality gaps (E02 metric choice, E04 empty premise check, E05 follow-up, E10 truncated value) need work before delivery.
+3. M9 only after the owner's full approval.
 
 ## Blockers / waiting on owner
-- Owner: change `MODEL_ID` in `backend/.env` to `google:gemini-3.5-flash-lite` (or delete the line) so the default applies without a process override.
+- Owner review of the M8 evaluation; M9 on hold until the owner's full approval.
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** default `google:gemini-3.5-flash-lite` (D65). Hydrogen only with the owner's explicit approval. The owner's `backend/.env` still sets `MODEL_ID=google:gemini-4-hydrogen` (owner to change); until then servers and runs pass `MODEL_ID=google:gemini-3.5-flash-lite` in the process environment.
+- **Model:** default `google:gemini-3.5-flash-lite` (D65), verified at runtime (`/api/health` and the provider's model name in model_request events). The owner's `.env` now sets flash-lite. Hydrogen only with the owner's explicit approval.
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
 - **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.
