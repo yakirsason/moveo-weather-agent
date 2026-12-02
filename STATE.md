@@ -1,31 +1,38 @@
-# STATE (updated 2026-12-02 UTC, M0 closed)
+# STATE (updated 2026-12-02 UTC, orchestration wave 1)
 
 ## Milestone board
 | Item | Status | Branch | Notes |
 |---|---|---|---|
 | Planning (Phases 1–3) | done | `main` | Decisions D1–D30, A1–A8, P1–P9 |
 | Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
-| M0 Environment, Gemini config, compat check | **done** | `m0-environment` (committed, not pushed/merged) | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
-| M1 Vertical slice (FEMA ranking end to end) | todo, next | — | Unblocked once M0 is merged |
+| M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
+| M1 Vertical slice (FEMA ranking end to end) | in progress (agent A) | `m1-vertical-slice` (worktree) | Wave 1, critical path |
 | M2 FEMA analytics + filters/top-N | todo | — | After M1 |
 | M3 Historical weather + grouping/trends (critical path) | todo | — | After M1 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
 | M6 Presentation + UX (incl. CSV, suggestions) | todo | — | After M1 |
 | M7 Hub management (UI + shared resolver) | todo | — | After M1 |
-| M8 Final product evaluation + E2E suite | todo | — | After M2–M7 |
+| M8 Final product evaluation + E2E suite | eval content in progress (agent B) | `m8-eval-content` (worktree) | Wave 1: cases + verified golden values; running them waits for M2–M7 |
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 
 ## Active work (one row per parallel track)
-None. `m0-environment` is waiting for the owner to approve push and merge.
+Orchestrated by the main session. Agents work in isolated worktrees; the orchestrator reviews, runs checks and merges.
+
+| Track | Agent | Branch | Owns |
+|---|---|---|---|
+| M1 vertical slice | A | `m1-vertical-slice` | `backend/app/*`, `backend/tests/*` (except eval goldens), `frontend/*` |
+| Eval content | B | `m8-eval-content` | `backend/evals/*`, `backend/tests/test_eval_goldens.py` |
+
+Wave 2 (after M1 is merged and contracts are frozen): M2, M3, M6 and M7 in parallel; then M4 → M5; then M8 → M9.
 
 ## Next 3 actions
-1. Owner: approve push and merge of `m0-environment` to `main` (optionally `/code-review` first).
-2. Start M1 with `/start-task M1`: typed `Matrix` contracts, FEMA client + cache, ranking engine, `rank_hubs` tool, SQLite store, ranking table in the UI.
-3. In M1, verify by test that the `Hooks` trace capability does not force streamed requests.
+1. Agent A completes M1 → orchestrator review + checks → merge (owner approval).
+2. Agent B completes the eval cases → orchestrator review → merge (owner approval).
+3. Launch wave 2: M2, M3, M6, M7 in parallel worktrees.
 
 ## Blockers / waiting on owner
-- Push and merge approval for `m0-environment`.
+- Merge approvals per wave (or standing approval after green checks + review).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
