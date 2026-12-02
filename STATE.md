@@ -7,8 +7,8 @@
 | Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
 | M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Live golden ranking reproduced; 3 Gemini calls ($0.03); 261 tests pass on `main` |
-| M2 FEMA analytics + filters/top-N | **done** (awaiting review/merge) | `m2-fema-analytics` | All FEMA metrics, compare/analyze/get_metrics, filters + top-N, owner QA-01..03; check.py 6/6 PASS (321 tests); 4 Gemini calls ($0.136) |
-| M3 Historical weather + grouping/trends (critical path) | todo | — | After M1 |
+| M2 FEMA analytics + filters/top-N | **review** (M3 integration in progress) | `m2-fema-analytics` | All FEMA metrics, compare/analyze/get_metrics, filters + top-N, owner QA-01..03; check.py 6/6 PASS (321 tests); 4 Gemini calls ($0.136) |
+| M3 Historical weather + grouping/trends (critical path) | **review** | `m3-weather` | Weather client + year-chunk cache, periods, 6 weather metrics, ranking/comparison/time_series; Denver 2025 = 9.32 % live; compare_hubs wiring after M2 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
 | M6 Presentation + UX (incl. CSV, suggestions) | todo | — | After M1 |
@@ -17,13 +17,14 @@
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 
 ## Active work (one row per parallel track)
-- M2 (worktree `m2-fema-analytics`): complete and committed on its branch; waiting for orchestrator review and merge. E15 (weather threshold) completes once M3 lands.
+- M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
+- M2 (worktree `m2-fema-analytics`): M2 committed; merging M3 from `main` and wiring weather into compare_hubs/filters, plus owner decisions D31-D36.
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
 
 ## Next 3 actions
 1. Launch wave 2: M2 (FEMA analytics + filters), M3 (weather + periods + grouping; weather cache completeness rule), M6 (presentation + UX), M7 (hub management).
 2. Per agent: review → strict full `check.py` → merge → push (standing approval).
-3. Then M4 → M5; then M8 (run evals + E2E) → M9.
+3. Then M4 → M5; then M8 (run evals + E2E) → M9. Owner QA findings QA-01–09 (impl-plan §6.2) are acceptance checks for M2, M4, M5, M6.
 
 ## Blockers / waiting on owner
 - None for merges: standing approval granted 2026-12-02 (orchestrator merges and pushes after review + green checks).

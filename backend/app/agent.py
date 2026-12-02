@@ -33,7 +33,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
 
-from app import engine, metrics, store
+from app import engine, metrics, store, weather
 from app.config import Settings
 from app.contracts import (
     AgentAnswer,
@@ -47,14 +47,18 @@ from app.contracts import (
     Matrix,
     MetricInfo,
     MetricRequest,
+    PeriodSpec,
     Region,
     RunError,
     RunStatus,
     SourceRef,
 )
 from app.hubs import HubRegistry, UnknownHubError
+from app.periods import PeriodError, ResolvedPeriod, group_buckets, resolve_period
 from app.sources import SourceError
 from app.sources.fema import FEMA_EXPECTED_VERSION, FemaClient
+from app.sources.openmeteo import MODEL as WEATHER_MODEL
+from app.sources.openmeteo import OpenMeteoClient
 
 T = TypeVar("T")
 
@@ -96,6 +100,7 @@ class Deps:
     run_id: str
     today: date
     request_started: tuple[str, float] | None = None  # set by the before_model_request hook
+    weather: OpenMeteoClient | None = None  # [M3] historical weather source
 
 
 async def _db(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -161,6 +166,16 @@ Interpreting FEMA values (keep these four things apart):
   particular year, and never pass a period or group_by for them.
 - Do not use or cite FEMA composite risk scores, risk ratings or national percentiles; they are not part of
   this product.
+Weather (Disruption Exposure, Open-Meteo ERA5):
+- Weather metrics need a period. Use relative tokens for relative wording ("last year" =
+  last_calendar_year, "the last five years" = last_n_years with n=5) and explicit start/end dates for named
+  years or dates; never compute relative dates yourself. Follow-ups keep the earlier metric and hubs unless
+  the user changes them. Weather values are modelled ERA5 reanalysis, not station measurements: say so, and
+  mention coverage when it is below 100%. If a period is unavailable (e.g. before 1940), explain the
+  availability instead of giving numbers.
+- Thresholds such as "more than 30 freezing days last year" go in hubs.filters (with the period); name the
+  excluded hubs and their reasons. History by year or month: compare_hubs with group_by (weather only);
+  the result is descriptive, not a statistically established trend.
 Premise checks:
 - When a question assumes something (e.g. that a hub's risk is high, or that one hub is worse than another),
   check it with evidence first (analyze_hub gives ranks among all active hubs). If the evidence does not
@@ -203,33 +218,64 @@ def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot
     return [deps.registry.snapshot(h.hub_id) for h in hubs]
 
 
-def _check_selection(
-    deps: Deps, selector: HubSelector | None, requests: list[MetricRequest]
-) -> list[HubSnapshot]:
-    """Validate metric requests and filter metrics against the registry, then resolve the hubs. Raises
-    `MetricValidationError` / `ModelRetry` with a corrective message."""
+@dataclass(frozen=True)
+class Checked:
+    """A validated request: resolved hubs and every distinct weather period resolved against the clock."""
+
+    hubs: list[HubSnapshot]
+    periods: dict[str, ResolvedPeriod]  # engine.period_key(request) -> resolved period
+
+
+def _check_selection(deps: Deps, selector: HubSelector | None, requests: list[MetricRequest]) -> Checked:
+    """Validate metric requests and filter metrics against the registry, resolve weather periods with the
+    clock, then resolve the hubs. Raises `MetricValidationError` / `ModelRetry` with a corrective message."""
     filters = (selector.filters if selector else None) or []
-    for request in [*requests, *(f.metric for f in filters)]:
+    everything = [*requests, *(f.metric for f in filters)]
+    for request in everything:
         metrics.validate(request)
-    keys = {metrics.column_key(r) for r in [*requests, *(f.metric for f in filters)]}
-    if len(keys) > deps.settings.max_metric_columns:
+    resolved: dict[str, ResolvedPeriod] = {}
+    for request in everything:
+        if metrics.is_weather(request.metric_id):
+            key = engine.period_key(request)
+            if key not in resolved:
+                resolved[key] = _resolve_weather_period(deps, request.period)
+    columns = {
+        (metrics.column_key(r), engine.period_key(r) if metrics.is_weather(r.metric_id) else "")
+        for r in everything
+    }
+    if len(columns) > deps.settings.max_metric_columns:
         raise ModelRetry(
-            f"Too many metric columns ({len(keys)}, including filters); the maximum per result is "
+            f"Too many metric columns ({len(columns)}, including filters); the maximum per result is "
             f"{deps.settings.max_metric_columns}. Split the request."
         )
-    return _selected_hubs(deps, selector)
+    return Checked(hubs=_selected_hubs(deps, selector), periods=resolved)
 
 
-def _check_group_by(requests: list[MetricRequest], group_by: GroupBy | None) -> None:
+def _check_group_by(
+    deps: Deps, requests: list[MetricRequest], group_by: GroupBy | None, checked: Checked
+) -> ResolvedPeriod | None:
+    """group_by applies to weather metrics over ONE period; FEMA metrics are release-based (no time axis)."""
     if group_by is None:
-        return
+        return None
     release_based = sorted({r.metric_id for r in requests if metrics.REGISTRY[r.metric_id].release_based})
     if release_based:
         raise ModelRetry(
             f"group_by is not available for {', '.join(release_based)}: FEMA NRI metrics are release-based "
-            "long-term estimates without a time dimension. Remove group_by (compare FEMA metrics without it)."
+            "long-term estimates without a time dimension. Remove group_by (compare FEMA metrics without it, "
+            "in a separate call from the grouped weather history)."
         )
-    raise ModelRetry("group_by is not available for these metrics.")  # M3: grouping of weather metrics
+    ranges = {checked.periods[engine.period_key(r)].range for r in requests}
+    if len(ranges) != 1:
+        raise ModelRetry(
+            "group_by needs one period shared by all metrics (e.g. last_n_years n=5 for every metric); "
+            "to compare different periods side by side, omit group_by."
+        )
+    period = checked.periods[engine.period_key(requests[0])]
+    try:
+        group_buckets(period.start, period.end, group_by, max_months=deps.settings.max_group_months)
+    except PeriodError as exc:
+        raise ModelRetry(str(exc)) from None
+    return period
 
 
 async def _guarded(deps: Deps, name: str, args: dict[str, Any], check: Callable[[], T]) -> T:
@@ -250,14 +296,16 @@ async def _guarded(deps: Deps, name: str, args: dict[str, Any], check: Callable[
 
 
 async def _load_source_data(
-    deps: Deps, hubs: list[HubSnapshot], requests: list[MetricRequest]
+    deps: Deps, hubs: list[HubSnapshot], requests: list[MetricRequest], checked: Checked
 ) -> tuple[engine.SourceData, list[SourceRef], list[str]]:
-    """Fetch what the requested metrics need, per source, in one consolidated request each. A source outage
-    becomes `unavailable` cells plus a warning, never invented values. M3 adds the weather branch."""
+    """Fetch what the requested metrics need, per source: one consolidated FEMA request; Open-Meteo year
+    chunks per hub for every distinct resolved period (cached). A source outage becomes `unavailable` cells
+    plus a warning, never invented values."""
     needed = {metrics.REGISTRY[r.metric_id].source for r in requests}
     sources: list[SourceRef] = []
     warnings: list[str] = []
     fema: dict = {}
+    series: dict = {}
     if metrics.FEMA_SOURCE in needed:
         try:
             fema, source = await deps.fema.counties(h.county_fips for h in hubs)
@@ -267,11 +315,55 @@ async def _load_source_data(
                 warnings.append(f"FEMA NRI returned no record for: {', '.join(missing)}")
         except SourceError as exc:  # whole-source outage: every FEMA cell becomes unavailable
             warnings.append(f"FEMA NRI is unavailable: {exc}")
-    return engine.SourceData(fema=fema), sources, warnings
+    if metrics.WEATHER_SOURCE in needed:
+        if deps.weather is None:
+            raise RuntimeError("the weather source is not configured")
+        used = [checked.periods[engine.period_key(r)] for r in requests if metrics.is_weather(r.metric_id)]
+        data = await weather.fetch(
+            deps.weather, _weather_targets(deps, hubs), [p.range for p in used], today=deps.today
+        )
+        series = data.series
+        sources.extend(data.sources)
+        for period in used:
+            warnings.extend(n for n in period.notes if n not in warnings)
+        warnings.extend(data.warnings)
+    periods = {key: p.range for key, p in checked.periods.items()}
+    return engine.SourceData(fema=fema, weather=series, periods=periods), sources, warnings
+
+
+def _request_payload(
+    args: dict[str, Any], hubs: list[HubSnapshot], checked: Checked, requests: list[MetricRequest]
+) -> dict[str, Any]:
+    """Reuse key: the arguments plus hub revisions, the resolved weather periods and the dataset versions,
+    so a new clock date, hub revision or dataset never reuses older evidence."""
+    datasets = sorted(
+        {
+            FEMA_EXPECTED_VERSION
+            if metrics.REGISTRY[r.metric_id].source == metrics.FEMA_SOURCE
+            else WEATHER_MODEL
+            for r in requests
+        }
+    )
+    periods = sorted([p.start.isoformat(), p.end.isoformat()] for p in checked.periods.values())
+    return {**args, "hub_revisions": _hub_keys(hubs), "periods": periods, "datasets": datasets}
 
 
 def _hub_keys(hubs: list[HubSnapshot]) -> list[tuple[str, int]]:
     return [(h.hub_id, h.revision) for h in hubs]
+
+
+def _resolve_weather_period(deps: Deps, spec: PeriodSpec | None) -> ResolvedPeriod:
+    """[M3] Resolve a weather period against the run's clock; unsupported periods become corrections."""
+    if spec is None:
+        raise ModelRetry(f"Weather metrics need a 'period'. {metrics.PERIOD_HELP}")
+    try:
+        return resolve_period(spec, deps.today, max_years=deps.settings.max_weather_years)
+    except PeriodError as exc:
+        raise ModelRetry(str(exc)) from None
+
+
+def _weather_targets(deps: Deps, hubs: list[HubSnapshot]) -> list[weather.WeatherTarget]:
+    return [weather.WeatherTarget(h, deps.registry.get(h.hub_id).timezone) for h in hubs]
 
 
 async def _run_tool(
@@ -580,8 +672,9 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         `hubs.filters` or without a comparable value are listed in `excluded` with the reason.
 
         Args:
-            metric: The metric to rank by (see the metric catalog).
-            hubs: Optional hub selection (specific hubs, a Census region, numeric filters); default all hubs.
+            metric: The metric to rank by (see the metric catalog). Weather metrics need a 'period'.
+            hubs: Optional hub selection (specific hubs, a Census region, numeric filters such as a weather
+                threshold over a period); default all active hubs.
             order: 'desc' for highest first (default) or 'asc'.
             limit: Optional number of top hubs to return (top-N after filtering).
         """
@@ -592,13 +685,13 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             "order": order,
             "limit": limit,
         }
-        selected = await _guarded(deps, "rank_hubs", args, lambda: _check_selection(deps, hubs, [metric]))
+        checked = await _guarded(deps, "rank_hubs", args, lambda: _check_selection(deps, hubs, [metric]))
+        selected = checked.hubs
         filters = (hubs.filters if hubs else None) or []
+        used = [metric, *(f.metric for f in filters)]
 
         async def compute() -> tuple[Matrix, list[str]]:
-            data, sources, warnings = await _load_source_data(
-                deps, selected, [metric, *(f.metric for f in filters)]
-            )
+            data, sources, warnings = await _load_source_data(deps, selected, used, checked)
             matrix = engine.build_ranking(
                 metric=metric,
                 hubs=selected,
@@ -611,7 +704,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             )
             return matrix, warnings
 
-        payload = {**args, "hub_revisions": _hub_keys(selected), "dataset": FEMA_EXPECTED_VERSION}
+        payload = _request_payload(args, selected, checked, used)
         return await _run_tool(deps, "rank_hubs", args, payload, compute)
 
     @agent.tool
@@ -621,14 +714,15 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         metrics: Annotated[list[MetricRequest], Field(min_length=1, max_length=6)],
         group_by: GroupBy | None = None,
     ) -> dict[str, Any]:
-        """Compare hubs side by side on 1-6 metrics (e.g. several hazards for two hubs). `context.highest`
-        names the hub with the highest value per column. Hubs removed by `hubs.filters` are listed in
-        `excluded` with the reason.
+        """Compare hubs side by side on 1-6 metrics: FEMA metrics, weather metrics over one or several periods
+        (e.g. 2024 vs 2025), or both. `context.highest` names the hub with the highest value per column. With
+        `group_by` (weather metrics sharing one period) the result is a yearly or monthly time series with
+        descriptive statistics. Hubs removed by `hubs.filters` are listed in `excluded` with the reason.
 
         Args:
             hubs: Hub selection (specific hubs, a Census region, numeric filters).
-            metrics: The metrics to show as columns (see the metric catalog).
-            group_by: Only for metrics with a period (weather); FEMA NRI metrics take no grouping.
+            metrics: The metrics to show as columns (see the metric catalog); weather metrics need a 'period'.
+            group_by: 'year' or 'month' history for weather metrics; FEMA NRI metrics take no grouping.
         """
         deps = ctx.deps
         requested = metrics  # the parameter name is part of the tool schema; it shadows the module here
@@ -638,29 +732,41 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             "group_by": group_by,
         }
 
-        def check() -> list[HubSnapshot]:
-            selected = _check_selection(deps, hubs, requested)
-            _check_group_by(requested, group_by)
-            return selected
+        def check() -> tuple[Checked, ResolvedPeriod | None]:
+            checked = _check_selection(deps, hubs, requested)
+            return checked, _check_group_by(deps, requested, group_by, checked)
 
-        selected = await _guarded(deps, "compare_hubs", args, check)
+        checked, grouped_period = await _guarded(deps, "compare_hubs", args, check)
+        selected = checked.hubs
         filters = hubs.filters or []
+        used = [*requested, *(f.metric for f in filters)]
 
         async def compute() -> tuple[Matrix, list[str]]:
-            data, sources, warnings = await _load_source_data(
-                deps, selected, [*requested, *(f.metric for f in filters)]
-            )
-            matrix = engine.build_comparison(
-                metric_requests=requested,
-                hubs=selected,
-                data=data,
-                generated_at=datetime.now(UTC),
-                sources=sources,
-                filters=filters,
-            )
+            data, sources, warnings = await _load_source_data(deps, selected, used, checked)
+            if group_by is not None and grouped_period is not None:
+                matrix = engine.build_grouped_comparison(
+                    requests=requested,
+                    period=grouped_period.range,
+                    group_by=group_by,
+                    hubs=selected,
+                    data=data,
+                    generated_at=datetime.now(UTC),
+                    sources=sources,
+                    filters=filters,
+                    max_months=deps.settings.max_group_months,
+                )
+            else:
+                matrix = engine.build_comparison(
+                    metric_requests=requested,
+                    hubs=selected,
+                    data=data,
+                    generated_at=datetime.now(UTC),
+                    sources=sources,
+                    filters=filters,
+                )
             return matrix, warnings
 
-        payload = {**args, "hub_revisions": _hub_keys(selected), "dataset": FEMA_EXPECTED_VERSION}
+        payload = _request_payload(args, selected, checked, used)
         return await _run_tool(deps, "compare_hubs", args, payload, compute)
 
     @agent.tool
@@ -694,14 +800,17 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
 
         async def compute() -> tuple[Matrix, list[str]]:
             data, sources, warnings = await _load_source_data(
-                deps, everyone, [MetricRequest(metric_id="aggregate_building_loss_rate")]
+                deps,
+                everyone,
+                [MetricRequest(metric_id="aggregate_building_loss_rate")],
+                Checked(everyone, {}),
             )
             matrix = engine.build_hub_breakdown(
                 hub=hub, peers=peers, data=data, generated_at=datetime.now(UTC), sources=sources
             )
             return matrix, warnings
 
-        payload = {**args, "hub_revisions": _hub_keys(everyone), "dataset": FEMA_EXPECTED_VERSION}
+        payload = {**args, "hub_revisions": _hub_keys(everyone), "datasets": [FEMA_EXPECTED_VERSION]}
         return await _run_tool(deps, "analyze_hub", args, payload, compute)
 
     @agent.output_validator
@@ -746,6 +855,7 @@ async def run_question(
     fema: FemaClient,
     model: Model | None = None,
     today: date | None = None,
+    weather: OpenMeteoClient | None = None,
 ) -> str:
     """Run one user question end to end; everything (answer, messages, usage, events, errors) is persisted.
     Returns the run id; presentation builds the RunView from the store."""
@@ -758,6 +868,7 @@ async def run_question(
         conversation_id=conversation_id,
         run_id=run_id,
         today=today or settings.today_override or date.today(),
+        weather=weather,
     )
     history = await _db(_load_history, db_path, conversation_id)
     status, answer_json, error, usage_json, model_id = RunStatus.FAILED, None, None, None, settings.model_id

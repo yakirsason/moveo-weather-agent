@@ -73,6 +73,7 @@ class LimitationCode(StrEnum):
     INCOMPLETE_DATA = "INCOMPLETE_DATA"
     DESCRIPTIVE_NOT_TREND = "DESCRIPTIVE_NOT_TREND"
     MODELLED_WEATHER = "MODELLED_WEATHER"
+    PARTIAL_COVERAGE = "PARTIAL_COVERAGE"  # [M3] some days of a weather period have no value yet
     # M2 (additive)
     COUNTY_DOLLAR_SCALE = "COUNTY_DOLLAR_SCALE"
     FREQUENCY_BASIS_DIFFERS = "FREQUENCY_BASIS_DIFFERS"
@@ -140,6 +141,56 @@ class FemaCountyRecord(BaseModel):
     hazards: dict[HazardCode, FemaHazardValues]
 
 
+class WeatherVariable(StrEnum):
+    """[M3] The 7 Open-Meteo archive daily variables, always requested together (one request per hub)."""
+
+    SNOWFALL_SUM = "snowfall_sum"  # cm
+    TEMPERATURE_2M_MIN = "temperature_2m_min"  # deg C
+    TEMPERATURE_2M_MAX = "temperature_2m_max"  # deg C
+    PRECIPITATION_SUM = "precipitation_sum"  # mm
+    RAIN_SUM = "rain_sum"  # mm
+    WIND_SPEED_10M_MAX = "wind_speed_10m_max"  # km/h
+    WIND_GUSTS_10M_MAX = "wind_gusts_10m_max"  # km/h
+
+
+class DailyWeather(BaseModel):
+    """[M3] Normalised Open-Meteo ERA5 daily series for one location (hub timezone). `None` = no value
+    (e.g. the ~5-day ERA5 delay): it reduces coverage and is never treated as 0 (D10)."""
+
+    grid_lat: float
+    grid_lon: float
+    elevation_m: float | None = None
+    timezone: str
+    model: str = "era5"
+    dates: list[date]
+    values: dict[WeatherVariable, list[float | None]]
+
+    @model_validator(mode="after")
+    def _aligned(self) -> DailyWeather:
+        if set(self.values) != set(WeatherVariable):
+            raise ValueError("every weather variable must be present")
+        if any(len(v) != len(self.dates) for v in self.values.values()):
+            raise ValueError("weather arrays are not aligned with dates")
+        if any(b <= a for a, b in zip(self.dates, self.dates[1:], strict=False)):
+            raise ValueError("weather dates must be strictly increasing")
+        return self
+
+
+class WeatherAvailability(BaseModel):
+    """[M3] Result of `OpenMeteoClient.check_availability` (reused by hub onboarding, M7)."""
+
+    available: bool
+    grid_lat: float | None = None
+    grid_lon: float | None = None
+    elevation_m: float | None = None
+    timezone: str | None = None
+    checked_start: date
+    checked_end: date
+    valid_days: int = Field(0, ge=0)
+    expected_days: int = Field(0, ge=0)
+    reason: str | None = None
+
+
 # --------------------------------------------------------------------------- Matrix (D24)
 
 
@@ -187,6 +238,7 @@ class Cell(BaseModel):
     value: float | None = None
     status: CellStatus
     coverage: Coverage | None = None
+    value_date: date | None = None  # [M3] day of an extreme (e.g. maximum_wind_gust)
 
     @model_validator(mode="after")
     def _status_matches_value(self) -> Cell:
@@ -251,9 +303,30 @@ class ComparisonContext(BaseModel):
     dominant: dict[str, dict[str, DominantHazard]] = Field(default_factory=dict)
 
 
+class SeriesStats(BaseModel):
+    """[M3] Descriptive statistics of one hub x column series. Descriptive only, never a trend
+    (limitation DESCRIPTIVE_NOT_TREND). Buckets without a value are skipped."""
+
+    hub_id: HubId
+    column: str
+    periods_with_value: int = Field(ge=0)
+    first_label: str | None = None
+    first: float | None = None
+    last_label: str | None = None
+    last: float | None = None
+    change: float | None = None  # last - first
+    min: float | None = None
+    min_label: str | None = None
+    max: float | None = None
+    max_label: str | None = None
+
+
 class TimeSeriesContext(BaseModel):  # completed in M3
     kind: Literal[MatrixKind.TIME_SERIES] = MatrixKind.TIME_SERIES
     group_by: GroupBy
+    period_labels: list[str] = Field(default_factory=list)  # [M3] bucket labels in order
+    period_stats: list[SeriesStats] = Field(default_factory=list)  # [M3] one per hub x column
+    filters: list[MetricFilter] = Field(default_factory=list)  # [M2] numeric filters applied first
 
 
 class HubBreakdownContext(BaseModel):
@@ -311,10 +384,55 @@ class Matrix(BaseModel):
 # --------------------------------------------------------------------------- tool requests (LLM -> app)
 
 
+class RelativePeriod(StrEnum):
+    """[M3] Relative period tokens, resolved on the server against the clock (A7)."""
+
+    LAST_CALENDAR_YEAR = "last_calendar_year"
+    YEAR_TO_DATE = "year_to_date"
+    LAST_N_YEARS = "last_n_years"  # the last n COMPLETE calendar years
+    LAST_N_DAYS = "last_n_days"  # the n days ending yesterday
+
+
+class PeriodSpec(BaseModel):
+    """[M3] A weather period: explicit inclusive ISO dates OR a relative token (never both)."""
+
+    start: date | None = Field(None, description="Inclusive start date (with 'end'), e.g. 2024-01-01")
+    end: date | None = Field(None, description="Inclusive end date (with 'start'), e.g. 2024-12-31")
+    relative: RelativePeriod | None = Field(
+        None, description="Relative period resolved by the server instead of explicit dates"
+    )
+    n: int | None = Field(None, ge=1, description="Required for last_n_years / last_n_days")
+
+    @model_validator(mode="after")
+    def _one_form(self) -> PeriodSpec:
+        explicit = self.start is not None or self.end is not None
+        if explicit and self.relative is not None:
+            raise ValueError("give either start/end dates or a relative period, not both")
+        if explicit:
+            if self.start is None or self.end is None:
+                raise ValueError("explicit periods need both 'start' and 'end'")
+            if self.end < self.start:
+                raise ValueError("period 'end' is before 'start'")
+            if self.n is not None:
+                raise ValueError("'n' is only used with last_n_years / last_n_days")
+            return self
+        if self.relative is None:
+            raise ValueError("a period needs start/end dates or a relative token")
+        needs_n = self.relative in (RelativePeriod.LAST_N_YEARS, RelativePeriod.LAST_N_DAYS)
+        if needs_n and self.n is None:
+            raise ValueError(f"'{self.relative.value}' needs 'n'")
+        if not needs_n and self.n is not None:
+            raise ValueError(f"'{self.relative.value}' does not take 'n'")
+        return self
+
+
 class MetricRequest(BaseModel):
     metric_id: str = Field(description="Metric id from the catalog, e.g. 'aggregate_building_loss_rate'")
     hazard: HazardCode | None = Field(None, description="Required for per-hazard metrics")
     category: Category | None = Field(None, description="Optional hazard category for aggregate metrics")
+    period: PeriodSpec | None = Field(
+        None, description="Required for weather metrics; not allowed for FEMA (release-based) metrics"
+    )
 
 
 class MetricFilter(BaseModel):

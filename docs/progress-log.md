@@ -170,6 +170,29 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - (c) FEMA retries are not yet bounded by `ctx.remaining_time()`; this goes to M5.
 - **Commits:** `40a2cb5`, `07c75ee` and the orchestration commit on `main`.
 
+
+## 2026-12-02 M3 - Historical weather, periods, grouping and trends (agent, worktree `m3-weather`)
+- **Done:**
+  - `sources/openmeteo.py`: archive client (`models=era5`, hub timezone, the 7 daily variables, explicit units), strict validation (timezone echo, units, exact date sequence, aligned arrays), calendar-year chunk cache with the §7 completeness rule (permanent only if every day < today − 7 and no null; else `fresh_until` = next day), stale-on-outage, and `check_availability(lat, lon, tz, *, today)` for M7.
+  - `periods.py` (pure): `resolve_period` (`last_calendar_year`, `year_to_date`, `last_n_years` = last n complete years, `last_n_days`, explicit dates), ERA5 from 1940-01-01, clipping to yesterday + ERA5-delay disclosure notes, `MAX_WEATHER_YEARS`; `group_buckets` (year/month, `MAX_GROUP_MONTHS`).
+  - Registry: `snowfall_days`, `snowfall_percentage`, `total_snowfall`, `freezing_days`, `total_precipitation`, `maximum_wind_gust` (Disruption Exposure; nulls lower coverage, never 0). Engine: `build_weather_ranking`, `build_weather_comparison` (several metrics and periods), `build_time_series` (group_by year/month, `period_stats`, `DESCRIPTIVE_NOT_TREND`). `weather.py` orchestrates fetch → engine.
+  - Contracts (additive): `PeriodSpec`, `RelativePeriod`, `MetricRequest.period`, `Cell.value_date`, `SeriesStats` + `TimeSeriesContext.period_labels/period_stats`, `DailyWeather`, `WeatherVariable`, `WeatherAvailability`, `LimitationCode.PARTIAL_COVERAGE`. OpenAPI + `schema.d.ts` regenerated. Config: `MAX_WEATHER_YEARS`, `MAX_GROUP_MONTHS`.
+  - `agent.py` (minimal): weather metrics + `period` wired into `rank_hubs`; period errors → `ModelRetry`; weather rules in the instructions. `main.py` creates the `OpenMeteoClient`.
+- **How:** whole-calendar-year fetches so each cache row is one year; one request per hub per missing contiguous run of years; weather column keys `metric:period-label`; weather code lives in clearly marked M3 sections of `metrics.py` / `engine.py`, leaving the M1 FEMA functions untouched.
+- **Evidence:**
+  - `python scripts/check.py`: All checks passed (full mode); pytest 335 passed, 2 deselected (live).
+  - Goldens: Denver 2025 34/365 = 9.32 %, coverage 365/365; all 8 hubs × snow days, freezing days, snowfall, precipitation, max gust (+date) equal `hub_weather_2025_summary.csv`; Denver monthly snow days equal the research split.
+  - Cache acceptance: `test_five_year_series_for_three_hubs_reuses_the_cached_2025_chunk` (only 2021–2024 requested, once per hub).
+  - Live: `pytest -m live tests/test_live_openmeteo.py` PASS; Gemini smoke "What percentage of days in Denver last year had snowfall?" → `rank_hubs(snowfall_percentage, last_calendar_year, denver)` → 9.32 %, coverage 100 %, "modelled ERA5" (2 Gemini requests, $0.012).
+  - Open-Meteo live requests: 4 fixture recordings + 2 live test + 1 smoke = 7.
+- **Deviations from plan:** `compare_hubs` wiring (group_by, multi-period, time_series) waits for M2 (it owns the tool); until then grouping is exercised at engine/`weather.py` level. Weather ranking is a separate engine builder (`build_weather_ranking`) so M2 can refactor `build_ranking` without conflicts.
+- **Follow-ups / blockers:** after M2 merges: wire `weather.comparison` / `weather.time_series` into `compare_hubs`, weather filters (E15) and `analyze_hub(weather_period)`; M6 renders `time_series` as a line chart.
+- **Commits:** the `M3:` commit on `m3-weather`.
+
+## 2026-12-02 M1 owner Product QA (manual, owner + ChatGPT)
+- **Result:** PASS, 5/5 scenarios (overall ranking 18.7s, Midwest tornado 12.0s, hurricane investigation 15.7s, unsupported shutdown-probability premise 22.7s, South hub listing 7.8s; average 15.4s). No numerical defects; architecture and model choice remain approved.
+- **Findings:** QA-01–QA-09, recorded with milestone owners in `implementation-plan.md` §6.2 (M2: QA-01–03; M6: QA-04–07; M4: QA-08; M5: QA-09). Performance baseline: about 87% of latency is Gemini requests; no optimisation project now.
+- **Actions:** QA-01–03 forwarded to the running M2 agent and QA-02/04–07 to the running M6 agent (no restart); M4/M5 pick theirs up at start. Re-verified at milestone acceptance and in M8.
 ## 2026-12-02 M2 - FEMA analytics, filters and top-N (agent, worktree `m2-fema-analytics`)
 - **Done:**
   - Metric Registry: `building_expected_annual_loss` (hazard, category or all 10; USD/yr), `building_exposure` (hazard only; USD), `hazard_frequency` (hazard only; column unit and label carry the v1.20 unit and record period). D10 statuses kept per cell; "No Expected Annual Losses" stays a real 0; a category for a per-hazard-only metric is rejected (no cross-hazard frequency sums); FEMA metrics reject a period (hook for M3's `MetricRequest.period`).

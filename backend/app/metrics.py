@@ -15,12 +15,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal
 
 from app.contracts import (
     Category,
     Cell,
     CellStatus,
+    Coverage,
+    DailyWeather,
     Dimension,
     FemaCountyRecord,
     FemaHazardValues,
@@ -29,6 +32,7 @@ from app.contracts import (
     LimitationView,
     MetricInfo,
     MetricRequest,
+    WeatherVariable,
 )
 
 FEMA_SOURCE = "FEMA NRI"
@@ -103,6 +107,11 @@ LIMITATION_TEXT: dict[LimitationCode, str] = {
         "FEMA annualized frequencies use hazard-specific units (events/yr or event-days/yr) and record "
         "periods (NRI v1.20 Technical Documentation, Table 5). Compare them only within one hazard; they are "
         "never summed or compared across hazards."
+    ),
+    LimitationCode.PARTIAL_COVERAGE: (
+        "Some days of the period have no ERA5 value (the archive lags about 5 days, or data is missing). "
+        "Counts and totals cover only the valid days shown in coverage; missing days are never counted as "
+        "zero."
     ),
 }
 
@@ -243,7 +252,6 @@ REGISTRY: dict[str, MetricDefinition] = {
         ),
         hazard_basis=HAZARD_FREQUENCY_BASIS,
     ),
-    # ----------------------------------------------------------------------- weather (M3)
 }
 
 
@@ -256,6 +264,13 @@ def validate(request: MetricRequest) -> MetricDefinition:
     if definition is None:
         raise MetricValidationError(
             f"Unknown metric_id {request.metric_id!r}. Available: {', '.join(sorted(REGISTRY))}."
+        )
+    if is_weather(definition.metric_id):
+        return _validate_weather(definition, request)
+    if request.period is not None:  # FEMA NRI metrics are release-based: never a period
+        raise MetricValidationError(
+            f"{definition.metric_id} is a FEMA NRI v1.20 release-based long-term estimate (not a statistic "
+            "for a particular year) and takes no 'period': remove it. Use a weather metric for a period."
         )
     if request.category is not None and not definition.allows_category:
         if definition.metric_id == "hazard_frequency":
@@ -276,12 +291,6 @@ def validate(request: MetricRequest) -> MetricDefinition:
         )
     if request.hazard is not None and request.category is not None:
         raise MetricValidationError(f"{definition.metric_id}: give either 'hazard' or 'category', not both.")
-    # `MetricRequest.period` arrives with M3 (PeriodSpec); FEMA NRI metrics are release-based: never a period.
-    if definition.release_based and getattr(request, "period", None) is not None:
-        raise MetricValidationError(
-            f"{definition.metric_id} is a FEMA NRI v1.20 release-based long-term estimate, not a statistic "
-            "for a particular year: remove the 'period'. Use a weather metric for a specific period."
-        )
     return definition
 
 
@@ -325,7 +334,9 @@ def catalog_text() -> str:
         params = [f"hazard ({d.hazard_param})"] if d.hazard_param != "none" else []
         if d.allows_category:
             params.append("category (optional)")
-        timing = "release-based, no period" if d.release_based else "takes a period"
+        if is_weather(d.metric_id):
+            params.append("period (required)")
+        timing = "release-based, no period" if d.release_based else "over a period"
         lines.append(
             f"- {d.metric_id} [{d.dimension.value}, {d.unit}; params: {', '.join(params) or '-'}; {timing}]: "
             f"{d.description}"
@@ -336,6 +347,7 @@ def catalog_text() -> str:
     lines.append(f"  Hazards: {_hazard_list()}.")
     categories = "; ".join(f"{c.value} = {'+'.join(h.value for h in CATEGORY_HAZARDS[c])}" for c in Category)
     lines.append(f"  Categories: {categories}.")
+    lines.append(f"  {PERIOD_HELP}")
     return "\n".join(lines)
 
 
@@ -443,3 +455,139 @@ def aggregate_building_expected_annual_loss(
 ) -> AggregateResult:
     """Sum of hazard expected annual losses (USD/yr), same D10 rules as the index."""
     return _aggregate(record, category, building_expected_annual_loss)
+
+
+# =========================================================================== weather metrics (M3)
+# Open-Meteo ERA5 daily values for the hub's grid cell (hub timezone). A metric is computed over the valid
+# (non-null) days of its variable only; `coverage` = valid days / days in the period. Nulls are never 0
+# (D10). A "snowfall day" is a day with reported snowfall > 0 (D6); a "freezing day" has Tmin < 0 C.
+
+WEATHER_SOURCE = "Open-Meteo ERA5"
+WEATHER_LIMITATIONS = (LimitationCode.MODELLED_WEATHER,)
+PERIOD_HELP = (
+    "Weather metrics need 'period': either {start, end} as inclusive ISO dates, or {relative: "
+    "last_calendar_year | year_to_date | last_n_years (with n: the last n complete calendar years) | "
+    "last_n_days (with n)}. ERA5 data starts on 1940-01-01; values are modelled, not station-measured."
+)
+
+
+@dataclass(frozen=True)
+class WeatherMetricSpec:
+    variable: WeatherVariable
+    kind: str  # "count" | "share" | "sum" | "max"
+    predicate: Callable[[float], bool] | None = None
+
+
+WEATHER_SPECS: dict[str, WeatherMetricSpec] = {
+    "snowfall_days": WeatherMetricSpec(WeatherVariable.SNOWFALL_SUM, "count", lambda v: v > 0),
+    "snowfall_percentage": WeatherMetricSpec(WeatherVariable.SNOWFALL_SUM, "share", lambda v: v > 0),
+    "total_snowfall": WeatherMetricSpec(WeatherVariable.SNOWFALL_SUM, "sum"),
+    "freezing_days": WeatherMetricSpec(WeatherVariable.TEMPERATURE_2M_MIN, "count", lambda v: v < 0),
+    "total_precipitation": WeatherMetricSpec(WeatherVariable.PRECIPITATION_SUM, "sum"),
+    "maximum_wind_gust": WeatherMetricSpec(WeatherVariable.WIND_GUSTS_10M_MAX, "max"),
+}
+
+
+def _weather_definition(
+    metric_id: str, label: str, unit: str, decimals: int, description: str
+) -> MetricDefinition:
+    return MetricDefinition(
+        metric_id=metric_id,
+        label=label,
+        description=description,
+        dimension=Dimension.DISRUPTION_EXPOSURE,
+        unit=unit,
+        source=WEATHER_SOURCE,
+        requires_hazard=False,
+        allows_category=False,
+        release_based=False,
+        decimals=decimals,
+        limitation_codes=WEATHER_LIMITATIONS,
+    )
+
+
+REGISTRY.update(
+    {
+        "snowfall_days": _weather_definition(
+            "snowfall_days",
+            "Snow days",
+            "days",
+            0,
+            "Days in the period with modelled daily snowfall > 0 (ERA5).",
+        ),
+        "snowfall_percentage": _weather_definition(
+            "snowfall_percentage",
+            "Snow-day share",
+            "%",
+            2,
+            "Snow days (snowfall > 0) as % of the days with a valid snowfall value in the period.",
+        ),
+        "total_snowfall": _weather_definition(
+            "total_snowfall",
+            "Total snowfall",
+            "cm",
+            2,
+            "Sum of modelled daily snowfall over the valid days of the period.",
+        ),
+        "freezing_days": _weather_definition(
+            "freezing_days",
+            "Freezing days",
+            "days",
+            0,
+            "Days with modelled minimum temperature below 0 C.",
+        ),
+        "total_precipitation": _weather_definition(
+            "total_precipitation",
+            "Total precipitation",
+            "mm",
+            1,
+            "Sum of modelled daily precipitation (rain + snow water equivalent) over the valid days.",
+        ),
+        "maximum_wind_gust": _weather_definition(
+            "maximum_wind_gust",
+            "Maximum wind gust",
+            "km/h",
+            1,
+            "Highest modelled daily maximum wind gust in the period, with its date.",
+        ),
+    }
+)
+
+
+def is_weather(metric_id: str) -> bool:
+    return metric_id in WEATHER_SPECS
+
+
+def _validate_weather(definition: MetricDefinition, request: MetricRequest) -> MetricDefinition:
+    if request.hazard is not None or request.category is not None:
+        raise MetricValidationError(f"{definition.metric_id} takes no 'hazard' or 'category'.")
+    if request.period is None:
+        raise MetricValidationError(f"{definition.metric_id} needs a 'period'. {PERIOD_HELP}")
+    return definition
+
+
+def weather_cell(metric_id: str, weather: DailyWeather | None, start: date, end: date) -> Cell:
+    """One weather metric for start..end (inclusive). Days outside the series or null count as missing:
+    they lower `coverage` and are never treated as 0. No valid day -> `unavailable`."""
+    spec = WEATHER_SPECS[metric_id]
+    expected = (end - start).days + 1
+    if weather is None:
+        return Cell(status=CellStatus.UNAVAILABLE, coverage=Coverage(valid_days=0, expected_days=expected))
+    series = weather.values[spec.variable]
+    valid = [
+        (d, v) for d, v in zip(weather.dates, series, strict=True) if start <= d <= end and v is not None
+    ]
+    coverage = Coverage(valid_days=len(valid), expected_days=expected)
+    if not valid:
+        return Cell(status=CellStatus.UNAVAILABLE, coverage=coverage)
+    value_date: date | None = None
+    if spec.kind in ("count", "share"):
+        assert spec.predicate is not None
+        hits = sum(1 for _, v in valid if spec.predicate(v))
+        value = float(hits) if spec.kind == "count" else hits / len(valid) * 100
+    elif spec.kind == "sum":
+        value = sum(v for _, v in valid)
+    else:  # max: the first day reaching the maximum
+        value_date, value = max(valid, key=lambda dv: (dv[1], -dv[0].toordinal()))
+    status = CellStatus.ZERO if value == 0 else CellStatus.VALUE
+    return Cell(value=value, status=status, coverage=coverage, value_date=value_date)

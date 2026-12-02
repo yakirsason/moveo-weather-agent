@@ -26,6 +26,18 @@
               }
             ],
             "title": "Value"
+          },
+          "value_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Date"
           }
         },
         "required": [
@@ -326,6 +338,7 @@
           "INCOMPLETE_DATA",
           "DESCRIPTIVE_NOT_TREND",
           "MODELLED_WEATHER",
+          "PARTIAL_COVERAGE",
           "COUNTY_DOLLAR_SCALE",
           "FREQUENCY_BASIS_DIFFERS",
           "NOT_APPLICABLE_HAZARD"

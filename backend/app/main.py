@@ -27,6 +27,7 @@ from app.contracts import (
 from app.hubs import HubRegistry, load_registry
 from app.sources import SourceHttp, Transport
 from app.sources.fema import FemaClient
+from app.sources.openmeteo import OpenMeteoClient
 
 
 def create_app(
@@ -50,6 +51,7 @@ def create_app(
             transport=transport,
         )
         app.state.fema = FemaClient(http)
+        app.state.weather = OpenMeteoClient(http)
         app.state.registry = registry or load_registry()
         yield
 
@@ -92,6 +94,7 @@ def create_app(
             registry=state.registry,
             fema=state.fema,
             model=model,
+            weather=state.weather,
         )
         return await anyio.to_thread.run_sync(presentation.build_run_view, db_path, run_id)
 

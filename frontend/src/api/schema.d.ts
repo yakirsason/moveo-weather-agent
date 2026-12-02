@@ -85,6 +85,8 @@ export interface components {
             status: components["schemas"]["CellStatus"];
             /** Value */
             value?: number | null;
+            /** Value Date */
+            value_date?: string | null;
         };
         /**
          * CellStatus
@@ -211,7 +213,7 @@ export interface components {
          * @description Texts live in the Metric Registry (metrics.LIMITATION_TEXT).
          * @enum {string}
          */
-        LimitationCode: "BUILDING_INDEX_NOT_DISRUPTION" | "RELEASE_BASED_ESTIMATE" | "COUNTY_LEVEL_PROXY" | "POTENTIAL_HAZARD_OVERLAP" | "NOT_APPLICABLE_COUNTED_AS_ZERO" | "IFLD_DOMINANT" | "INCOMPLETE_DATA" | "DESCRIPTIVE_NOT_TREND" | "MODELLED_WEATHER" | "COUNTY_DOLLAR_SCALE" | "FREQUENCY_BASIS_DIFFERS" | "NOT_APPLICABLE_HAZARD";
+        LimitationCode: "BUILDING_INDEX_NOT_DISRUPTION" | "RELEASE_BASED_ESTIMATE" | "COUNTY_LEVEL_PROXY" | "POTENTIAL_HAZARD_OVERLAP" | "NOT_APPLICABLE_COUNTED_AS_ZERO" | "IFLD_DOMINANT" | "INCOMPLETE_DATA" | "DESCRIPTIVE_NOT_TREND" | "MODELLED_WEATHER" | "PARTIAL_COVERAGE" | "COUNTY_DOLLAR_SCALE" | "FREQUENCY_BASIS_DIFFERS" | "NOT_APPLICABLE_HAZARD";
         /** LimitationView */
         LimitationView: {
             code: components["schemas"]["LimitationCode"];

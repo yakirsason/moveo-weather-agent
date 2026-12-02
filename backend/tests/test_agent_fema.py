@@ -296,7 +296,7 @@ def test_different_filters_are_not_reused_but_identical_requests_are(run):
                 "hubs": {"filters": [{"metric": {"metric_id": "freezing_days"}, "op": "gt", "value": 30}]},
             },
             {"metric": {"metric_id": "aggregate_building_loss_rate"}},
-            "Unknown metric_id 'freezing_days'",
+            "freezing_days needs a 'period'",
         ),
         ("analyze_hub", {"hub_id": "seattle"}, {"hub_id": "dallas"}, "Unknown hub id 'seattle'"),
         (
