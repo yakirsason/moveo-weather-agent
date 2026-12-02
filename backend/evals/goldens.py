@@ -305,13 +305,27 @@ def parse_numbers(text: str) -> list[tuple[float, int]]:
     return found
 
 
+# Sentence boundary: '.', '!' or '?' followed by whitespace (a decimal point never is), or a line break; not
+# after the abbreviations that appear in hub names and prose ('St. Louis', 'Ft. Worth', 'vs.').
+SENTENCE_SPLIT_RE = re.compile(r"(?<!\bSt\.)(?<!\bFt\.)(?<!\bMt\.)(?<!\bvs\.)(?<=[.!?])\s+|\n+")
+
+
+def sentences(text: str) -> list[str]:
+    return [s for s in SENTENCE_SPLIT_RE.split(text) if s.strip()]
+
+
 def narrative_number_satisfied(spec: dict, text: str) -> bool:
     """True if `text` states spec['value'] within spec['tolerance'], followed by spec['unit_pattern'].
 
     The unit pattern is matched case-insensitively right after the number (leading whitespace allowed);
     an empty pattern accepts any following text. `alt_pattern` (no digits) is an accepted wording
-    without a number, e.g. 'fifth'.
+    without a number, e.g. 'fifth'. `sentence_pattern` (D63), when present, restricts the search to the
+    sentences that match it, so the number must be stated in the same sentence as, e.g., the hub's name.
     """
+    if spec.get("sentence_pattern"):
+        scope = re.compile(spec["sentence_pattern"], re.IGNORECASE)
+        within = {k: v for k, v in spec.items() if k != "sentence_pattern"}
+        return any(narrative_number_satisfied(within, s) for s in sentences(text) if scope.search(s))
     unit = re.compile(r"\s*(?:" + spec["unit_pattern"] + ")", re.IGNORECASE) if spec["unit_pattern"] else None
     for value, end in parse_numbers(text):
         if abs(value - spec["value"]) <= spec["tolerance"] and (unit is None or unit.match(text, end)):

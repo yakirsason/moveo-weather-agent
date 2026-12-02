@@ -217,6 +217,75 @@ def test_d51_readable_period_dates_in_the_answer_are_grounded():
         sources=[],
     )
     allowed = grounding.allowed_from([matrix])
-    text = "The data covers 1 January to 26 November 2026."
-    assert grounding.unsupported_claims(text, allowed) == []
-    assert grounding.unsupported_claims("The data covers 1 January to 27 November 2026.", allowed) != []
+    for text in (
+        "The data covers 1 January to 26 November 2026.",
+        "The data covers 1 Jan – 26 Nov 2026.",
+        "The data covers 1 Jan–26 Nov 2026 (330 of 330 days).",
+        "The data covers January 1 to November 26, 2026.",
+    ):
+        assert grounding.unsupported_claims(text, allowed) == [], text
+    # M8e: a day of the month inside a date is a date, not a quantitative claim, so it is not checked
+    # against the evidence (it was before, only because the period's day numbers happened to be allowed).
+    assert grounding.unsupported_claims("The data covers 1 January to 27 November 2026.", allowed) == []
+    assert grounding.unsupported_claims("The data covers 1 Jan – 26 Nov 2026 (331 days).", allowed) == ["331"]
+
+
+# --------------------------------------------------------------------------- M8e: dates written in words
+
+
+E13_SENTENCE = (
+    "Denver's snowfall for 1930 is not available: the Open-Meteo ERA5 archive starts on January 1, 1940, so "
+    "the earliest year I can analyse is 1940."
+)
+
+
+def test_e13_availability_date_in_words_is_not_a_numeric_claim():
+    """Live M8 flash-lite (E13, "How many snow days did Denver have in 1930?"): the answer stated the ERA5
+    start as "January 1, 1940" with no evidence cited; ['1'] was rejected twice and the run failed."""
+    from app import metrics
+
+    prompt = "How many snow days did Denver have in 1930?"
+    as_in_agent = grounding.allowed_from([], extra_text=[prompt, metrics.PERIOD_HELP])  # no evidence cited
+    assert grounding.unsupported_claims(E13_SENTENCE, as_in_agent) == []
+    assert grounding.unsupported_claims(E13_SENTENCE, grounding.Allowed()) == []
+    assert grounding.unsupported_claims(E13_SENTENCE + " Denver had 12 snow days.", as_in_agent) == ["12"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ERA5 data begins January 1, 1940.",
+        "ERA5 data begins 1 Jan 1940.",
+        "ERA5 data begins on Jan 1.",
+        "ERA5 data begins on 1 January.",
+        "ERA5 data begins on the 1st of January 1940.",
+        "The period ends Dec 31, 2025.",
+        "The period runs from Jan. 1, 1940 onwards.",
+        "The period runs 1 Jan – 1 Dec 2026.",
+        "The period runs 1 Jan–1 Dec 2026.",
+        "The period runs January 1–15, 2026.",
+        "The period runs 1–15 January 2026.",
+        "The period runs from January 3 to February 28.",
+        "January 12th was the coldest day.",
+    ],
+)
+def test_day_of_month_inside_a_date_is_exempt(text):
+    assert claims(text) == [], text
+
+
+@pytest.mark.parametrize(
+    ("text", "bad"),
+    [
+        ("Dallas ranks 1 of 9 in January.", "1 of 9"),  # 8 active hubs: no rank "of 9" exists
+        ("Dallas ranks 1st of 9 hubs, 1 January 2026.", "1st of 9"),
+        ("Dallas is 9th in March.", "9th"),
+        ("January had 12 snow days.", "12"),
+        ("In January 12 snow days were recorded.", "12"),
+        ("There were 12 January storms.", "12"),
+        ("On 1 January 2026, 1.5 % of the index was hail.", "1.5"),
+        ("Between Jan 1 and Dec 31, 2025, Dallas had 17 snow days.", "17"),
+    ],
+)
+def test_numbers_next_to_month_names_are_still_checked(text, bad):
+    m = breakdown("dallas")
+    assert bad in claims(text, m), text

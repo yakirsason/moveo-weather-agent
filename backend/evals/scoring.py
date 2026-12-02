@@ -417,6 +417,9 @@ def _rule_values(
             results.append(RuleResult(name, NOT_READY, gap))
             continue
         found = find_cells(obs.evidence, spec)
+        if not found and spec.get("optional"):  # D63: checked only when the evidence holds this cell
+            results.append(RuleResult(name, SKIP, "optional value: no such cell in the evidence"))
+            continue
         if not found:
             results.append(RuleResult(name, FAIL, "no matching evidence cell"))
             continue
@@ -782,6 +785,50 @@ def _snippet(match: re.Match[str], text: str) -> str:
     return text[max(0, match.start() - 30) : match.end() + 30].replace("\n", " ")
 
 
+def evidence_shares(obs: TurnObservation) -> set[float]:
+    """D50/D63: hazard shares of a building-loss index present in the run's evidence, in percent: a hub
+    breakdown's shares and dominant hazard, ranking/comparison dominant shares, and the `breakdown` and
+    dominant shares of the resolved components (copied from the same contexts)."""
+    shares: list[float | None] = []
+    for matrix in obs.evidence.values():
+        context = matrix.context
+        if isinstance(context, HubBreakdownContext):
+            shares += list(context.shares.values())
+            shares.append(context.dominant.share if context.dominant else None)
+        elif isinstance(context, RankingContext):
+            shares += [d.share for d in context.dominant.values()]
+        elif isinstance(context, ComparisonContext):
+            shares += [d.share for per_hub in context.dominant.values() for d in per_hub.values()]
+    for component in _components(obs):
+        breakdown = getattr(component, "breakdown", None)
+        if breakdown is not None:
+            shares += [h.share for h in breakdown.hazards.values()]
+            shares.append(breakdown.dominant.share if breakdown.dominant else None)
+        shares += [getattr(r, "dominant_share", None) for r in getattr(component, "rows", None) or []]
+    return {s * 100 for s in shares if s is not None}
+
+
+def _shown_as(token: str, values: set[float]) -> bool:
+    """True if `token` (e.g. '68.4', '68') is one of `values` at the token's display rounding."""
+    number = float(token.replace(",", ""))
+    decimals = len(token.split(".")[1]) if "." in token else 0
+    return any(abs(v - number) <= 0.5 * 10 ** (-decimals) + 1e-9 for v in values)
+
+
+def _rule_forbidden_percentages(expect: Spec, obs: TurnObservation) -> list[RuleResult]:
+    """D63: each pattern's first group is a percentage number. A match fails unless that number is a hazard
+    share present in the run's evidence (at any display rounding), e.g. 'Inland Flooding accounts for 68.4 %
+    of the building-loss index' (D50)."""
+    text, results = obs.text, []
+    patterns = expect.get("forbidden_percentages", [])
+    shares = evidence_shares(obs) if patterns else set()
+    for pattern in patterns:
+        bad = [m for m in re.finditer(pattern, text, re.IGNORECASE) if not _shown_as(m.group(1), shares)]
+        detail = f"matched (not an evidence share): ...{_snippet(bad[0], text)}..." if bad else ""
+        results.append(RuleResult(f"forbidden percentage /{pattern}/", FAIL if bad else PASS, detail))
+    return results
+
+
 def _rule_text(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[RuleResult]:
     text, results = obs.text, []
     for pattern in expect.get("required_mentions", []):
@@ -795,6 +842,7 @@ def _rule_text(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[Ru
             hit = re.search(pattern, text, re.IGNORECASE)
             detail = f"matched: ...{_snippet(hit, text)}..." if hit else ""
             results.append(RuleResult(f"{scope} /{pattern}/", FAIL if hit else PASS, detail))
+    results += _rule_forbidden_percentages(expect, obs)
     for spec in expect.get("narrative_numbers", []):
         name = f"narrative number {_fmt(spec['value'])} /{spec['unit_pattern']}/"
         ok = narrative_number_satisfied(dict(spec), text)

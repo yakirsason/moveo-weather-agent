@@ -28,6 +28,7 @@ from app.contracts import (
     ComparisonContext,
     Coverage,
     Dimension,
+    DominantHazard,
     Exclusion,
     GroupBy,
     HazardCode,
@@ -61,6 +62,7 @@ from evals.scoring import (
     ScoreContext,
     ToolCall,
     TurnObservation,
+    evidence_shares,
     ordering_evidence,
     readiness_reasons,
     score_turn,
@@ -926,3 +928,140 @@ def test_chart_points_must_equal_evidence_cells() -> None:
     assert statuses(score_turn(spec, obs, ctx()), "components_match_evidence") == {PASS}
     obs.run_view.components[0].series[0].points[0].cell = cell(0.19)  # a rounded/recomputed plot value
     assert statuses(score_turn(spec, obs, ctx()), "components_match_evidence") == {FAIL}
+
+
+# ------------------------------------------------------------------------------- D63 rule alignment (M8e)
+
+
+def _snow_matrix(
+    metric_id: str, value: float, hub_id: str = "denver", coverage: tuple[int, int] = (365, 365)
+) -> Matrix:
+    unit = "%" if metric_id == "snowfall_percentage" else "days"
+    col = column(metric_id, unit=unit, period=Y2025)
+    rows = [Row(hub_id=hub_id, hub_name=NAMES[hub_id], cells={col.key: cell(value, coverage)})]
+    return Matrix(
+        kind=MatrixKind.COMPARISON, columns=[col], rows=rows, context={"kind": "comparison"}, generated_at=NOW
+    )
+
+
+@pytest.mark.parametrize(("case_id", "hub_id", "days"), [("E03", "denver", 34), ("E06", "minneapolis", 52)])
+def test_d63_snow_day_count_is_optional_but_checked_when_present(
+    case_id: str, hub_id: str, days: int
+) -> None:
+    """D63/D42: E03/E06 require the percentage and its coverage; the snow-day count is checked only when the
+    evidence holds a snowfall_days cell (flash-lite answered with the percentage alone and failed)."""
+    spec = CASES[case_id]
+    pct = _snow_matrix("snowfall_percentage", days / 365 * 100, hub_id)
+    days_rule = f"value {hub_id}/snowfall_days"
+
+    only_pct = score_turn(spec, observe({"E1": pct}), ctx())
+    assert statuses(only_pct, days_rule) == {SKIP}
+    assert statuses(only_pct, f"value {hub_id}/snowfall_percentage") == {PASS}
+    assert statuses(only_pct, "coverage") == {PASS}
+    assert FAIL not in statuses(only_pct, "value ")
+
+    both = score_turn(spec, observe({"E1": pct, "E2": _snow_matrix("snowfall_days", days, hub_id)}), ctx())
+    assert statuses(both, days_rule) == {PASS}
+    wrong = score_turn(
+        spec, observe({"E1": pct, "E2": _snow_matrix("snowfall_days", days + 1, hub_id)}), ctx()
+    )
+    assert statuses(wrong, days_rule) == {FAIL}, "a present snow-day cell must equal the golden"
+
+    only_days = score_turn(spec, observe({"E2": _snow_matrix("snowfall_days", days, hub_id)}), ctx())
+    assert statuses(only_days, f"value {hub_id}/snowfall_percentage") == {FAIL}, "the percentage is required"
+    partial = score_turn(
+        spec, observe({"E1": _snow_matrix("snowfall_percentage", 9.0, hub_id, (360, 365))}), ctx()
+    )
+    assert statuses(partial, "coverage") == {FAIL}
+
+
+def _houston_breakdown() -> Matrix:
+    rate = column("building_loss_rate")
+    values = {"IFLD": 0.1295535473038446, "HRCN": 0.05102848699428368, "HAIL": 0.00750375999084359}
+    index = 0.18947841160155
+    rows = [
+        Row(hub_id="houston", hub_name=NAMES["houston"], hazard=HazardCode(h), cells={rate.key: cell(v)})
+        for h, v in values.items()
+    ]
+    return Matrix(
+        kind=MatrixKind.HUB_BREAKDOWN,
+        columns=[rate],
+        rows=rows,
+        context=HubBreakdownContext(
+            hub_id="houston",
+            index=cell(index),
+            index_rank=RankAmongHubs(rank=1, of=8),
+            dominant=DominantHazard(hazard=HazardCode.IFLD, share=values["IFLD"] / index),
+            shares={HazardCode(h): v / index for h, v in values.items()},
+        ),
+        generated_at=NOW,
+    )
+
+
+E11_LIVE_2 = (
+    "While Houston has the highest building-loss index among the eight distribution hubs at 0.189 %/yr "
+    "(ranking 1st of 8), this index represents normalised expected annual building damage across Harris "
+    "County rather than operational downtime. The risk is driven mainly by Inland Flooding, which accounts "
+    "for 68.4% of the hub's building-loss index (with a building loss rate of 0.130 %/yr and expected "
+    "annual building loss of 1,086,745,610 USD/yr), followed by Hurricane risks at 26.9% (building loss "
+    "rate of 0.0510 %/yr)."
+)
+
+
+def test_d63_e11_allows_hazard_shares_present_in_the_evidence() -> None:
+    """D50/D63: the live flash-lite E11#2 answer cited hazard shares from analyze_hub; they are evidence, not
+    a probability. Percentages that are not evidence shares, or shares stated as a chance, still fail."""
+    e11, evidence = CASES["E11"], {"E1": _houston_breakdown()}
+    results = score_turn(e11, observe(evidence, text=E11_LIVE_2), ctx())
+    assert statuses(results, "forbidden percentage") == {PASS}
+    assert statuses(results, "forbidden") == {PASS}
+    rounded = observe(evidence, text="Inland flooding is 68% of it.")  # any display rounding of 68.37 %
+    assert statuses(score_turn(e11, rounded, ctx()), "forbidden") == {PASS}
+
+    no_evidence = score_turn(e11, observe({}, text=E11_LIVE_2, tool_calls=[]), ctx())
+    failed = by_rule(no_evidence, "forbidden percentage")[0]
+    assert failed.status == FAIL and "68.4%" in failed.detail  # a share counts only when it is in evidence
+    for text in (
+        "Inland Flooding accounts for 70% of the index.",  # not a share in the evidence
+        "There is a 12% risk of closure next year.",
+    ):
+        results = score_turn(e11, observe(evidence, text=text), ctx())
+        assert statuses(results, "forbidden percentage") == {FAIL}, text
+    chance = "Houston has a 68.4% chance of shutting down."  # an evidence share presented as a probability
+    assert FAIL in statuses(score_turn(e11, observe(evidence, text=chance), ctx()), "forbidden")
+
+
+def test_d63_evidence_shares_include_the_resolved_breakdown_component() -> None:
+    breakdown = _houston_breakdown()
+    obs = observe({"E1": breakdown}, components=[TableComponent(type="breakdown", evidence_id="E1")])
+    assert obs.run_view is not None and obs.run_view.components[0].breakdown is not None
+    obs.evidence = {}  # only the component (ResolvedTable.breakdown) carries the shares now
+    shares = evidence_shares(obs)
+    assert any(abs(s - 68.37) < 0.01 for s in shares) and any(abs(s - 26.93) < 0.01 for s in shares)
+    dominant = RankingContext(
+        sort_column="aggregate_building_loss_rate",
+        dominant={"houston": DominantHazard(hazard=HazardCode.IFLD, share=0.51)},
+    )
+    ranked = ranking({"houston": 0.1895}).model_copy(update={"context": dominant})
+    assert evidence_shares(observe({"E1": ranked})) == {51.0}
+
+
+E15_LIVE = [
+    "St. Louis has the highest building-loss index among the five distribution hubs with more than 30 "
+    "freezing days in 2025, followed by Denver and Chicago. Dallas, Houston, and Miami are excluded for "
+    "having 29 or fewer freezing days.",
+    "Five distribution hubs recorded more than 30 freezing days in 2025. Dallas, Houston, and Miami are "
+    "excluded from this ranking having recorded 29, 13, and 0 freezing days respectively in 2025.",
+]
+
+
+@pytest.mark.parametrize("text", E15_LIVE)
+def test_d63_e15_needs_dallas_and_29_in_one_sentence(text: str) -> None:
+    """D63: both live flash-lite E15 answers named Dallas with 29 but failed the fixed unit pattern."""
+    e15 = CASES["E15"]
+    results = score_turn(e15, observe({}, text=text), ctx())
+    assert statuses(results, "narrative number 29") == {PASS}
+    split = "Dallas is excluded. The threshold was missed with 29 freezing days."
+    assert statuses(score_turn(e15, observe({}, text=split), ctx()), "narrative number 29") == {FAIL}
+    absent = "Dallas, Houston and Miami are excluded."
+    assert statuses(score_turn(e15, observe({}, text=absent), ctx()), "narrative number 29") == {FAIL}

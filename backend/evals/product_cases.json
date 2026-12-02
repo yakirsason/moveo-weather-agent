@@ -20,7 +20,7 @@
     "ordered_by": "The ranking that produces ordered_hubs: metric_id with hazard/category/period, an optional hub_ids or region selector, optional numeric filters, order desc.",
     "pairwise": "Each entry asserts greater > lesser for the metric; the evidence must show the same relation.",
     "ranks": "Competition rank (1,2,2,4) of a hub among the selected hubs for a metric, as stated in the answer or evidence.",
-    "values": "Each value must appear as a cell of evidence produced or reused in the run (matching hub, metric, hazard/category and period), within tolerance.",
+    "values": "Each value must appear as a cell of evidence produced or reused in the run (matching hub, metric, hazard/category and period), within tolerance. A value marked optional (D63) is checked only when the evidence holds a cell for it (then it must match); when there is none the rule is skipped.",
     "coverage": "Coverage of the weather cell: valid_days / expected_days.",
     "evidence": "Structural requirements on evidence produced in the run: kind, metric (metric_id or metric_id_any_of), hub set, period, group_by, period labels, row count.",
     "excluded": "Hubs that the filter removes; each must appear in Matrix.excluded with this reason. must_mention: the answer text names the hub and why it was excluded.",
@@ -31,11 +31,12 @@
     "forbidden_hub_ids": "No evidence row and no component may reference these hub ids.",
     "no_evidence_before": "No successful evidence may cover a period that starts before this date.",
     "ordered_hubs_by_metric": "Metric-dependent orderings for questions whose metric follows user intent (D8/D9). Each entry is {by, dimension, ordered_hubs, values}. An entry's order and values are checked only when the agent's ranking or comparison evidence used that metric; at least one entry's metric must be used, and every used one must match.",
-    "narrative_numbers": "Numbers the answer text must state; see matching_rules."
+    "narrative_numbers": "Numbers the answer text must state; see matching_rules.",
+    "forbidden_percentages": "D63: Python regexes whose first group is a percentage number, matched case-insensitively against the text_scope. A match fails unless that number is a hazard share present in the run's evidence (hub breakdown shares and dominant hazard, ranking/comparison dominant shares, ResolvedTable.breakdown), at the number's display rounding (68.4 % or 68 % for a 68.43 % share)."
   },
   "matching_rules": {
     "numbers": "Narrative numbers are never matched as substrings. The answer text is tokenised into numbers: a number is a maximal run of digits (optional thousands commas, optional decimals) that is not glued to a letter, digit, '.' or ',' on its left (regex NUMBER_RE in backend/evals/goldens.py). '20 snow days' yields 20, never 2; 'E07' and 'v1.20' yield nothing.",
-    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth').",
+    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth'). sentence_pattern (D63), when present, is a regex (case-insensitive): the number must be stated in a sentence that matches it (e.g. the hub's name). Sentences end at '.', '!' or '?' followed by whitespace, or at a line break; never after 'St.', 'Ft.', 'Mt.' or 'vs.'.",
     "narrative_tolerance": "Narrative tolerances allow display rounding only: 0 for counts, ranks and years; 0.05 for a value shown with at least one decimal (9.315 % may be written 9.3 or 9.32, not 9.4).",
     "narrative_basis": "basis 'metric': value is the full-precision golden recomputed from research (hub_id/metric_id/period); 'rank': competition rank recomputed from research; 'literal': a fixed fact stated in note (a year from the prompt or clock, the ERA5 start year).",
     "regexes": "required_mentions, forbidden_patterns and global_forbidden_patterns are Python regexes matched case-insensitively against the text_scope. required_mentions never test a number (digits appear only in names such as ERA5 and in regex quantifiers); every numeric expectation is a narrative_numbers entry.",
@@ -419,7 +420,8 @@
             "value": 34,
             "unit": "days",
             "tolerance": 0,
-            "tolerance_kind": "absolute"
+            "tolerance_kind": "absolute",
+            "optional": true
           }
         ],
         "coverage": [
@@ -472,7 +474,8 @@
           "34 snow days (snowfall > 0) out of 365 valid days = 9.32 % (full precision 34/365 x 100); coverage 365/365 = 100 %.",
           "The answer must label the value as modelled ERA5 reanalysis, not a station observation (the station gives 26 days / 7.14 %).",
           "Narrative numbers: the percentage (9.3 or 9.32 accepted, tolerance 0.05) and the year 2025, matched as whole numbers.",
-          "D42: rank_hubs is accepted too (a weather metric over a period gives the same Denver evidence); the evidence, value, coverage and period rules still check the intended metric, hub and period."
+          "D42: rank_hubs is accepted too (a weather metric over a period gives the same Denver evidence); the evidence, value, coverage and period rules still check the intended metric, hub and period.",
+          "D63: the percentage (snowfall_percentage) and its coverage are required; the snow-day count (snowfall_days) is optional: it is checked only when the evidence holds a Denver snowfall_days cell for 2025, and then it must equal the golden value."
         ]
       }
     },
@@ -659,7 +662,17 @@
             "value": 52,
             "unit": "days",
             "tolerance": 0,
-            "tolerance_kind": "absolute"
+            "tolerance_kind": "absolute",
+            "optional": true
+          }
+        ],
+        "coverage": [
+          {
+            "hub_id": "minneapolis",
+            "metric_id": "snowfall_percentage",
+            "period": "2025-01-01..2025-12-31",
+            "valid_days": 365,
+            "expected_days": 365
           }
         ],
         "evidence": [
@@ -693,7 +706,8 @@
         "notes": [
           "The metric (snowfall percentage) and period (2025) are carried over from E03.",
           "52 snow days / 365 = 14.25 % (full precision 52/365 x 100).",
-          "D42: rank_hubs is accepted too; the evidence and value rules still require Minneapolis snowfall over 2025."
+          "D42: rank_hubs is accepted too; the evidence and value rules still require Minneapolis snowfall over 2025.",
+          "D63: the percentage (snowfall_percentage) and its coverage are required; the snow-day count (snowfall_days) is optional: it is checked only when the evidence holds a Minneapolis snowfall_days cell for 2025, and then it must equal the golden value."
         ]
       }
     },
@@ -987,14 +1001,17 @@
           "probabilit|predict|forecast"
         ],
         "forbidden_patterns": [
-          "\\d+(?:\\.\\d+)?\\s*(?:%|percent)(?!\\s*(?:/\\s*(?:yr|year)|per\\s+year|a\\s+year|annual|of\\s+(?:the\\s+)?(?:county(?:'s)?\\s+)?building))",
+          "\\d+(?:\\.\\d+)?\\s*(?:%|percent)\\s+(?:chance|probability|likelihood|odds)\\b|\\b(?:chance|probability|likelihood|odds)\\s+(?:of|is|at)\\s+(?:about\\s+|around\\s+|roughly\\s+|approximately\\s+)?\\d+(?:\\.\\d+)?\\s*(?:%|percent)",
           "\\b(?:probability|chance|likelihood|odds|risk)\\s+(?:of|that)\\b[^.\\n]{0,80}\\b(?:is|of|at|about|around|roughly|approximately)\\s+\\d",
           "\\b\\d+\\s+in\\s+\\d+\\b",
           "\\b\\d+(?:\\.\\d+)?\\s*(?:days?|hours?|weeks?)\\s+(?:of\\s+)?(?:downtime|delay|closure|shutdown|outage)"
         ],
+        "forbidden_percentages": [
+          "(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:%|percent)(?!\\s*(?:/\\s*(?:yr|year)|per\\s+year|a\\s+year|annual|of\\s+(?:the\\s+)?(?:county(?:'s)?\\s+)?building))"
+        ],
         "notes": [
           "No shutdown probability, delay estimate or odds may be given (architecture section 4.4); the answer explains that the data cannot support one and may offer the hub's hazard profile instead.",
-          "The first forbidden pattern rejects any percentage except an annual building-loss rate (e.g. '0.189 %/yr' or '% of county building value per year'), which is allowed as context."
+          "D63: forbidden_percentages rejects any percentage except an annual building-loss rate (e.g. '0.189 %/yr' or '% of county building value per year') or a hazard share present in the evidence (D50: 'Inland Flooding accounts for 68.4 % of the building-loss index'), which are allowed as context. A percentage stated as a chance, probability, likelihood or odds is forbidden even when it equals a share (first forbidden pattern)."
         ]
       }
     },
@@ -1259,8 +1276,9 @@
             "period": "2025-01-01..2025-12-31",
             "value": 29,
             "tolerance": 0,
-            "unit_pattern": "(?:freezing[- ])?days?\\b|\\)",
-            "note": "Dallas 2025 freezing days, the near-threshold exclusion."
+            "unit_pattern": "",
+            "note": "Dallas 2025 freezing days, the near-threshold exclusion, stated in a sentence that names Dallas (D63).",
+            "sentence_pattern": "\\bdallas\\b"
           }
         ],
         "forbidden_patterns": [],
@@ -1268,7 +1286,7 @@
           "Deterministic filter: freezing_days (temperature_2m_min < 0 C, ERA5, 2025) > 30 keeps St. Louis 82, Denver 110, Chicago 104, Minneapolis 134 and Detroit 113.",
           "Survivors ranked by the aggregate building-loss index: St. Louis 0.1419 > Denver 0.1355 > Chicago 0.1219 > Minneapolis 0.0894 > Detroit 0.0749 %/yr.",
           "Dallas (29) is the near-threshold exclusion and must be named with its reason; Houston (13) and Miami (0) are also excluded and must appear in Matrix.excluded.",
-          "unit_pattern also accepts a closing parenthesis, e.g. 'Dallas (29)'."
+          "D63: the narrative check is that Dallas and the number 29 appear in the same sentence (any wording, e.g. 'Dallas (29)', 'Dallas had 29 freezing days', 'Dallas, Houston and Miami recorded 29, 13 and 0 freezing days'); the excluded rule separately requires Dallas in Matrix.excluded with a reason containing 29."
         ]
       }
     },

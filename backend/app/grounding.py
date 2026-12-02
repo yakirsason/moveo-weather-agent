@@ -4,7 +4,9 @@ Every number and every rank claim in the answer text must be derivable from the 
 - numbers: cell values (at any display rounding, with %, k/M/B scaling), coverage days and percentages,
   shares, category totals, descriptive series statistics, ranks, counts of hubs / rows / exclusions,
   filter thresholds, numbers in column labels, exclusion reasons and the cited limitation texts, numbers
-  in the user's question, and calendar years (1900-2100). ISO dates and evidence ids are ignored.
+  in the user's question, and calendar years (1900-2100). ISO dates and evidence ids are ignored, and so is
+  the day of the month inside a date written in words ("January 1, 1940", "1 Jan – 1 Dec 2026", "the 1st of
+  January"; M8e): a date is not a quantitative claim. Counts next to a month name stay checked.
 - rank claims ("3rd of 8", "#2", "ranked 4", "second-highest"): the rank (and the "of" total) must exist
   in the evidence: ranking rows (rank of `ranked_count`), analyze_hub `index_rank` / `hazard_ranks`, or a
   comparison's `highest` (rank 1). When the sentence names hubs, the rank must belong to one of them.
@@ -62,10 +64,34 @@ SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\.(?=\d))+(?:[.!?]+|$)")
 # rank claim about St. Louis was checked against the wrong hub). Masked with a same-length placeholder before
 # splitting, so spans stay aligned; hub names containing a period (e.g. a hub added as "Ft. Worth") too.
 ABBREVIATION_RE = re.compile(
-    r"\b(?:St|Ste|Ft|Mt|Pt|Mr|Mrs|Ms|Dr|Jr|Sr|Inc|Co|Corp|Ltd|No|approx|vs|cf|e\.g|i\.e)\.|\b(?:[A-Z]\.){2,}",
+    r"\b(?:St|Ste|Ft|Mt|Pt|Mr|Mrs|Ms|Dr|Jr|Sr|Inc|Co|Corp|Ltd|No|approx|vs|cf|e\.g|i\.e)\.|\b(?:[A-Z]\.){2,}"
+    r"|\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.(?=\s*\d)",  # [M8e] "Jan. 1, 1940"
     re.IGNORECASE,
 )
 _DOT = "\u2024"  # ONE DOT LEADER: never matched by the sentence, number or date patterns
+# [M8e] Calendar dates written in words. Only the day-of-month token inside the date is exempt from the
+# number check ("January 1, 1940", "Dec 31, 2025", "1 Jan - 1 Dec 2026" with any dash, "1st of January",
+# "January 1-15"); years are exempt anyway. Month names are matched case-sensitively (capitalised, as in
+# prose; lowercase "may" is a verb). Without a year, the date must be followed by punctuation, the end of the
+# text, a dash or a range word, so a count next to a month name ("January 12 snow days", "12 January storms")
+# is still checked; an ordinal right after a month ("January 12th") is always a date. Rank pairs ("1st of 8")
+# never contain a month.
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?"
+    r"|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b\.?"
+)
+_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?!\d)(?:st|nd|rd|th)?\b"
+_DASH = r"\s*[-\u2010-\u2015]\s*"
+_DATE_END = (
+    r"(?:,?\s+(?:1[89]|2[01])\d{2}\b"  # a year follows: a date whatever comes next
+    r"|(?=\s*(?:$|[,.;:!?)\]\-\u2010-\u2015]|(?:to|through|thru|until|till|and|or|onwards?)\b)))"
+)
+_ORDINAL_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b"
+DAY_IN_DATE_RE = re.compile(
+    rf"\b{_MONTH}\s+(?P<a1>{_DAY})(?:{_DASH}(?P<a2>{_DAY}))?{_DATE_END}"
+    rf"|(?<![\w.,])(?P<b1>{_DAY})(?:{_DASH}(?P<b2>{_DAY}))?\s+(?:of\s+)?{_MONTH}{_DATE_END}"
+    rf"|\b{_MONTH}\s+(?P<c1>{_ORDINAL_DAY})"  # "January 12th was cold": an ordinal after a month is a date
+)
 ENUMERATION_RE = re.compile(r"(?m)^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?\d+[.)]\s")
 
 
@@ -189,6 +215,17 @@ def _rank_ok(rank: int, of: int | None, hubs: list[str], allowed: Allowed) -> bo
     return (rank, of) in pairs
 
 
+def mask_calendar_days(text: str) -> str:
+    """[M8e] Blank the day-of-month tokens of dates written in words (same length, so spans stay aligned)."""
+    chars = list(text)
+    for m in DAY_IN_DATE_RE.finditer(text):
+        for group in ("a1", "a2", "b1", "b2", "c1"):
+            if m.group(group):
+                start, end = m.span(group)
+                chars[start:end] = " " * (end - start)
+    return "".join(chars)
+
+
 def sentences(text: str, allowed: Allowed | None = None) -> list[str]:
     """Split into sentences without breaking at abbreviations ("St.", "U.S.", "e.g.", "vs.") or inside hub
     names that contain a period."""
@@ -213,7 +250,7 @@ def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
     problems: list[str] = []
     text = ENUMERATION_RE.sub(" ", text)  # "1. Hurricane", "### 2. Flood": list numbering, not claims
     for sentence in sentences(text, allowed):
-        clean = DATE_RE.sub(lambda m: " " * len(m.group(0)), sentence)
+        clean = mask_calendar_days(DATE_RE.sub(lambda m: " " * len(m.group(0)), sentence))
         hubs = _hubs_in(clean, allowed)
         consumed: list[tuple[int, int]] = []
         for m in PAIR_RE.finditer(clean):

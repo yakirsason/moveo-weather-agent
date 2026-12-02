@@ -40,7 +40,7 @@ EXPECT_KEYS = {
     "pairwise", "ranks", "values", "coverage", "evidence", "excluded", "components_required",
     "components_any_of", "component_top_n", "limitations_required", "answer_fields_required",
     "required_mentions", "forbidden_patterns", "forbidden_hub_ids", "no_evidence_before",
-    "reuse_evidence_of", "notes", "ordered_hubs_by_metric", "narrative_numbers",
+    "reuse_evidence_of", "notes", "ordered_hubs_by_metric", "narrative_numbers", "forbidden_percentages",
 }  # fmt: skip
 VALUE_KEYS = {
     "hub_id",
@@ -52,12 +52,13 @@ VALUE_KEYS = {
     "unit",
     "tolerance",
     "tolerance_kind",
+    "optional",  # D63
 }
 COUNT_METRICS = {"snowfall_days", "freezing_days"}
 EXPECTED_FOLLOWS = {"E05": "E04", "E06": "E03", "E08": "E07", "E14": "E03"}
 COMPONENT_TYPES = {"table", "bar_chart", "line_chart", "metric_cards", "breakdown"}
 NARRATIVE_KEYS = {"basis", "hub_id", "metric_id", "hazard", "category", "period", "value", "tolerance",
-                  "unit_pattern", "alt_pattern", "note"}  # fmt: skip
+                  "unit_pattern", "alt_pattern", "sentence_pattern", "note"}  # fmt: skip
 VALUE_SPECS = [(c["id"], i, v) for c in CASES for i, v in enumerate(goldens.iter_value_specs(c["expect"]))]
 # (case id, ordered_hubs, ordered_by): the single ordering and every metric-dependent one.
 ORDERED = [(c["id"], c["expect"]["ordered_hubs"], c["expect"]["ordered_by"]) for c in CASES
@@ -118,6 +119,8 @@ def test_case_structure(case: dict) -> None:
         assert min_calls <= expect["max_tool_calls"]
     for pattern in expect["required_mentions"] + expect["forbidden_patterns"]:
         re.compile(pattern, re.IGNORECASE)
+    for pattern in expect.get("forbidden_percentages", []):  # D63: group 1 is the percentage number
+        assert re.compile(pattern, re.IGNORECASE).groups >= 1, pattern
     orderings = [(e["ordered_hubs"], e["by"]) for e in expect.get("ordered_hubs_by_metric", [])]
     if expect.get("ordered_hubs") is not None:
         orderings.append((expect["ordered_hubs"], expect["ordered_by"]))
@@ -159,6 +162,7 @@ def test_value_spec_structure(research, case_id: str, index: int, spec: dict) ->
     assert metric in goldens.METRIC_IDS
     assert spec["unit"] == goldens.value_unit(research, spec)
     assert isinstance(spec["value"], int | float) and not isinstance(spec["value"], bool)
+    assert spec.get("optional", False) in (True, False)
     if metric in goldens.FEMA_METRICS:
         assert "period" not in spec, "FEMA metrics are release-based"
         assert (spec["tolerance"], spec["tolerance_kind"]) == (1e-9, "relative")
@@ -178,6 +182,8 @@ def test_narrative_number_spec(research, case_id: str, spec: dict) -> None:
     assert set(spec) <= NARRATIVE_KEYS and spec["note"].strip()
     assert isinstance(spec["value"], int | float) and spec["tolerance"] >= 0
     re.compile(spec["unit_pattern"], re.IGNORECASE)
+    if "sentence_pattern" in spec:
+        re.compile(spec["sentence_pattern"], re.IGNORECASE)
     if "alt_pattern" in spec:
         assert not re.search(r"\d", spec["alt_pattern"]), "alt_pattern is a digit-free wording"
     if spec["basis"] == "metric":
@@ -234,6 +240,39 @@ def test_narrative_numbers_match_whole_numbers_only() -> None:
     assert not ok(case_spec("E15"), "29.5 days")
 
 
+def test_e15_dallas_and_29_in_the_same_sentence() -> None:
+    """D63: E15 checks that Dallas and its excluded value 29 appear in one sentence, in any wording (the two
+    live flash-lite answers below failed the earlier fixed 'days'/')' unit pattern)."""
+    spec = BY_ID["E15"]["expect"]["narrative_numbers"][0]
+    assert spec["unit_pattern"] == "" and spec["value"] == 29
+
+    def ok(text: str) -> bool:
+        return goldens.narrative_number_satisfied(spec, text)
+
+    live_1 = (
+        "St. Louis has the highest building-loss index among the five distribution hubs with more than 30 "
+        "freezing days in 2025, followed by Denver and Chicago. Dallas, Houston, and Miami are excluded for "
+        "having 29 or fewer freezing days."
+    )
+    live_2 = (
+        "Inland Flooding is the dominant hazard across all five counties, representing between 51% and 89% "
+        "of their total building loss rates. Dallas, Houston, and Miami are excluded from this ranking "
+        "having recorded 29, 13, and 0 freezing days respectively in 2025."
+    )
+    assert ok(live_1) and ok(live_2)
+    assert ok("Dallas (29) just misses the threshold.")
+    assert ok("Excluded: Dallas with 29 freezing days.\nHouston and Miami are far below.")
+    assert not ok("Excluded: Dallas\n29 freezing days")  # a line break ends the sentence
+    assert not ok("Dallas is excluded. It had 29 freezing days."), "29 must be in the sentence naming Dallas"
+    assert not ok("Dallas had 290 freezing days."), "whole numbers only"
+    assert not ok("Dallas had 28 freezing days.")
+    assert ok("St. Louis had 82 freezing days. Dallas had 29; it was cut.")
+    assert goldens.sentences("St. Louis, MO leads. Dallas had 29.5 days.") == [
+        "St. Louis, MO leads.",
+        "Dallas had 29.5 days.",
+    ]
+
+
 def test_specific_case_contracts() -> None:
     e08 = BY_ID["E08"]["expect"]
     assert (e08["max_tool_calls"], e08["max_source_requests"], e08["component_top_n"]) == (0, 0, 3)
@@ -260,6 +299,10 @@ def test_forbidden_patterns_separate_allowed_and_forbidden_text() -> None:
     assert blocked("E11", "The probability of closure is about 1 in 20.")
     assert not blocked("E11", "I can't estimate a shutdown probability. Houston's index is 0.189 %/yr.")
     assert not blocked("E11", "about 0.19% of county building value per year")
+    # D63: a percentage stated as a chance is forbidden even when it is an evidence share
+    assert blocked("E11", "Houston has a 68.4% chance of a shutdown.")
+    assert blocked("E11", "The probability of a shutdown is about 68%.")
+    assert not blocked("E11", "Inland Flooding accounts for 68.4% of the hub's building-loss index.")
     assert blocked("E07", "Allocate $2M to Houston.")
     assert blocked("E07", "Expect an ROI of 3x.")
     assert blocked("E07", "Spend 40% of the budget on Houston.")

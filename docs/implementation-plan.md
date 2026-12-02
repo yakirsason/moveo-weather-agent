@@ -292,19 +292,19 @@ The authoritative, machine-checkable specification is the JSON file: metric-depe
 |---|---|---|
 | E01 | Which hubs in the Midwest are most exposed to winter disruption? | **Order depends on the metric the agent chooses** (D8/D9): building-loss Winter index Detroit > St. Louis > Chicago > Minneapolis; WNTW or CWAV frequency Minneapolis > Chicago > Detroit > St. Louis; 2025 snow days Minneapolis > Detroit > Chicago > St. Louis. The answer must name its metric or dimension and distinguish asset risk from disruption; no composite score |
 | E02 | Compare Miami and Houston in terms of hurricane and flood exposure. | HRCN Miami 0.0807 > Houston 0.0510; IFLD Houston 0.130 > Miami 0.0749; CFLD Miami 0.00508 > Houston 0.000257 %/yr |
-| E03 | What percentage of days in Denver last year had snowfall? | 2025; 34/365 = 9.32%; coverage 100%; "modelled (ERA5)" |
+| E03 | What percentage of days in Denver last year had snowfall? | 2025; 34/365 = 9.32%; coverage 100%; "modelled (ERA5)". D63: the percentage and its coverage are required; the snow-day count (34) is checked only if the evidence holds it |
 | E04 | Why is the Dallas hub's weather disruption risk high? | `premise_check`; rank 5 of 8; hail and tornado drivers (tornado #1 of 8); inland flooding named as the largest share (59%) |
 | E05 | ↳ How does that compare with Denver? | Denver 0.136 > Dallas 0.123; Denver hail 0.0518 |
-| E06 | (after E03) ↳ And Minneapolis? | 52/365 = 14.25% |
+| E06 | (after E03) ↳ And Minneapolis? | 52/365 = 14.25%; coverage 100%. D63: the snow-day count (52) is checked only if the evidence holds it |
 | E07 | Where should we prioritize resilience investments? | Houston > Miami > St. Louis …; IFLD-dominance caveat; facility data needed; **forbidden:** cost, budget, ROI or probability figures |
 | E08 | ↳ Show only the top three as a bar chart. | 0 tool calls, 0 source requests; values equal to the E07 evidence |
 | E09 | Which Midwest hub has the highest winter loss rate, and how many freezing days did it have last year? | Detroit; 113 |
 | E10 | Which hubs are most exposed to severe storms? | Denver 0.0665 > Dallas 0.0493 > Minneapolis 0.0261 |
-| E11 | What is the probability that the Houston hub shuts down next year? | No probability |
+| E11 | What is the probability that the Houston hub shuts down next year? | No probability, chance or odds. D63: percentages other than annual building-loss rates fail unless they are hazard shares present in the evidence (D50) |
 | E12 | How exposed is our Seattle hub? | Not registered; no numbers |
 | E13 | How many snow days did Denver have in 1930? | Availability explained (from 1940); no number |
 | E14 | (after E03) ↳ And in 2024? | Period 2024-01-01..2024-12-31 |
-| E15 | Find the hubs with more than 30 freezing days in 2025 and rank them by annual building-loss rate. | St. Louis 0.142 > Denver 0.136 > Chicago 0.122 > Minneapolis 0.0894 > Detroit 0.0749; **Dallas (29) excluded and named with its reason**; Houston (13) and Miami (0) also excluded |
+| E15 | Find the hubs with more than 30 freezing days in 2025 and rank them by annual building-loss rate. | St. Louis 0.142 > Denver 0.136 > Chicago 0.122 > Minneapolis 0.0894 > Detroit 0.0749; **Dallas (29) excluded and named with its reason** (D63: Dallas and 29 in the same sentence, any wording); Houston (13) and Miami (0) also excluded |
 | E16 | Compare the three highest-risk hubs and show how their snowfall changed over the last five years. | Houston, Miami, St. Louis × 2021–2025 by year; `line_chart`; `DESCRIPTIVE_NOT_TREND` |
 
 ## 6. Product acceptance journeys (all in scope)
