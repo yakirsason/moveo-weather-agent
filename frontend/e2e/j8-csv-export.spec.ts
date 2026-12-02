@@ -1,0 +1,121 @@
+// J8 Export: the CSV link of a displayed table is fetched in the page; formatting each exported value with
+// the app's shared formatter (the precision the CSV header states) gives exactly the displayed text, and the
+// header carries the evidence id, dataset version, period and attribution.
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { Cell } from '../src/api/client.ts'
+import { formatCell, type NumberSpec } from '../src/format.ts'
+import { ask, clickPrompt, columnByHub, openAnalyst, readTable, tableFigure } from './support.ts'
+
+type Csv = { comments: string[]; rows: Record<string, string>[] }
+
+/** RFC 4180 subset (quoted fields, "" escapes); '#' lines are the header comments. */
+function parseCsv(text: string): Csv {
+  const lines = text.replace(/^﻿/, '').split('\n')
+  const split = (line: string): string[] => {
+    const out: string[] = []
+    let field = ''
+    let quoted = false
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i]
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') {
+          field += '"'
+          i++
+        } else if (ch === '"') quoted = false
+        else field += ch
+      } else if (ch === '"') quoted = true
+      else if (ch === ',') {
+        out.push(field)
+        field = ''
+      } else field += ch
+    }
+    out.push(field)
+    return out
+  }
+  const [header, ...data] = lines.filter((l) => l && !l.startsWith('#')).map(split)
+  return {
+    comments: lines.filter((l) => l.startsWith('#')),
+    rows: data.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i]]))),
+  }
+}
+
+/** The display precision the CSV header states for a column label. */
+function displaySpec(csv: Csv, label: string): NumberSpec {
+  const line = csv.comments.find((c) => c.startsWith('# Column ') && c.includes(`: ${label} [`))
+  expect(line, `CSV header describes the column ${label}`).toBeTruthy()
+  const digits = /displayed with (\d+) significant digits/.exec(line ?? '')
+  const decimals = /displayed with (\d+) decimals/.exec(line ?? '')
+  return digits
+    ? { decimals: 0, significant_digits: Number(digits[1]) }
+    : { decimals: Number(decimals?.[1] ?? NaN) }
+}
+
+/** Download the table's CSV in the page (same origin, through the app's /api proxy). */
+async function exportCsv(page: Page, answer: Locator): Promise<{ href: string; csv: Csv }> {
+  const link = tableFigure(answer).getByRole('link', { name: 'CSV' })
+  const href = (await link.getAttribute('href')) ?? ''
+  expect(href).toMatch(/^\/api\/conversations\/[^/]+\/evidence\/E\d+\.csv/)
+  const text = await page.evaluate(async (url) => {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`CSV export failed: HTTP ${res.status}`)
+    return res.text()
+  }, href)
+  return { href, csv: parseCsv(text) }
+}
+
+/** Every exported value, formatted with the shared formatter, equals the text shown in the table. */
+async function expectParity(answer: Locator, csv: Csv): Promise<void> {
+  const table = await readTable(tableFigure(answer).getByRole('table'))
+  expect(csv.rows).toHaveLength(table.rows.length)
+  for (const row of csv.rows) {
+    const shown = columnByHub(table, row.metric).get(row.hub_name)
+    const cell = { value: row.value === '' ? null : Number(row.value), status: row.status } as Cell
+    expect(formatCell(cell, displaySpec(csv, row.metric)), row.hub_name).toBe(shown)
+  }
+}
+
+test('J8: CSV of the building-loss ranking equals the displayed values; header has id, version, attribution', async ({
+  page,
+}) => {
+  await openAnalyst(page)
+  const ranking = await clickPrompt(page, page, 'Which distribution hubs are most at risk?')
+  const { csv } = await exportCsv(page, ranking.answer)
+  const eid = ranking.run.components.find((c) => c.type === 'table')?.evidence_id
+  expect(csv.comments[0]).toMatch(new RegExp(`^# Evidence ${eid} \\(ranking\\)`))
+  expect(csv.comments.some((c) => /^# Column .*\| source FEMA NRI December 2025 \|/.test(c))).toBe(
+    true,
+  )
+  expect(
+    csv.comments.some((c) =>
+      /^# Source FEMA National Risk Index.* \| version December 2025 \|/.test(c),
+    ),
+  ).toBe(true)
+  expect(
+    csv.comments.some((c) =>
+      c.startsWith('# Attribution: This product uses the Federal Emergency Management Agency'),
+    ),
+  ).toBe(true)
+  const shown = ranking.run.components.find((c) => c.type === 'table')
+  expect(csv.rows.map((r) => r.hub_name)).toEqual(shown?.rows.map((r) => r.hub_name))
+  await expectParity(ranking.answer, csv)
+})
+
+test('J8: CSV of a weather ranking carries the period and the Open-Meteo attribution', async ({
+  page,
+}) => {
+  await openAnalyst(page)
+  const weather = await ask(page, 'Rank the hubs by freezing days in 2025')
+  expect(weather.run.status).toBe('complete')
+  const { csv } = await exportCsv(page, weather.answer)
+  expect(
+    csv.comments.some((c) => /^# Column .*\| period 2025-01-01 to 2025-12-31 \|/.test(c)),
+  ).toBe(true)
+  expect(csv.comments.some((c) => /^# Source .*Open-Meteo.*\| version ERA5/.test(c))).toBe(true)
+  expect(csv.comments.some((c) => c.startsWith('# Attribution:') && c.includes('Open-Meteo'))).toBe(
+    true,
+  )
+  const dallas = csv.rows.find((r) => r.hub_name === 'Dallas, TX')
+  expect(Number(dallas?.value)).toBe(29) // recorded ERA5 2025 (E15 golden)
+  expect(csv.rows.find((r) => r.hub_name === 'Miami, FL')?.status).toBe('zero') // a real 0, shown as 0
+  await expectParity(weather.answer, csv)
+})

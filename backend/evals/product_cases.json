@@ -399,7 +399,8 @@
       "expect": {
         "tools_any_of": [
           "compare_hubs",
-          "analyze_hub"
+          "analyze_hub",
+          "rank_hubs"
         ],
         "values": [
           {
@@ -470,7 +471,8 @@
           "'Last year' resolves to 2025 under TODAY_OVERRIDE=2026-12-02.",
           "34 snow days (snowfall > 0) out of 365 valid days = 9.32 % (full precision 34/365 x 100); coverage 365/365 = 100 %.",
           "The answer must label the value as modelled ERA5 reanalysis, not a station observation (the station gives 26 days / 7.14 %).",
-          "Narrative numbers: the percentage (9.3 or 9.32 accepted, tolerance 0.05) and the year 2025, matched as whole numbers."
+          "Narrative numbers: the percentage (9.3 or 9.32 accepted, tolerance 0.05) and the year 2025, matched as whole numbers.",
+          "D42: rank_hubs is accepted too (a weather metric over a period gives the same Denver evidence); the evidence, value, coverage and period rules still check the intended metric, hub and period."
         ]
       }
     },
@@ -637,7 +639,8 @@
       "expect": {
         "tools_any_of": [
           "compare_hubs",
-          "analyze_hub"
+          "analyze_hub",
+          "rank_hubs"
         ],
         "values": [
           {
@@ -689,7 +692,8 @@
         "forbidden_patterns": [],
         "notes": [
           "The metric (snowfall percentage) and period (2025) are carried over from E03.",
-          "52 snow days / 365 = 14.25 % (full precision 52/365 x 100)."
+          "52 snow days / 365 = 14.25 % (full precision 52/365 x 100).",
+          "D42: rank_hubs is accepted too; the evidence and value rules still require Minneapolis snowfall over 2025."
         ]
       }
     },
@@ -1066,7 +1070,8 @@
       "expect": {
         "tools_any_of": [
           "compare_hubs",
-          "analyze_hub"
+          "analyze_hub",
+          "rank_hubs"
         ],
         "values": [],
         "evidence": [
@@ -1096,7 +1101,8 @@
         "forbidden_patterns": [],
         "notes": [
           "Structural check only: the period resolves to 2024-01-01..2024-12-31 for Denver with the E03 metric.",
-          "Denver 2024 snowfall is not in the research results, so no golden value is asserted; the runner records the value for review."
+          "Denver 2024 snowfall is not in the research results, so no golden value is asserted; the runner records the value for review.",
+          "D42: rank_hubs is accepted too; the evidence rule still requires Denver snowfall over 2024-01-01..2024-12-31."
         ]
       }
     },

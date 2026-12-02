@@ -381,6 +381,42 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M8a merged** (`7949e83`, merge `423ba39`): `run-evals` deterministic scorer adapted to M2/M6 contracts (breakdown context, `Exclusion.cells`, `not_comparable`, chart points = evidence) and to the central price table; all 16 cases ready (dry run, ~70 calls ≈ $1.40). Strict full check 8/8, 619 tests.
 - **Owner approved D37–D43**, with conditions: D40 safe in-flight handling (M4b); D42 any tool producing correct, suitable evidence while each case still checks its original intent (M8); D43 95 % is provisional, reviewed against the full live evaluation (M8).
 
+## 2026-12-02 M6b - UI design foundation (tokens, data components, welcome, hubs)
+- **Done:** design tokens in `frontend/src/index.css` (Tailwind 4 `@theme static`: slate neutrals, one "isobar" blue accent, warn/danger/ok status colours with soft fills, 8 non-warm series slots, type scale 12/13/14/15/18/28, radius 4/6/10, panel/pop shadows, `scrollbar-gutter: stable`); applied to DataTable, MatrixChart, MetricCards, Breakdown, SourcesPanel, StatusBadge, ComponentView, Markdown, WelcomeView, HubsView. New `display.ts` (readable periods, column labels, round ticks) with `test/display.test.ts`.
+- **Coordinator QA items folded in:** metric cards show "14 days" plus one coverage line; readable periods ("1 Jan – 1 Dec 2026") from `Column.period`, not the backend `..` label; time-series headers show only the metric; partial coverage is a ◐ warn chip per value plus one note per figure, full coverage a quiet note; round axis ticks; evidence ID a quiet "Evidence E1" caption; "Not ranked" as table rows with reasons, one compact line elsewhere; HubsView in-app archive confirmation, validation and Activate under the selected candidate (scrolled into view), status line and highlighted row after add/relocate/rename/archive, fixed column widths, no hub IDs; D44 direct value labels on short bar sets (shared formatter, identical to table/tooltip). Category bar charts are horizontal (labels readable at 1024 px), period bar charts vertical; bars with no value show their status on the axis.
+- **How:** layout choice "single-column analytical feed" inside the existing shell (no shell edits). Numbers still only through `format.ts` (unchanged); CSV parity untouched.
+- **Evidence:** `python scripts/check.py` full: 8/8 PASS (619 pytest, npm typecheck/build/lint/test). Visual check in Chrome (scripted mode, backend 8050 + Vite 5220): welcome, ranking (chart + table), time-series line chart, breakdown, metric cards with partial coverage, sources/limitations, hubs list/rename/archive/add, at 1440 px and a 1024 px frame; status chips, exclusions and multi-series bars via the backend-written parity fixtures in a temporary harness (not committed). Gemini spend $0.
+- **Deviations from plan:** none to approved behaviour. Display text changes: coverage chip "◐ 329/335 days" instead of "(329/335 days)"; disclosure titles "Sources 1" instead of "Sources (1)"; archive needs a second click on "Archive <hub>".
+- **Follow-ups / blockers:**
+  - Blocker (needs a backend/contract decision): `HubBreakdownContext` shares, `hazard_ranks` and `index_rank` are not in `ResolvedTable`, so the Breakdown cannot show "share of index" and "#1 of 8" (proposed D45).
+  - Recommendations for M4b/orchestrator (AnswerView, App shell, ChatView): see the M6b final report (caveat/limitation dedupe QA-05, token adoption in shell, chips, banners).
+  - Backend label wording: `periods.period_label` emits `start..end`, exclusion reasons contain raw statuses (`insufficient_data`); proposed D46.
+  - `format.ts` `SERIES_COLORS` is now unused (series colours are tokens); remove when `format.ts` is next touched.
+- **Commits:** the `M6:` commit on `m6b-design-system`.
+
+## 2026-12-02 M8b - Browser E2E suite (Playwright, scripted mode) + D42 eval tool rule
+- **Done:**
+  - Playwright suite `frontend/e2e/` over J1–J8 (D28): J1, J2, J3, J4, J6, J7, J8 (2 tests) pass; J5 is `test.fixme` until the M4b sidebar. `npm run e2e` / `npm run e2e:headed`.
+  - Deterministic E2E backend `backend/tests/e2e_server.py`: real app, scripted model, fresh temp DB per run, `TODAY_OVERRIDE=2026-12-02`, MockTransport replaying the recorded FEMA / Geocoding / Census / ERA5 fixtures (unrecorded archive days get the synthetic test series and are never asserted).
+  - D42: E03/E06/E14 also accept `rank_hubs`; evidence/value/coverage/period rules unchanged (prompts unchanged).
+  - Scripted model: threshold rule ("more than 30 freezing days last year" → `rank_hubs` with a numeric filter, exclusions named) for J4; fix for `compare_hubs` on the aggregate index (per-column `dominant` context made the scripted run end `partial`, e.g. the "Compare Miami and Houston" starter).
+- **How:**
+  - `@playwright/test` 1.65.2 exact-pinned, no browser download: `channel: 'chrome'` (installed Chrome). One worker (shared DB); J7 archives the hub it adds (`afterAll`).
+  - `playwright.config.ts` starts backend 8040 and Vite 5210 (`E2E_BACKEND_PORT` / `E2E_WEB_PORT`); Vite's `/api` proxy target comes from `API_PROXY_TARGET` (default still `127.0.0.1:8000`).
+  - Specs assert user-visible text through role/text selectors (shared steps in `e2e/support.ts`) plus the `RunView` each question returned (tool calls, statuses). J2 checks no tool call in both the RunView and the trace UI. J8 fetches the CSV link in the page and formats each value with the app's `formatCell` at the precision the CSV header states; equals the displayed text.
+  - `tsconfig.e2e.json` (typechecked by `npm run typecheck`); `format` script covers `e2e/`.
+- **Evidence:**
+  - `npm run e2e`: 8 passed, 1 skipped (J5 fixme), ~50 s wall (3 consecutive runs green, no retries).
+  - Goldens seen in the browser: ranking order Houston … Detroit; E02 values (0.0807/0.0510, 0.130/0.0749, 0.00508/0.000257); Denver 2025 9.32 %, 2024 7.92 %; E15 order St. Louis > Denver > Chicago > Minneapolis > Detroit with Dallas (29) named; Memphis FIPS 47157.
+  - `pytest tests/test_eval_goldens.py tests/test_eval_runner.py`: 193 passed. `run-evals --dry-run`: 16 cases ready, ~70 calls.
+  - `python scripts/check.py`: All checks passed (full mode), 622 tests.
+  - $0 (no Gemini calls).
+- **Deviations from plan:** J4's final "What should we do?" step is not in the scripted suite (needs a real model; covered by E07 in the live evaluation). E2E is not in `scripts/check.py` (needs Chrome, ~1 min); a `--e2e` flag is proposed (scripts/ changes only on `main`).
+- **Follow-ups / blockers:**
+  - Enable J5 after M4b; adapt `e2e/support.ts` selectors if M4b/M6b change the shell (composer label "Question", "Ask", `article` per answer, `figure` per component).
+  - Finding for M5b: a `[scripted-partial]` run whose only tool call is `reused` (same request earlier in the conversation) ends `failed`, not `partial`, because no new evidence was produced in the run.
+- **Commits:** the `M8:` commit on `m8b-e2e`.
+
 ## 2026-12-02 Pre-evaluation Chrome QA (3 agents) on build `e7cbab7`
 - **A, weather:** 12/12 values correct (Denver 9.32 % / 7.92 %, Minneapolis 14.25 %, freezing ranking, 2021–2025 series). Markdown, weather-only limitations and coverage now correct. QA-10 identifier leaks in 13/15 answers. About $0.47.
 - **B, analytics:** 8/11 complete; values and exclusions correct (E15 golden reasons). Partial results traced to a `grounding.py` sentence-split bug on "St." (QA-14); a deadline run after a rejection; precision and comparison issues in the narrative (QA-15). About $0.6.

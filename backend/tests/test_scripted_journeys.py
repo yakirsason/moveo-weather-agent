@@ -238,3 +238,29 @@ def test_help_answer_for_unknown_question(scripted):
     view = ask(client, new_conversation(client), "Hello there")
     assert view["status"] == "complete" and view["components"] == []
     assert len(view["suggestions"]) == 3
+
+
+def test_j4_threshold_filter_ranks_qualifying_hubs_and_names_the_excluded(scripted):
+    """J4 / E15 through the scripted model: rank_hubs with a freezing-days filter (2025), exclusions named."""
+    client, _, _ = scripted
+    cid = new_conversation(client)
+    ask(client, cid, "Which distribution hubs are most at risk?")
+    view = ask(client, cid, "Which of them had more than 30 freezing days last year?")
+    assert view["status"] == "complete"
+    assert tool_events(view) == [("rank_hubs", "ok")]
+    table = by_type(view, "table")[0]
+    assert [r["hub_id"] for r in table["rows"]] == ["st_louis", "denver", "chicago", "minneapolis", "detroit"]
+    excluded = {e["hub_id"]: e["reason"] for e in table["excluded"]}
+    assert set(excluded) == {"dallas", "houston", "miami"}
+    assert "29" in excluded["dallas"]
+    assert "Only hubs that meet the threshold are ranked" in view["answer_markdown"]
+
+
+def test_starter_comparison_without_hazard_words_completes(scripted):
+    """Regression (found by the M8 browser suite): compare_hubs on the aggregate index returns a per-column
+    `dominant` context (column -> hub -> hazard); the scripted model must read it instead of failing."""
+    client, _, _ = scripted
+    view = ask(client, new_conversation(client), "Compare Miami and Houston")
+    assert view["status"] == "complete", view["error"]
+    assert tool_events(view) == [("compare_hubs", "ok")]
+    assert [c["type"] for c in view["components"]] == ["bar_chart"]

@@ -1,6 +1,9 @@
 // Hub management (M7, D26; architecture §9.4): list active and archived hubs, add, rename, relocate,
 // archive. Every location goes through the backend resolver: search -> explicit selection -> validation.
-import { useEffect, useState, type FormEvent } from 'react'
+// M6b layout: a header with the primary action, an inline add/relocate flow whose validation opens under
+// the selected candidate, then the hub list. Confirmations are in-app (no browser dialogs) and every change
+// is acknowledged by a short status line and a highlighted row.
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatNumber } from '../format'
 import {
   errorText,
@@ -14,6 +17,7 @@ import {
 } from './HubsViewApi'
 
 type Mode = { kind: 'add' } | { kind: 'relocate'; hub: Hub }
+type Notice = { text: string; hubId?: string }
 
 const CHECK_LABELS: Record<ValidationCheck['check'], string> = {
   country: 'Country',
@@ -26,10 +30,10 @@ const CHECK_LABELS: Record<ValidationCheck['check'], string> = {
 }
 
 const CHECK_STYLES: Record<ValidationCheck['status'], string> = {
-  passed: 'text-emerald-700',
-  failed: 'text-red-700',
-  warning: 'text-amber-700',
-  skipped: 'text-slate-400',
+  passed: 'text-ok',
+  failed: 'text-danger',
+  warning: 'text-warn',
+  skipped: 'text-muted',
 }
 
 const CHECK_ICONS: Record<ValidationCheck['status'], string> = {
@@ -40,12 +44,23 @@ const CHECK_ICONS: Record<ValidationCheck['status'], string> = {
 }
 
 const BUTTON =
-  'rounded-md border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 hover:border-slate-400 disabled:opacity-40'
-const PRIMARY = 'rounded-md bg-slate-800 px-3 py-1.5 text-sm text-white disabled:opacity-40'
+  'rounded-control border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
+const PRIMARY =
+  'rounded-control bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
+const DANGER =
+  'rounded-control bg-danger px-2.5 py-0.5 text-caption font-medium text-white hover:opacity-90 disabled:opacity-40'
+const INPUT =
+  'rounded-control border border-line-strong bg-surface px-3 py-1.5 text-body text-ink outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15'
+
+const coords = (lat: number, lon: number) =>
+  `${formatNumber(lat, { decimals: 4 })}, ${formatNumber(lon, { decimals: 4 })}`
 
 function ErrorNote({ text }: { text: string }) {
   return (
-    <p className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+    <p
+      role="alert"
+      className="rounded-control border border-danger/20 bg-danger-soft px-3 py-2 text-body text-danger"
+    >
       {text}
     </p>
   )
@@ -57,7 +72,9 @@ export function HubsView() {
   const [showArchived, setShowArchived] = useState(false)
   const [mode, setMode] = useState<Mode | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  const [confirmArchive, setConfirmArchive] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState(false)
 
   const [reloadKey, setReloadKey] = useState(0)
@@ -80,11 +97,19 @@ export function HubsView() {
     }
   }, [showArchived, reloadKey])
 
-  async function act(fn: () => Promise<unknown>) {
+  // The confirmation line and row highlight fade after a few seconds.
+  useEffect(() => {
+    if (!notice) return
+    const t = window.setTimeout(() => setNotice(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [notice])
+
+  async function act(fn: () => Promise<Notice>) {
     setBusy(true)
     setActionError(null)
+    setNotice(null)
     try {
-      await fn()
+      setNotice(await fn())
       reload()
     } catch (err) {
       setActionError(errorText(err))
@@ -98,33 +123,36 @@ export function HubsView() {
     if (!renaming || !renaming.name.trim()) return
     const { id, name } = renaming
     await act(async () => {
-      await hubsApi.rename(id, name.trim())
+      const hub = await hubsApi.rename(id, name.trim())
       setRenaming(null)
+      return { text: `Renamed to ${hub.name}.`, hubId: hub.hub_id }
     })
   }
 
-  function archive(hub: Hub) {
-    const ok = window.confirm(
-      `Archive ${hub.name}? It leaves the analysis catalog; earlier answers keep their data.`,
-    )
-    if (ok) void act(() => hubsApi.archive(hub.hub_id))
+  async function archive(hub: Hub) {
+    await act(async () => {
+      await hubsApi.archive(hub.hub_id)
+      setConfirmArchive(null)
+      return { text: `Archived ${hub.name}. Earlier answers keep its data.`, hubId: hub.hub_id }
+    })
   }
 
   const activeCount = hubs?.filter((h) => h.status === 'active').length ?? 0
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Distribution hubs</h2>
-          <p className="text-sm text-slate-600">
-            Active hubs are available to the analyst immediately. Archived hubs keep their history.
+          <h2 className="text-title font-semibold text-ink">Distribution hubs</h2>
+          <p className="mt-0.5 text-meta text-muted">
+            {hubs ? `${activeCount} active` : 'Hubs available to the analyst'}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-1.5 text-sm text-slate-700">
+        <div className="flex items-center gap-4">
+          <label className="flex cursor-pointer items-center gap-2 text-meta text-ink-2">
             <input
               type="checkbox"
+              className="h-3.5 w-3.5 accent-accent"
               checked={showArchived}
               onChange={(e) => setShowArchived(e.target.checked)}
             />
@@ -133,7 +161,10 @@ export function HubsView() {
           <button
             type="button"
             className={PRIMARY}
-            onClick={() => setMode({ kind: 'add' })}
+            onClick={() => {
+              setNotice(null)
+              setMode({ kind: 'add' })
+            }}
             disabled={mode !== null}
           >
             Add hub
@@ -141,12 +172,23 @@ export function HubsView() {
         </div>
       </div>
 
+      {notice && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-control border border-ok/20 bg-ok-soft px-3 py-2 text-body text-ok"
+        >
+          <span aria-hidden="true">✓</span>
+          {notice.text}
+        </p>
+      )}
+
       {mode && (
         <HubLocator
           mode={mode}
           onCancel={() => setMode(null)}
-          onDone={() => {
+          onDone={(next) => {
             setMode(null)
+            setNotice(next)
             reload()
           }}
         />
@@ -161,106 +203,181 @@ export function HubsView() {
           </button>
         </div>
       )}
-      {!hubs && !loadError && <p className="text-sm text-slate-500">Loading hubs…</p>}
-      {hubs && hubs.length === 0 && <p className="text-sm text-slate-500">No hubs yet.</p>}
+      {!hubs && !loadError && (
+        <div className="space-y-2" aria-busy="true">
+          <span className="sr-only">Loading hubs…</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-10 rounded-control bg-subtle" />
+          ))}
+        </div>
+      )}
+      {hubs && hubs.length === 0 && (
+        <p className="rounded-panel border border-dashed border-line-strong px-4 py-6 text-center text-body text-muted">
+          No hubs yet. Add the first one to start analysing its weather risk.
+        </p>
+      )}
 
       {hubs && hubs.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-          <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600">
+        <div className="overflow-x-auto rounded-panel border border-line bg-surface shadow-panel">
+          {/* Fixed column widths: opening an inline rename or confirmation never shifts the columns. */}
+          <table className="w-full min-w-[52rem] table-fixed text-body">
+            <colgroup>
+              <col />
+              <col className="w-56" />
+              <col className="w-44" />
+              <col className="w-16" />
+              <col className="w-60" />
+            </colgroup>
+            <thead className="border-b border-line text-left text-caption text-muted">
               <tr>
-                <th className="px-3 py-2 font-medium">Hub</th>
+                <th className="py-2 pr-3 pl-4 font-medium">Hub</th>
                 <th className="px-3 py-2 font-medium">County (FIPS)</th>
-                <th className="px-3 py-2 font-medium">Region · timezone</th>
-                <th className="px-3 py-2 font-medium">Rev.</th>
-                <th className="px-3 py-2 font-medium">Actions</th>
+                <th className="px-3 py-2 font-medium">Region, timezone</th>
+                <th className="px-3 py-2 text-right font-medium">Revision</th>
+                <th className="py-2 pr-4 pl-3 font-medium">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {hubs.map((hub) => {
                 const archived = hub.status === 'archived'
+                const changed = notice?.hubId === hub.hub_id
+                const confirming = confirmArchive === hub.hub_id
                 return (
-                  <tr
-                    key={hub.hub_id}
-                    className={`border-t border-slate-100 ${archived ? 'text-slate-400' : ''}`}
-                  >
-                    <td className="px-3 py-2">
-                      {renaming?.id === hub.hub_id ? (
-                        <form onSubmit={(e) => void saveRename(e)} className="flex gap-1.5">
-                          <input
-                            value={renaming.name}
-                            onChange={(e) => setRenaming({ id: hub.hub_id, name: e.target.value })}
-                            maxLength={80}
-                            aria-label="New hub name"
-                            className="w-40 rounded border border-slate-300 px-2 py-0.5"
-                            autoFocus
-                          />
-                          <button type="submit" className={BUTTON} disabled={busy}>
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            className={BUTTON}
-                            onClick={() => setRenaming(null)}
-                          >
-                            Cancel
-                          </button>
-                        </form>
-                      ) : (
-                        <>
-                          <span className="font-medium">{hub.name}</span>
-                          {archived && (
-                            <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-                              archived
+                  <Fragment key={hub.hub_id}>
+                    <tr
+                      className={`border-t border-line/70 align-top first:border-t-0 ${
+                        changed ? 'bg-accent-soft' : confirming ? 'bg-danger-soft/60' : ''
+                      } ${archived ? 'text-muted' : 'text-ink'}`}
+                    >
+                      <td className="py-2 pr-3 pl-4">
+                        {renaming?.id === hub.hub_id ? (
+                          <form onSubmit={(e) => void saveRename(e)} className="flex gap-1.5">
+                            <input
+                              value={renaming.name}
+                              onChange={(e) =>
+                                setRenaming({ id: hub.hub_id, name: e.target.value })
+                              }
+                              maxLength={80}
+                              aria-label="New hub name"
+                              className={`${INPUT} min-w-0 flex-1 py-0.5`}
+                              autoFocus
+                            />
+                            <button type="submit" className={BUTTON} disabled={busy}>
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              className={BUTTON}
+                              onClick={() => setRenaming(null)}
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <span className="font-medium">{hub.name}</span>
+                            {archived && (
+                              <span className="ml-2 rounded-chip bg-subtle px-1.5 py-px text-caption text-ink-2">
+                                Archived
+                              </span>
+                            )}
+                            <span className="block text-caption text-muted tabular-nums">
+                              {coords(hub.lat, hub.lon)}
                             </span>
-                          )}
-                          <span className="block text-xs text-slate-400 tabular-nums">
-                            {hub.hub_id} · {formatNumber(hub.lat, { decimals: 4 })},{' '}
-                            {formatNumber(hub.lon, { decimals: 4 })}
-                          </span>
-                        </>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {hub.county_name}, {hub.state}
-                      <span className="block text-xs text-slate-400">FIPS {hub.county_fips}</span>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {hub.census_region}
-                      <span className="block text-xs text-slate-400">{hub.timezone}</span>
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">{hub.revision}</td>
-                    <td className="px-3 py-2">
-                      {!archived && (
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            className={BUTTON}
-                            disabled={busy}
-                            onClick={() => setRenaming({ id: hub.hub_id, name: hub.name })}
-                          >
-                            Rename
-                          </button>
-                          <button
-                            type="button"
-                            className={BUTTON}
-                            disabled={busy || mode !== null}
-                            onClick={() => setMode({ kind: 'relocate', hub })}
-                          >
-                            Relocate
-                          </button>
-                          <button
-                            type="button"
-                            className={BUTTON}
-                            disabled={busy || activeCount <= 1}
-                            onClick={() => archive(hub)}
-                          >
-                            Archive
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
+                          </>
+                        )}
+                      </td>
+                      <td className="truncate px-3 py-2">
+                        {hub.county_name}, {hub.state}
+                        <span className="block text-caption text-muted tabular-nums">
+                          FIPS {hub.county_fips}
+                        </span>
+                      </td>
+                      <td className="truncate px-3 py-2">
+                        {hub.census_region}
+                        <span className="block text-caption text-muted">{hub.timezone}</span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-ink-2">
+                        {hub.revision}
+                      </td>
+                      <td className="py-2 pr-4 pl-3">
+                        {!archived && !confirming && (
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              className={BUTTON}
+                              disabled={busy}
+                              onClick={() => {
+                                setConfirmArchive(null)
+                                setRenaming({ id: hub.hub_id, name: hub.name })
+                              }}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              className={BUTTON}
+                              disabled={busy || mode !== null}
+                              onClick={() => {
+                                setNotice(null)
+                                setMode({ kind: 'relocate', hub })
+                              }}
+                            >
+                              Relocate
+                            </button>
+                            <button
+                              type="button"
+                              className={BUTTON}
+                              disabled={busy || activeCount <= 1}
+                              title={
+                                activeCount <= 1
+                                  ? 'The last active hub cannot be archived'
+                                  : undefined
+                              }
+                              onClick={() => {
+                                setRenaming(null)
+                                setConfirmArchive(hub.hub_id)
+                              }}
+                            >
+                              Archive
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                    {confirming && (
+                      <tr className="bg-danger-soft/60">
+                        <td colSpan={5} className="px-4 pt-0 pb-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-danger/20 bg-surface px-3 py-2">
+                            <p className="text-meta text-ink-2">
+                              Archive <span className="font-medium text-ink">{hub.name}</span>? It
+                              leaves the analysis catalog; earlier answers keep their data.
+                            </p>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                className={BUTTON}
+                                onClick={() => setConfirmArchive(null)}
+                              >
+                                Keep hub
+                              </button>
+                              <button
+                                type="button"
+                                className={DANGER}
+                                disabled={busy}
+                                onClick={() => void archive(hub)}
+                                autoFocus
+                              >
+                                Archive {hub.name}
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 )
               })}
             </tbody>
@@ -278,7 +395,7 @@ function HubLocator({
 }: {
   mode: Mode
   onCancel: () => void
-  onDone: () => void
+  onDone: (notice: Notice) => void
 }) {
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -290,6 +407,14 @@ function HubLocator({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const relocating = mode.kind === 'relocate' ? mode.hub : null
+  const decision = useRef<HTMLDivElement>(null)
+
+  // Validation opens under the selected candidate; bring it (and the Activate button) into view.
+  useEffect(() => {
+    if (validation || validating) {
+      decision.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [validation, validating])
 
   async function search(e: FormEvent) {
     e.preventDefault()
@@ -329,9 +454,16 @@ function HubLocator({
     setSaving(true)
     setError(null)
     try {
-      if (relocating) await hubsApi.relocate(relocating.hub_id, selected)
-      else await hubsApi.create(selected, name.trim() || undefined)
-      onDone()
+      if (relocating) {
+        const hub = await hubsApi.relocate(relocating.hub_id, selected)
+        onDone({ text: `Moved ${hub.name} to the new location.`, hubId: hub.hub_id })
+      } else {
+        const hub = await hubsApi.create(selected, name.trim() || undefined)
+        onDone({
+          text: `Added ${hub.name}. It is available to the analyst now.`,
+          hubId: hub.hub_id,
+        })
+      }
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -342,13 +474,13 @@ function HubLocator({
   const candidates = result?.candidates ?? []
 
   return (
-    <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+    <section className="space-y-4 rounded-panel border border-line bg-surface p-4 shadow-panel">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="font-semibold">
+          <h3 className="text-body font-semibold text-ink">
             {relocating ? `Relocate ${relocating.name}` : 'Add a hub'}
           </h3>
-          <p className="text-sm text-slate-600">
+          <p className="text-meta text-muted">
             Search a US place, a street address, or coordinates as “lat, lon”. Nothing is selected
             automatically.
           </p>
@@ -365,7 +497,7 @@ function HubLocator({
           maxLength={200}
           placeholder="e.g. Memphis · 125 N Main St, Memphis, TN 38103 · 35.1495, -90.0490"
           aria-label="Location search"
-          className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 outline-none focus:border-slate-500"
+          className={`${INPUT} flex-1`}
           autoFocus
         />
         <button type="submit" className={PRIMARY} disabled={searching || query.trim().length < 2}>
@@ -376,96 +508,77 @@ function HubLocator({
       {error && <ErrorNote text={error} />}
 
       {result && candidates.length === 0 && (
-        <p className="text-sm text-slate-500">No locations found for “{result.query}”.</p>
+        <p className="text-body text-muted">No locations found for “{result.query}”.</p>
       )}
 
       {candidates.length > 0 && (
-        <fieldset className="space-y-1">
-          <legend className="mb-1 text-sm text-slate-600">
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1.5 text-meta text-ink-2">
             {result?.selection_required
               ? `${candidates.filter((c) => c.eligible).length} matches: choose the right one.`
               : 'Confirm the location.'}
           </legend>
-          {candidates.map((c, i) => (
-            <label
-              key={`${c.source_id ?? i}-${c.lat}-${c.lon}`}
-              className={`flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm ${
-                c.eligible ? 'hover:bg-slate-50' : 'cursor-not-allowed text-slate-400'
-              } ${selected === c ? 'bg-slate-100' : ''}`}
-            >
-              <input
-                type="radio"
-                name="candidate"
-                className="mt-1"
-                disabled={!c.eligible || validating || saving}
-                checked={selected === c}
-                onChange={() => void select(c)}
-              />
-              <span>
-                <span className="font-medium">{c.label}</span>
-                <span className="block text-xs text-slate-500">
-                  {[
-                    c.admin2 && `County: ${c.admin2}`,
-                    c.timezone,
-                    c.population != null &&
-                      `Population ${formatNumber(c.population, { decimals: 0 })}`,
-                    `${formatNumber(c.lat, { decimals: 4 })}, ${formatNumber(c.lon, { decimals: 4 })}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-                {!c.eligible && c.ineligible_reason && (
-                  <span className="block text-xs text-red-700">{c.ineligible_reason}</span>
-                )}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-
-      {validating && <p className="text-sm text-slate-500">Validating location…</p>}
-
-      {validation && (
-        <div className="space-y-3">
-          <ul className="space-y-1 text-sm">
-            {validation.checks.map((c) => (
-              <li key={c.check} className="flex gap-2">
-                <span className={`w-4 font-semibold ${CHECK_STYLES[c.status]}`}>
-                  {CHECK_ICONS[c.status]}
-                </span>
-                <span className="w-48 shrink-0 text-slate-600">{CHECK_LABELS[c.check]}</span>
-                <span className={CHECK_STYLES[c.status]}>{c.detail}</span>
-              </li>
-            ))}
-          </ul>
-          {validation.ok ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {!relocating && (
-                <label className="flex items-center gap-2 text-sm text-slate-700">
-                  Display name
-                  <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    maxLength={80}
-                    className="w-56 rounded border border-slate-300 px-2 py-1"
-                  />
-                </label>
-              )}
-              <button
-                type="button"
-                className={PRIMARY}
-                disabled={saving || (!relocating && !name.trim())}
-                onClick={() => void save()}
+          {candidates.map((c, i) => {
+            const isSelected = selected === c
+            return (
+              <div
+                key={`${c.source_id ?? i}-${c.lat}-${c.lon}`}
+                className={`rounded-control border ${
+                  isSelected ? 'border-accent/30 bg-accent-soft/60' : 'border-line'
+                }`}
               >
-                {saving ? 'Saving…' : relocating ? 'Apply new location' : 'Activate hub'}
-              </button>
-            </div>
-          ) : (
-            <p className="text-sm text-red-800">
-              This location cannot be used as a hub. Choose another candidate or search again.
-            </p>
-          )}
-        </div>
+                <label
+                  className={`flex items-start gap-2.5 px-3 py-2 text-body ${
+                    c.eligible
+                      ? 'cursor-pointer hover:bg-subtle/60'
+                      : 'cursor-not-allowed text-muted'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="candidate"
+                    className="mt-1 accent-accent"
+                    disabled={!c.eligible || validating || saving}
+                    checked={isSelected}
+                    onChange={() => void select(c)}
+                  />
+                  <span className="min-w-0">
+                    <span className="font-medium text-ink">{c.label}</span>
+                    <span className="block text-caption text-muted tabular-nums">
+                      {[
+                        c.admin2 && `County: ${c.admin2}`,
+                        c.timezone,
+                        c.population != null &&
+                          `Population ${formatNumber(c.population, { decimals: 0 })}`,
+                        coords(c.lat, c.lon),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    {!c.eligible && c.ineligible_reason && (
+                      <span className="block text-caption text-danger">{c.ineligible_reason}</span>
+                    )}
+                  </span>
+                </label>
+                {isSelected && (
+                  <div ref={decision} className="border-t border-accent/20 px-3 pt-2 pb-3">
+                    {validating && <p className="text-meta text-muted">Validating location…</p>}
+                    {validation && (
+                      <Decision
+                        validation={validation}
+                        relocating={relocating != null}
+                        name={name}
+                        onName={setName}
+                        saving={saving}
+                        onSave={() => void save()}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </fieldset>
       )}
 
       <Attribution sources={[...(result?.attribution ?? []), ...(validation?.attribution ?? [])]} />
@@ -473,14 +586,82 @@ function HubLocator({
   )
 }
 
+/** Validation results and the final action, shown directly under the selected candidate. */
+function Decision({
+  validation,
+  relocating,
+  name,
+  onName,
+  saving,
+  onSave,
+}: {
+  validation: HubValidation
+  relocating: boolean
+  name: string
+  onName: (name: string) => void
+  saving: boolean
+  onSave: () => void
+}) {
+  return (
+    <div className="space-y-3">
+      <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-meta sm:grid-cols-2">
+        {validation.checks.map((c) => (
+          <li key={c.check} className="flex min-w-0 gap-2">
+            <span
+              aria-hidden="true"
+              className={`w-3 shrink-0 font-semibold ${CHECK_STYLES[c.status]}`}
+            >
+              {CHECK_ICONS[c.status]}
+            </span>
+            <span className="shrink-0 text-ink-2">{CHECK_LABELS[c.check]}</span>
+            <span
+              className={`min-w-0 ${c.status === 'passed' ? 'text-ink' : CHECK_STYLES[c.status]}`}
+            >
+              <span className="sr-only">{c.status}: </span>
+              {c.detail}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {validation.ok ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {!relocating && (
+            <label className="flex items-center gap-2 text-meta text-ink-2">
+              Display name
+              <input
+                value={name}
+                onChange={(e) => onName(e.target.value)}
+                maxLength={80}
+                className={`${INPUT} w-56 py-1`}
+              />
+            </label>
+          )}
+          <button
+            type="button"
+            className={PRIMARY}
+            disabled={saving || (!relocating && !name.trim())}
+            onClick={onSave}
+          >
+            {saving ? 'Saving…' : relocating ? 'Apply new location' : 'Activate hub'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-meta text-danger">
+          This location cannot be used as a hub. Choose another candidate or search again.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Attribution({ sources }: { sources: SourceRef[] }) {
   const unique = sources.filter((s, i) => sources.findIndex((t) => t.name === s.name) === i)
   if (unique.length === 0) return null
   return (
-    <footer className="space-y-0.5 border-t border-slate-100 pt-2 text-xs text-slate-500">
+    <footer className="space-y-0.5 border-t border-line pt-2 text-caption text-muted">
       {unique.map((s) => (
         <p key={s.name}>
-          <a href={s.url} target="_blank" rel="noreferrer" className="underline">
+          <a href={s.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
             {s.name}
           </a>
           : {s.attribution_text}

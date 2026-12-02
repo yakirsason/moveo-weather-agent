@@ -9,6 +9,8 @@ Rules (first match wins):
 - `[scripted-fail]` fails before any tool (status `failed`); `[scripted-partial]` ranks, then fails
   (status `partial`).
 - View change ("as a table", "as a bar chart", "only the top three") re-references the latest evidence.
+- A threshold ("more than 30 freezing days last year") ranks the hubs that meet it by the building-loss index
+  (`rank_hubs` with a numeric filter); the others are listed as excluded with their values.
 - "why ... <hub>" explains a hub's drivers (`analyze_hub` breakdown when that tool exists, else the ranking).
 - "compare <hub> and <hub>" (`compare_hubs` when available, else one `rank_hubs` per hazard).
 - Weather words (snow, freezing, precipitation) use `compare_hubs` with a weather metric when the catalog has
@@ -155,6 +157,26 @@ _WEATHER_METRICS = (
     ("precip", ("precipitation_days", "total_precipitation")),
     ("rain", ("precipitation_days", "total_precipitation")),
 )
+_THRESHOLD = re.compile(
+    r"\b(?P<op>more than|over|at least|fewer than|less than|under) (?P<n>\d+(?:\.\d+)?) "
+    r"(?P<what>freezing|snow|snowfall|rain|rainy|precipitation) days\b"
+)
+_THRESHOLD_OPS = {
+    "more than": "gt",
+    "over": "gt",
+    "at least": "gte",
+    "fewer than": "lt",
+    "less than": "lt",
+    "under": "lt",
+}
+_THRESHOLD_METRICS = {
+    "freezing": "freezing_days",
+    "snow": "snowfall_days",
+    "snowfall": "snowfall_days",
+    "rain": "precipitation_days",
+    "rainy": "precipitation_days",
+    "precipitation": "precipitation_days",
+}
 _RANK_WORDS = ("most at risk", "highest-risk", "highest risk", "rank", "prioritiz", "prioritis", "exposed")
 _VIEW = re.compile(
     r"\b(as an? (?P<type>table|bar chart|line chart|chart|cards?)|(?P<instead>table) instead"
@@ -442,6 +464,33 @@ def _weather_plan(turn: ScriptTurn, prompt: str, hubs: list[HubRef]) -> ToolCall
     return ToolCalls(calls=[_call("rank_hubs", args)])
 
 
+def _threshold_call(turn: ScriptTurn, prompt: str) -> ToolCallPlan | None:
+    """rank_hubs by the building-loss index over the hubs whose weather metric meets the threshold."""
+    match = _THRESHOLD.search(prompt)
+    metric_id = _THRESHOLD_METRICS[match.group("what")] if match else None
+    if match is None or metric_id not in turn.metric_ids or "rank_hubs" not in turn.tools:
+        return None
+    period = _period(prompt)[0] or {"relative": "last_calendar_year"}
+    flt = {
+        "metric": {"metric_id": metric_id, "period": period},
+        "op": _THRESHOLD_OPS[match.group("op")],
+        "value": float(match.group("n")),
+    }
+    call = _ranking_call(prompt)
+    args = json.loads(call.args_json)
+    args["hubs"] = {**(args.get("hubs") or {}), "filters": [flt]}
+    return _call("rank_hubs", args)
+
+
+def _threshold_answer(result: ToolResult) -> AgentAnswer:
+    answer = _ranking_answer(result)
+    note = (
+        "\n\nOnly hubs that meet the threshold are ranked; the others are listed under the table with the "
+        "reason."
+    )
+    return answer.model_copy(update={"answer": answer.answer + note})
+
+
 def _ranking_call(prompt: str) -> ToolCallPlan:
     metric: dict[str, object] = {"metric_id": "aggregate_building_loss_rate"}
     category = next((c for w, c in _CATEGORY_WORDS.items() if w in prompt), None)
@@ -505,6 +554,13 @@ def _plan(turn: ScriptTurn) -> ScriptStep:
     view_change = _view_change(turn, prompt)
     if view_change is not None and not current:
         return view_change
+
+    threshold = _threshold_call(turn, prompt)
+    if threshold is not None:
+        if not current:
+            return ToolCalls(calls=[threshold])
+        latest = _latest(current)
+        return _threshold_answer(latest) if latest else _no_result_answer()
 
     if prompt.startswith("why") and hubs:
         hub = hubs[0]

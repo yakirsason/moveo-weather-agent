@@ -17,8 +17,8 @@
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- M4b (`m4b-conversations-reuse` worktree): implemented and checked offline ($0); awaiting orchestrator review, merge and a short live Gemini check.
-- M8b (`m8b-e2e` worktree): Playwright E2E suite in scripted mode (system Chrome) + D42 eval tool rules.
+- M4b (`m4b-conversations-reuse` worktree): history replay, evidence index, view options, QA-08/10/12, conversation sidebar UI.
+- M8b (`m8b-e2e` worktree): **done, awaiting review/merge.** Playwright 1.65.2 E2E suite (system Chrome, scripted mode, recorded fixtures): J1–J4, J6–J8 pass (8 tests), J5 `fixme` until M4b; `npm run e2e`. D42 applied (E03/E06/E14 also accept `rank_hubs`). Scripted model: threshold filter (J4) + comparison-context fix.
 - M6b (`m6b-design-system` worktree): design tokens + data components, welcome and hubs screens, per owner design direction and the design skills.
 - Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 

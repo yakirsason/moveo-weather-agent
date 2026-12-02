@@ -545,6 +545,12 @@ sequenceDiagram
 
 The visual style is professional, quiet and data-focused: neutral palette, one accent colour, and status colours only for status. No dashboard wall.
 
+**Design tokens (M6b).** Defined once in `frontend/src/index.css` (Tailwind 4 `@theme static`, so every token is also a CSS variable for Recharts) and used as utilities (`bg-surface`, `text-muted`, `border-line`, `text-accent`, `rounded-panel`, `text-figure`). Light theme only.
+- **Colour:** slate neutrals (`page`, `surface`, `subtle`, `line`, `line-strong`, `ink`, `ink-2`, `muted`, `faint`), aligned with the shell's `slate-*` classes; one accent, a deep "isobar" blue (`accent` `#1d5c9c`, also single-series data marks); status colours `warn` (partial coverage, insufficient data), `danger` (unavailable, failed, errors) and `ok` (passed checks), each with a `-soft` fill; eight categorical `series-*` slots with no warm hue, because warm means risk or a problem. Every status also has words or a glyph (◐ partial coverage, ✓/✗/! checks); colour is never the only signal.
+- **Type:** system stack only (Segoe UI Variable on Windows); scale `caption` 12 · `meta` 13 · `body` 14 · `prose` 15 (answer text, max 72ch) · `title` 18 · `figure` 28; tabular figures wherever numbers line up.
+- **Shape:** radius `chip` 4 · `control` 6 · `panel` 10; panels sit on hairlines (`shadow-panel`), only tooltips float (`shadow-pop`, dark `tip` surface). Spacing is Tailwind's 4 px scale.
+- **Display rules:** numbers only through `format.ts`; label and period wording through `display.ts` (readable periods such as "1 Jan – 1 Dec 2026", the period named in a label only when columns differ in period, round axis ticks); bars over categories are horizontal, bars over periods vertical; short bar sets carry direct value labels (D44).
+
 ### 9.1 Welcome screen (P2 decision, [P1])
 - A headline ("AI Weather Risk Analyst") and one line on what it does.
 - **Network overview**, computed from `GET /api/hubs` and `/api/health`: hub count, a list grouped by Census region, data sources and versions (FEMA NRI v1.20; Open-Meteo ERA5 1940–present). There is no map, and **no LLM call on load**.
@@ -619,8 +625,14 @@ A Hubs view with these functions:
 | Unit | Engine (golden values from `research/data-feasibility/results`), ranks and ties, filters, grouping and descriptive stats, D10 statuses, period resolution, request keys, view slicing, CSV = display | pytest, fixed clock, recorded fixtures |
 | Integration | Source clients (httpx `MockTransport` + recorded JSON, including the onboarding fixtures); store (cascade, isolation, reuse); agent ↔ tools via `FunctionModel` scripts (parallel, dependent, invalid arguments → retry, timeout → partial, view change with no tool call); API with `TestClient` + OpenAPI snapshot | `models.ALLOW_MODEL_REQUESTS=False`; live checks only with `-m live` |
 | AI evaluation | M0 minimal live compatibility check (Gemini: tool calling, structured output) and the final product evaluation (live tools, persistence, API) | `python -m app.cli compat-check` · `python -m app.cli run-evals` |
-| End-to-end | A small, focused browser suite over the acceptance journeys (D28) | Playwright in scripted-model mode (deterministic) + a short live run before delivery |
+| End-to-end | A small, focused browser suite over the acceptance journeys (D28): `frontend/e2e/j1…j8-*.spec.ts` | Playwright (`@playwright/test`, exact pin) on the installed Google Chrome, scripted-model mode (deterministic) + a short live run before delivery |
 
 **Scripted-model mode (M6):** `MODEL_ID=function:scripted` runs the real agent, tools, store and API with a deterministic keyword script (`app/scripted.py`, pure; adapted to a `FunctionModel` in `agent.py`) instead of Gemini. It calls the real tools, so every number still comes from the engine; its narrative contains no numbers. Test triggers: `[scripted-fail]` (provider failure before any tool → `failed`) and `[scripted-partial]` (failure after the first tool → `partial`). Frontend unit tests run with `npm test` (Node's built-in test runner with type stripping; no dependency).
+
+**Browser E2E (M8):** `npm run e2e` (headless) or `npm run e2e:headed` from `frontend/`. `playwright.config.ts` starts two servers and stops them afterwards:
+- the deterministic backend `backend/tests/e2e_server.py` on port 8040 (`E2E_BACKEND_PORT`): the real FastAPI app with the scripted model, a fresh temporary SQLite database per run, `TODAY_OVERRIDE=2026-12-02` and an httpx `MockTransport` that replays the recorded fixtures (FEMA incl. Shelby County, Open-Meteo Geocoding, Census, ERA5 archive). Archive days without a recording (e.g. Denver 2021–2023, a newly added hub) get the synthetic test series; specs assert only recorded values. No request leaves the machine and no API key is used;
+- Vite on port 5210 (`E2E_WEB_PORT`) with `API_PROXY_TARGET` pointing `/api` at that backend (the default dev proxy stays `127.0.0.1:8000`).
+
+It uses the installed Chrome (`channel: 'chrome'`, no browser download), one worker (the journeys share one database; J7 archives the hub it adds), user-visible role and text selectors (shared steps in `e2e/support.ts`), and asserts against both the rendered UI and the `RunView` the page received (tool calls, statuses). J5 (resume from the sidebar) is `test.fixme` until the M4b sidebar exists. The suite is not part of `scripts/check.py` by default (it needs Chrome and takes about a minute).
 
 The cases and journeys are in [implementation-plan.md](implementation-plan.md) §5–§6.
