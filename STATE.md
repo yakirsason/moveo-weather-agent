@@ -35,7 +35,7 @@
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** default `google:gemini-3.8-flash`, `THINKING_LEVEL=MEDIUM` (D66); verified at runtime (provider model name `gemini-3.8-flash`; thinking tokens in responses). Prices $0.75/$3.75/$0.075 per 1M through 2026-12-31, doubling from 2027-01-01. No routing/fallback; no model change without the owner's approval.
+- **Model:** default `google:gemini-3.6-flash`, `THINKING_LEVEL=LOW` (D71; compat 4/4, round 3 32/32, holdout 30/32, live UI 6/6). Anthropic for evaluation only (D67). No routing/fallback.
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
 - **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.
