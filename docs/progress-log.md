@@ -265,6 +265,22 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Owner decisions:** D31, D32, D33 and D35 approved with clarifications; D34 revised (deterministic metric-aware comparability policy; partial results visible but not ranked when non-comparable); new D36 (numerical grounding enforced in output validation, regression test for the live self-derived rank). Recorded in `decisions.md`; integration acceptance in `implementation-plan.md`.
 - **Routing:** the M2 agent integrates M3 (merge main, weather in `compare_hubs`, E15 filters) and implements D31–D36 before M2 merges. M6/M7 continue uninterrupted; they were given M3's contracts and the availability check.
 
+## 2026-12-02 M8a - Evaluation runner and warm-cache command (agent, worktree `m8-eval-runner`)
+- **Done:**
+  - `python -m app.cli run-evals [--cases E01,E04] [--repeats N] [--max-cost USD] [--dry-run] [--force] [--cost-per-call USD]` (`backend/evals/runner.py`): drives the FastAPI app in-process (TestClient) with the configured model, live sources, a fresh temporary SQLite DB seeded with a copy of the app DB's source cache, and `TODAY_OVERRIDE` from the cases' clock. Follow-ups run as later turns of one conversation (E03→E06; E03 re-run as setup for E14; E04→E05; E07→E08). Reports: `backend/reports/evals-<UTC>.{json,md}` with per case and run: rule results, status, tool calls (actual args), evidence summaries, components, limitations, tokens, cost (`RunUsage.cost` via the stored usage, as in compat-check), latency, model/tool time and source requests (QA-09 data).
+  - Deterministic scorer (`backend/evals/scoring.py`, no LLM judge): run status; `tools_any_of`/`min_tool_calls`/`max_tool_calls`; `max_source_requests` (counted at the transport); `evidence` structure; `values` and `coverage` against full-precision evidence cells (unit-checked, tolerance per case); `ordered_hubs` (row order of rankings, value order of comparisons, projected onto the selected hubs; top-N = prefix); `ordered_hubs_by_metric` (only metrics the run used; at least one); `pairwise`; `ranks` (from evidence only, D36); `excluded` (Matrix.excluded, reason value, named in the answer); components (+ `top_n`) and a rendered = evidence invariant; limitations; answer fields; required/forbidden/global regexes and narrative numbers with the exact number matching of `goldens.py`; `forbidden_hub_ids`; `no_evidence_before`; `reuse_evidence_of`.
+  - Readiness: tools (with parameter names), metrics, component types and limitation codes are detected from the app at run time; a case needing something not merged yet is `not_ready` with the reason and is not run (no model call); the ready prefix of a chain still runs; `--force` runs it anyway with only the affected rules `not_ready`. `--max-cost` stops before a conversation whose estimate would exceed the budget.
+  - `python -m app.cli warm-cache [--years A-B] [--no-eval-years]` (`backend/app/warm_cache.py`): FEMA records of the active hubs + Open-Meteo year chunks of the years the cases need (2021–2025), through the normal clients and cache rules; idempotent; prints fetched / already cached / failed per hub and the HTTP requests made.
+  - `store.copy_source_cache` (additive). `architecture.md` §3 repository structure updated.
+- **Evidence:**
+  - `tests/test_eval_runner.py` (31 tests, offline): scorer pass/fail per rule type, readiness against an M1-capability profile, planning, FunctionModel end to end (E07+E10 pass twice; FEMA fetched once then cached; E03→E06 forced in one conversation with only `tools_any_of` not_ready), not-ready cases make no model call, `--max-cost` stop, report files, CLI `--dry-run`, warm-cache (fetch then all cached with 0 requests; per-item failure), warm cache copied into the eval DB (0 source requests).
+  - Live warm-cache: run 1 fetched 8 FEMA + 35 chunks, Houston failed with a transient `ConnectError` (3 attempts); run 2 fetched only Houston (1 request); run 3: 0 requests.
+  - Live smoke `run-evals --cases E07,E09 --repeats 1 --max-cost 0.15`: 2/2 PASS, 4 Gemini requests, 18,130/7,069 tokens, **$0.0802**, 0 source requests (warm cache), median latency 23.3 s, model share of latency 0.875 (matches the QA-09 baseline). Report committed: `backend/reports/evals-20261202T133608Z.{json,md}`.
+  - Dry run on current main: ready E01, E04, E05, E07, E09, E10, E11, E12, E13; not ready E02, E03, E06, E14 (no `compare_hubs`/`analyze_hub`), E08 (`bar_chart`), E15 (`filters`), E16 (`group_by`, `line_chart`).
+- **Deviations from plan:** none. Interpretation: "fresh temp DB + warm cache" = a new temporary DB with the app DB's `source_cache` rows copied in.
+- **Follow-ups / blockers:** E03/E06/E14 list only `compare_hubs`/`analyze_hub`; Denver snowfall via `rank_hubs` is correct but stays `not_ready` until M2 lands (owner may widen `tools_any_of`). Live cost is about $0.02 per Gemini request (above the $0.01 default estimate), so the full M8 run (16 cases × 2) is roughly $1. Transient Open-Meteo `ConnectError` under concurrency → M5a reliability.
+- **Commits:** the `M8:` commit on `m8-eval-runner`.
+
 ## 2026-12-02 M5a - Data-layer reliability and cost accounting (`m5-source-reliability`)
 - **Done:**
   - `sources/http.py`: ≤2 retries on timeouts, connection failures, 429 and 500/502/503/504; `Retry-After` honoured (seconds and HTTP-date), a longer wait than `SOURCE_MAX_RETRY_WAIT_S` (5 s) is not retried; backoff 0.5 s, 1 s; optional `Deadline` (from `ctx.remaining_time()`) bounds every attempt, semaphore wait and retry wait, failing fast with `SOURCE_DEADLINE`; `Semaphore(5)` held per attempt only (released during waits); typed `SourceError.code` / `retryable` / `run_error_code` / `telemetry`; `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes, cache outcomes reported by the clients and de-duplicated requests.
@@ -340,6 +356,16 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - D36 binds rank claims to hubs, not to metrics, so a rank of the same hub for another hazard can satisfy a claim.
 - **Commits:** the `M2:` integration commits on `m2-fema-analytics`.
 
+## 2026-12-02 M8a - Integration with main (wave 2 merged)
+- **Done:** merged `main` (M2, M3, M4a, M5a, M6, M7) into `m8-eval-runner`; adapted the runner and scorer to the merged contracts:
+  - component types are now one shape with a `type` enum: capability detection reads the enum (previously const/default only, which would have kept E08/E16 `not_ready`);
+  - `analyze_hub` results (`HubBreakdownContext`): the hub's index, category totals and peer ranks are read from the context (`values`, `ranks`), hazard rows from `Row.hazard`;
+  - D34: values of excluded hubs come from `Exclusion.cells` (E15 Dallas 29 freezing days); hubs listed in `ComparisonContext.not_comparable` are never ordered or ranked;
+  - M6 charts: the rendered = evidence invariant also checks every `ChartSeries` point against the evidence cells; row matching uses `hazard`/`period_label`;
+  - cost: `usage.estimate_cost_usd` over `config.MODEL_PRICES` (M5a) is the single price source for `cost_usd`; the app-recorded value is kept as `reported_cost_usd`; `--cost-per-call` default $0.02.
+- **Evidence:** `tests/test_eval_runner.py` 35 passed (the two tests that assumed compare_hubs was missing now use a synthetic capability profile / synthetic cases; new: E03→E06 through `compare_hubs` passes, breakdown context, D34 exclusions and not-comparable hubs, chart points). `run-evals --dry-run`: all 16 cases ready, 70 estimated calls for 2 repeats (~$1.40 at $0.02/call). No Gemini calls in this step.
+- **Commits:** the `M8:` merge commit on `m8-eval-runner`.
+
 ## 2026-12-02 Wave 2 - M6, M4a, M5a, M2 merged; design skills; M3 owner QA
 - **Merged to `main` (each after merging main into the branch and a strict full check):**
   - M6 `ba16b21`: App.tsx = M6 shell + Hubs view (analyst view stays mounted); HubsView adapted to the `NumberSpec` formatter; 412 tests, 8 steps.
@@ -350,3 +376,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M3 owner QA** (scenarios 1–9 on the pre-integration build): findings QA-10–QA-13 recorded in `implementation-plan.md` §6.2; rerun of all 12 scenarios on build `e7cbab7`.
 - **Proposed decisions** D38–D43 recorded (awaiting owner).
 - **Gemini spend in wave 2 so far:** M2 $0.34, M3 $0.012, M6 $0.019, M8a $0.080; M4a/M5a/M7 $0.
+
+## 2026-12-02 M8a merged; D37–D43 approved
+- **M8a merged** (`7949e83`, merge `423ba39`): `run-evals` deterministic scorer adapted to M2/M6 contracts (breakdown context, `Exclusion.cells`, `not_comparable`, chart points = evidence) and to the central price table; all 16 cases ready (dry run, ~70 calls ≈ $1.40). Strict full check 8/8, 619 tests.
+- **Owner approved D37–D43**, with conditions: D40 safe in-flight handling (M4b); D42 any tool producing correct, suitable evidence while each case still checks its original intent (M8); D43 95 % is provisional, reviewed against the full live evaluation (M8).

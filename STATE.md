@@ -13,20 +13,20 @@
 | M5 Reliability + Analysis Trace | **M5a done**; M5b todo | `main` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring, degraded answers, usage/cost in RunView, trace UI |
 | M6 Presentation + UX | **done** | `main` | Welcome, bar/line charts (Recharts 3.11.3), cards, breakdown, sources, states, CSV parity, chips, scripted model (`MODEL_ID=function:scripted`), "New analysis"; QA-04–07 |
 | M7 Hub management | **done** | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
-| M8 Final evaluation + E2E | runner in review | `m8-eval-runner` | 16 cases; `run-evals` + `warm-cache`; live smoke 2/2 ($0.08); finishing merge with main. Playwright + full live run later |
+| M8 Final evaluation + E2E | **M8a done** (runner); full run + Playwright todo | `main` | `run-evals` (deterministic scorer, 2 repeats, `--max-cost`) + `warm-cache`; all 16 cases ready (dry run, ~70 calls ≈ $1.40); live smoke 2/2 ($0.08) |
 | M9 Delivery | todo | — | Last |
 
 ## Active work (one row per parallel track)
-- M8a (`m8-eval-runner` worktree): adapting the runner tests to merged M2/M6, then orchestrator merge.
+- M4b (`m4b-conversations-reuse` worktree): history replay, evidence index, view options, QA-08/10/12, conversation sidebar UI.
 - Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 
 ## Next 3 actions
-1. Merge M8a; process the owner QA results on build `e7cbab7`.
+1. Process the owner QA results on build `e7cbab7`; merge M4b after review.
 2. M4b (history replay, evidence index, view options, QA-08, QA-10/QA-12 answer rules, conversation sidebar UI with the design skills).
 3. M5b after M4b (shared `agent.py`): trace wiring incl. QA-09/QA-11, degraded answers, usage/cost in RunView, trace UI. Then M8 (Playwright + full live eval) → M9.
 
 ## Blockers / waiting on owner
-- Proposed decisions D37–D43 (`decisions.md`, "Proposed").
+- None. D37–D43 approved 2026-12-02 (D40 safe in-flight handling → M4b; D42 tools rule → M8; D43 95 % provisional, review in M8).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment

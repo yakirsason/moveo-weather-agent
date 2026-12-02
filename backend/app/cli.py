@@ -2,6 +2,9 @@
 
 compat-check     Minimal live Gemini compatibility check (M0). Makes a handful of PAID calls.
 export-openapi   Write the OpenAPI schema to frontend/src/api/openapi.json (input of `npm run gen:api`).
+run-evals        Product evaluation (M8): cases E01-E16 through the API with the configured model. PAID calls.
+                 `--dry-run` lists the conversations and estimated calls without any model call.
+warm-cache       Pre-fetch FEMA records and Open-Meteo year chunks into the source cache (no model calls).
 """
 
 from __future__ import annotations
@@ -64,17 +67,105 @@ def _export_openapi() -> int:
     return 0
 
 
+def _parse_years(text: str | None) -> set[int]:
+    if not text:
+        return set()
+    first, _, last = text.partition("-")
+    return set(range(int(first), int(last or first) + 1))
+
+
+def _warm_cache(args: argparse.Namespace) -> int:
+    from app.hubs import load_registry
+    from app.warm_cache import eval_years, format_report, warm_cache
+
+    settings = load_settings()
+    years = _parse_years(args.years) | (set() if args.no_eval_years else eval_years())
+    if not years:
+        print("No years to fetch (pass --years START-END).")
+        return 2
+    hubs = load_registry().list_active()
+    print(f"Warming {settings.db_path} for {len(hubs)} hubs, years {min(years)}-{max(years)}")
+    report = asyncio.run(warm_cache(settings, hubs, years))
+    print("\n".join(format_report(report)))
+    return 1 if report.failed else 0
+
+
+def _evals_module():  # evals/ sits next to app/ (backend/); importable when run from backend/
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
+    from evals import runner
+
+    return runner
+
+
+def _run_evals(args: argparse.Namespace) -> int:
+    runner = _evals_module()
+    options = runner.EvalOptions(
+        case_ids=[c.strip().upper() for c in args.cases.split(",")] if args.cases else None,
+        repeats=args.repeats,
+        max_cost=args.max_cost,
+        force=args.force,
+        cost_per_call=args.cost_per_call,
+    )
+    if args.dry_run:
+        plan = runner.dry_run_plan(options)
+        for chain in plan["chains"]:
+            turns = " -> ".join(
+                t["case_id"] + ("" if t["counted"] else "(setup)") + ("" if t["runs"] else "(skip)")
+                for t in chain["turns"]
+            )
+            state = "ready" if chain["ready"] else "NOT READY"
+            print(f"{turns:<22} {state:<10} est. calls {chain['estimated_calls']}")
+            for cid, reasons in chain["reasons"].items():
+                print(f"    {cid}: {'; '.join(reasons)}")
+        print(
+            f"\nEstimated model calls: {plan['estimated_calls']} (repeats {plan['repeats']}), "
+            f"about ${plan['estimated_cost_usd']:.2f} at ${plan['cost_per_call_usd']:.3f}/call. "
+            "No model was called."
+        )
+        return 0
+    settings = load_settings()
+    if not settings.api_key_configured:
+        print("GOOGLE_API_KEY is not set. Copy backend/.env.example to backend/.env and add your key.")
+        return 2
+    print(f"Model: {settings.model_id}  repeats={options.repeats}  max_cost={options.max_cost}")
+    report = runner.run_evals(options, settings=settings)
+    json_path, md_path = runner.write_report(report, REPORTS_DIR)
+    s = report["summary"]
+    cost = f"${s['cost_usd']:.4f}" if s["cost_usd"] is not None else "n/a"
+    print(
+        f"\n{s['pass']} pass, {s['fail']} fail, {s['not_ready']} not ready, {s['skipped']} skipped; "
+        f"{s['model_requests']} model requests, cost {cost}."
+    )
+    print(f"Reports: {json_path.relative_to(BACKEND_DIR)}, {md_path.relative_to(BACKEND_DIR)}")
+    return 0 if s["fail"] == 0 else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # suppress the library's promotional banner
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("compat-check", help="Minimal live Gemini compatibility check (paid calls)")
     sub.add_parser("export-openapi", help="Write the OpenAPI schema for frontend type generation")
+    ev = sub.add_parser("run-evals", help="Product evaluation through the API (paid calls unless --dry-run)")
+    ev.add_argument("--cases", help="Comma-separated case ids, e.g. E01,E04 (default: all)")
+    ev.add_argument("--repeats", type=int, default=2, help="Runs per case (default 2)")
+    ev.add_argument("--max-cost", type=float, default=None, help="USD; stop before exceeding it")
+    ev.add_argument("--dry-run", action="store_true", help="List conversations and estimated calls only")
+    ev.add_argument("--force", action="store_true", help="Also run cases that are not ready yet")
+    ev.add_argument("--cost-per-call", type=float, default=0.02, help="USD estimate before costs are known")
+    wc = sub.add_parser("warm-cache", help="Pre-fetch source data into the source cache")
+    wc.add_argument("--years", help="Extra Open-Meteo year range, e.g. 2015-2025")
+    wc.add_argument("--no-eval-years", action="store_true", help="Skip the years the evaluation cases need")
     args = parser.parse_args(argv)
     if args.command == "compat-check":
         return _compat_check()
     if args.command == "export-openapi":
         return _export_openapi()
+    if args.command == "run-evals":
+        return _run_evals(args)
+    if args.command == "warm-cache":
+        return _warm_cache(args)
     return 2
 
 

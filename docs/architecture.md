@@ -100,10 +100,14 @@ backend/
     presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
     store.py              # SQLite schema + queries (stdlib sqlite3)
     usage.py              # [M5] token usage -> estimated USD cost from config.MODEL_PRICES (pure)
-    cli.py                # compat-check (M0 live Gemini check) · export-openapi · [later] warm-cache, run-evals
+    cli.py                # compat-check (M0 live Gemini check) · export-openapi · [M8] warm-cache, run-evals
+    warm_cache.py         # [M8] pre-fetch FEMA records + Open-Meteo year chunks into the source cache
   tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
   evals/
     product_cases.json    # final product evaluation (16 cases; goldens recomputed by evals/goldens.py)
+    scoring.py            # [M8] deterministic scorer: evidence rules first, narrative rules where required
+    runner.py             # [M8] run-evals: in-process API, fresh temp DB + copied warm cache, readiness
+                          # (not_ready until a needed tool/metric/component lands), reports/evals-<UTC>.*
 frontend/
   package.json            # react, vite, typescript, tailwind; `gen:api` runs openapi-typescript 7.13.0 via npx
                           # (pinned, with typescript 5.9.3: TS 7 has no JS API); [M6] charts
@@ -196,7 +200,7 @@ query (place | street address | lat,lon)
 - **Implementation (M7):** `HubResolver` (search + validation) and `HubService` (stored changes) in `hubs.py`; the clients are in `sources/geocoding.py` (Open-Meteo Geocoding, Census `locations/onelineaddress` and `geographies/coordinates`) and `sources/fema.py`. Place search is worldwide; non-US results are listed as ineligible with the reason, so "Toronto" shows why it cannot be used. The server re-derives county, state, region and timezone after selection and never trusts client values. Checks: country → county FIPS → region → timezone + FEMA record + weather availability (concurrent) → duplicate county (warning only). A failed prerequisite marks later checks `skipped`.
 - **Timezone and weather availability:** the candidate's GeoNames timezone (place search); for addresses and coordinates, the timezone of the GeoNames place matching the Census incorporated place / CDP at the point (same state, nearest, within 75 km); never guessed from the state (several states span two zones). The weather check is M3's `OpenMeteoClient.check_availability(lat, lon, tz, today=…)` (one uncached request for a settled 7-day window), injected into the resolver as `WeatherAvailabilityCheck` (`hubs.availability_probe`), so tests can pass a double. Its outage or incomplete data fails the check; no timezone skips it.
 - **Registry:** held in memory and reloaded with one query after each change (dev-workflow §6); the agent reads the same object, so active hubs reach its catalog without any agent change. `get()` excludes archived hubs, so the model cannot select them.
-- **Edit:** renaming changes only the display name (no re-validation). A location change creates **revision n+1** after re-validation. *Proposed D37 (awaiting owner):* a rename also stores revision n+1, because the evidence reuse key carries `(hub_id, revision)`; without the bump a renamed hub could be reused under its old name. Every revision is kept in `hub_revisions`.
+- **Edit:** renaming changes only the display name (no re-validation). A location change creates **revision n+1** after re-validation. *D37 (approved):* a rename also stores revision n+1, because the evidence reuse key carries `(hub_id, revision)`; without the bump a renamed hub could be reused under its old name. Every revision is kept in `hub_revisions`.
 - **Remove:** archives the hub (the last active hub cannot be archived; archived ids are never reused). Evidence keeps its hub snapshot (id, revision, name, coordinates, FIPS), so past answers stay accurate.
 - **The LLM never supplies** coordinates or FIPS; tools accept only hub IDs.
 
