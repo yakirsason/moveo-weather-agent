@@ -160,6 +160,8 @@ The aim is correct writes, no excessive reads, and negligible DB time per reques
 4. `/api/health` exists.
 5. `.dockerignore` is added when the Dockerfile is.
 
+**Prepared in M9a** (not deployed): `Dockerfile`, `.dockerignore`, static serving and the request guard; the runbook and pre-deploy checklist are in [deploy.md](deploy.md).
+
 **When deployment is approved (D30: outside the immediate scope; Docker 29.8 is installed locally for testing):**
 - One multi-stage `Dockerfile`: Node build of the frontend → Python slim runtime with `uvicorn`.
 - One container; secrets as platform env vars; SQLite on a **persistent volume, single instance**. Examples: Render disk, Fly.io volume. A Render MCP connector is configured in this environment.

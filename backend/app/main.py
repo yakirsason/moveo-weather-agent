@@ -50,6 +50,7 @@ from app.sources import SourceError, SourceHttp, Transport
 from app.sources.fema import FemaClient
 from app.sources.geocoding import GeocodingClient
 from app.sources.openmeteo import OpenMeteoClient
+from app.web import RequestGuard, mount_frontend
 
 
 def create_app(
@@ -90,8 +91,19 @@ def create_app(
         app.state.registry = registry or app.state.hub_service.registry
         yield
 
-    app = FastAPI(title="AI Weather Risk Analyst API", version=__version__, lifespan=lifespan)
-    app.state.settings = settings or load_settings()
+    cfg = settings or load_settings()
+    docs = cfg.api_docs  # off in the container (docs/deploy.md); the schema itself is unchanged
+    app = FastAPI(
+        title="AI Weather Risk Analyst API",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    app.state.settings = cfg
+    token = cfg.access_token.get_secret_value() if cfg.access_token else None
+    app.add_middleware(RequestGuard, max_request_bytes=cfg.max_request_bytes, access_token=token or None)
 
     @app.get("/api/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
@@ -277,6 +289,8 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{evidence_id}.csv"'},
         )
 
+    if cfg.static_dir is not None:
+        mount_frontend(app, cfg.static_dir)  # last: the catch-all must not shadow any API route
     return app
 
 

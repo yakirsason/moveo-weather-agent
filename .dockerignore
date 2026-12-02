@@ -1,0 +1,17 @@
+# Allow-list: the build context holds only what the image needs (Dockerfile). Everything else stays out,
+# including secrets (.env), local databases, virtual environments, reports, research evidence and .claude/.
+*
+!backend/pyproject.toml
+!backend/app/
+!frontend/
+
+# Never in the context, even inside allowed folders
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/*.db
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report

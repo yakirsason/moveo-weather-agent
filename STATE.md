@@ -18,6 +18,7 @@
 
 ## Active work (one row per parallel track)
 - M8f (`m8f-eval-fixes`): D68 eval fixes (S1–S3, R1, R2, R4, S2 reports, `--cases-file`) + D69 instructions I1–I5 and repeated-call guard P3/P4; implemented offline, pending owner review (not merged).
+- M9a (`m9a-deploy`): cloud deployment **prepared, not deployed**: Dockerfile + .dockerignore, FastAPI serves `frontend/dist` (SPA fallback), request guard (413 size limit; optional `ACCESS_TOKEN` gate, off by default), `docs/deploy.md` runbook + checklist; pending owner review (not merged). Deploying needs owner approval, account and secrets.
 - M8: full 16-case evaluation on gemini-3.8-flash MEDIUM (D66), for comparison with flash-lite and hydrogen.
 
 ## Next 3 actions

@@ -633,6 +633,7 @@ A Hubs view with these functions:
 | Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
 | Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |
+| Deployment (M9a, prepared; not deployed) | One container (`Dockerfile`): FastAPI serves the built frontend from `STATIC_DIR` at `/` with SPA fallback (`app/web.py`, outside the OpenAPI schema), SQLite at `DB_PATH` on a persistent volume, single instance. `RequestGuard`: bodies over `MAX_REQUEST_BYTES` → 413; optional `ACCESS_TOKEN` gate (HTTP Basic/Bearer, off by default; `/api/health` open); `API_DOCS=false` in the container. All unset in development. See [deploy.md](deploy.md) |
 | Reproducibility | `TODAY_OVERRIDE` for evaluations and tests; pinned dependency versions |
 
 ## 11. Testing (summary)

@@ -45,6 +45,14 @@ class Settings(BaseModel):
     max_group_months: int = Field(60, ge=1)  # [M3] longest period for group_by=month
     db_path: Path = BACKEND_DIR / "data" / "app.db"
     today_override: date | None = None
+    # ----- single-container deployment (M9a, docs/deploy.md); every default keeps local development unchanged
+    # Built frontend (frontend/dist) served at `/` with SPA fallback; None = API only (dev uses Vite).
+    static_dir: Path | None = None
+    # Optional access gate: when set, every route except /api/health needs HTTP Basic auth with this value as
+    # the password (any user name). Off by default; recommended before any public URL (paid model calls).
+    access_token: SecretStr | None = None
+    api_docs: bool = True  # /docs, /redoc and /openapi.json (the container turns them off)
+    max_request_bytes: int = Field(64 * 1024, ge=1024)  # larger request bodies get 413
 
     @property
     def provider(self) -> str:
@@ -59,8 +67,9 @@ class Settings(BaseModel):
 
     def redacted(self) -> dict:
         """Safe-to-print view: keys are reported only as configured / not configured."""
-        data = self.model_dump(mode="json", exclude={"google_api_key", "anthropic_api_key"})
-        for name in ("google_api_key", "anthropic_api_key"):
+        secrets = ("google_api_key", "anthropic_api_key", "access_token")
+        data = self.model_dump(mode="json", exclude=set(secrets))
+        for name in secrets:
             key = getattr(self, name)
             data[name] = "***configured***" if key is not None and key.get_secret_value() else None
         return data
@@ -147,6 +156,10 @@ _ENV_FIELDS = {
     "MAX_GROUP_MONTHS": "max_group_months",
     "DB_PATH": "db_path",
     "TODAY_OVERRIDE": "today_override",
+    "STATIC_DIR": "static_dir",
+    "ACCESS_TOKEN": "access_token",
+    "API_DOCS": "api_docs",
+    "MAX_REQUEST_BYTES": "max_request_bytes",
 }
 
 
