@@ -1,4 +1,24 @@
-# Decision record: Phase 1 owner decisions (D1–D14)
+# Decision record
+
+| Block | Status |
+|---|---|
+| D1–D14: data, methodology and scope | **Approved** 2026-12-02 (Phase 1 closeout) |
+| D15–D21: agent design | **Approved** 2026-12-02. D17 approach **superseded by A1** (Pydantic AI); D17 model **resolved by D22** (Gemini) |
+| A1–A8: Phase 2 architecture amendments | **Approved** 2026-12-02 (Phase 3). A4, A5 and A6 carry owner conditions, recorded below |
+| P1–P9: product decisions | **Approved** 2026-12-02. See [product-decisions.md](product-decisions.md) |
+| D22–D30: Phase 3 review owner decisions | **Approved** 2026-12-02 (Gemini, progress policy, unified results, engine capabilities, hub UI, evidence reuse, E2E, roadmap, optional scope) |
+| C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
+
+**Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
+- D17 "native provider SDK" → A1.
+- D17 three-model Mini Evaluation → D22 / D29.
+- `hazard_loss_rate_percentile` in D16 → A2.
+- A5's fixed "four tables" → C2 (pending confirmation).
+- A8's "not from runtime events" → refined by C3 (Pydantic AI `Hooks` capability).
+- C7 "CLI first" → D26.
+- A1's `[openai,anthropic,google]` extras → `[google]` only (D22).
+
+## Phase 1 owner decisions (D1–D14)
 
 **Status:** approved by the owner on 2026-12-02 after the owner and ChatGPT reviewed the Phase 1 feasibility report. All decisions are subject to the evidence limitations recorded in [research/data-feasibility/findings.md](../research/data-feasibility/findings.md) §9 and §12.
 
@@ -30,3 +50,193 @@
 - Strategic Risk and short-term Operational Risk stay separate. Operational alerts are outside the MVP scope.
 - Future hubs and hazards can be added without rewriting core business logic.
 - FEMA `_ALR_NPCTL`, `_RISKS`, `_RISKR`, `_EALR` and composite `ALR_VALB` are not used to compare hubs (see findings §6).
+
+## Agent design decisions (D15–D21)
+
+**Status:** approved by the owner on 2026-12-02 after the owner and ChatGPT discussed the agent design.
+- **D17** has two open parts: the implementation approach (native provider SDK vs Pydantic AI) is **reopened**, and the final model is **pending** a Mini Evaluation.
+- The Phase 2 review of these decisions is in [architecture-review.md](architecture-review.md).
+
+### D15: Controlled agent autonomy
+- A single agent with flexible, iterative tool calling. It selects tools, decides their order, evaluates results and decides when it has enough evidence.
+- No predefined execution sequence, no question-specific routing and no excessive if/else logic.
+- Independent operations run concurrently. Reasonable execution boundaries apply (D21) without unnecessarily limiting analysis.
+- An inspectable execution trace records the actual tool calls, parameters, results, errors and timings. It is shown as a collapsible **Analysis Trace** in the chat UI.
+- Private model chain-of-thought is never exposed or relied on.
+
+*Rationale:* the example questions and their follow-ups need different metrics, hubs and periods. Hard-coded routing would not generalise.
+
+### D16: General-purpose tools and a Metric Registry
+- **Initial tools:** `get_hubs`, `get_metrics`, `rank_hubs`, `compare_hubs`, `analyze_hub`.
+- **The Metric Registry is the single source of truth** for metric IDs and definitions, supported parameters, units, data sources, methodological limitations, validation rules and calculation functions.
+- **Initial proposed metrics:** `building_loss_rate`, `aggregate_building_loss_rate`, `building_expected_annual_loss`, `building_exposure`, `hazard_frequency`, ~~`hazard_loss_rate_percentile`~~ (superseded by A2), `snowfall_days`, `snowfall_percentage`, `total_snowfall`, `freezing_days`, `total_precipitation`, `maximum_wind_gust`. These are reviewed against Phase 1 in [architecture-review.md](architecture-review.md) §5.2.
+- **One calculation path:** analytical tools share the same calculation logic, with no duplicated calculations between ranking, comparison and analysis.
+- **No repeated fetching:** data requests that share source, location, period and compatible model parameters are consolidated. Identical data is not retrieved twice in one request.
+- **Discovery tools** stay available but are not mandatory for every question. A concise, dynamically generated catalog may be exposed to the agent.
+- **Dynamic historical periods**, not hard-coded to 2025.
+- **Separate dimensions:** Physical Asset Risk and Disruption Exposure stay separate (D8).
+
+*Rationale:* implements D9. A small set of general tools over a registry avoids per-question code.
+
+### D17: LLM architecture (approach → A1; model → D22)
+- **Approved goals:**
+  - One provider implemented in the product.
+  - Independent agent orchestration.
+  - A small modular provider boundary.
+  - A configurable model ID and reasoning settings.
+  - No dynamic model routing.
+  - No unnecessary framework or infrastructure.
+- **Implementation approach:** ~~native provider SDK + custom orchestration~~. **Superseded by A1 (approved):** Pydantic AI.
+- **Model:** ~~pending a three-model Mini Evaluation (GPT-6.2 Sol, Claude Sonnet 5.5, Gemini 4 Hydrogen)~~. **Superseded by D22:** Google Gemini, starting with Gemini 4 Hydrogen. The Mini Evaluation is cancelled; a comparative evaluation may happen after the product works.
+
+*Rationale:* keeps provider coupling small and the model choice evidence-based.
+
+### D18: Hybrid conversation memory
+- Local SQLite persistence for conversation messages, agent runs, tool executions and structured analysis results.
+- Natural multi-turn conversations and follow-ups, with reuse of compatible, valid previous results.
+- Relevant context is built without forwarding all raw source data.
+- Conversations are isolated from each other, and successful partial results are preserved during execution.
+- No vector databases, embeddings, RAG infrastructure or long-term personalised memory unless a concrete requirement justifies them.
+- Local development and execution only.
+
+*Rationale:* the assignment requires follow-up questions, and answers must be traceable to stored evidence.
+
+### D19: Structured contracts
+- Three logically separate contracts, defined as Pydantic models with JSON Schema: **tool requests**, **tool results** and **final responses**.
+- **Validation:** structural validation, semantic validation, registry-based metric validation and validated evidence references.
+- **Numbers:** numerical values and calculations come from deterministic application logic. The agent selects the relevant evidence and presentation components.
+- **Presentation:** charts, tables, rankings, source metadata and numerical cards are built from validated results. The LLM is never asked to recreate numbers the application already has.
+- No unnecessary duplication of schemas between the backend, the model integration and the frontend.
+
+*Rationale:* the assignment requires a JSON-schema contract between the LLM and the code. This also prevents numeric hallucination in rendered data.
+
+### D20: Evidence-grounded agent
+- Analytical flexibility, with deterministic numerical calculations.
+- **Evidence:** references and their conversation scope are validated.
+- **Premises:** unsupported user assumptions are challenged.
+- **Dimensions:** physical asset risk is kept distinct from disruption exposure.
+- **No fabrication:** no invented missing data, operational losses or shutdown probabilities.
+- **Metadata:** dataset versions, analysis periods, units, coverage and limitations are preserved.
+- **Restrictions:** no additional LLM judge in the production request path; no unrestricted HTTP, arbitrary code execution or free-form SQL.
+- **Evaluation:** narrative correctness is evaluated as well as schema validity. Structured output alone does not guarantee factual accuracy.
+
+*Rationale:* Phase 1 showed that premises can be wrong (Dallas), and the source data has strict semantics (D10).
+
+### D21: Performance, resilience and fallback
+These initial limits are configurable. They are starting values, not measured performance targets.
+
+| Limit | Initial value |
+|---|---|
+| Maximum tool rounds | 8 |
+| Maximum tool executions per request | 24 |
+| Maximum concurrency | 5 |
+| Maximum retries for transient failures | 2 |
+| Structured-output repair | 1 attempt per failed output, within the global budget |
+| Same-provider fallback model | Optional, one switch maximum, **disabled by default** |
+| External data request timeout | 10 s |
+| Overall request deadline | 90 s |
+
+Also required:
+- **Retries:** retry only appropriate transient failures, respect provider rate limits and the remaining budget, and do not duplicate SDK and application retry policies.
+- **Results and caching:** preserve successful partial results; reuse validated cached data where compatible; disclose cache freshness and stale data.
+- **Efficiency:** consolidate data requests and parallelise independent operations.
+- **Telemetry:** record timings, token usage, estimated cost, cache hits, retries and fallbacks.
+- **Degradation:** return partial results gracefully when the full request cannot be completed.
+- **Streaming** is optional and must not block the MVP.
+
+*Rationale:* a live demo must not hang or fail without explanation.
+
+## Architecture amendments A1–A8 (approved, Phase 3)
+
+**Status: approved by the owner on 2026-12-02**, subject to the conditions in the table that follows the original proposals. The evidence is in [architecture-review.md](architecture-review.md) §7 (Phase 2) and §9 (Phase 3).
+
+Original proposals, as approved:
+
+| ID | Affects | Original | Proposed change | Phase 2 approval column |
+|---|---|---|---|---|
+| A1 | D17 | Native provider SDK + custom orchestration | Use **Pydantic AI** (`pydantic-ai-slim[openai,anthropic,google]`, exact version pin) as the agent runtime and provider boundary. Keep domain logic, evidence, persistence and presentation in the application. All D17 goals still hold | **Required** |
+| A2 | D16 | `hazard_loss_rate_percentile` in the initial metrics | **Remove it from the MVP.** It would expose FEMA `_ALR_NPCTL`, which blends building, population and agriculture percentiles (Tech Doc v1.20 Eq. 17–19). **Defer** the building-only national percentile to an optional milestone | **Required** |
+| A3 | D16 | Separate rank / compare / analyse logic implied | Keep all five approved tool names, but back the three analytical tools with **one** engine function that builds a hub × metric matrix | Recommended |
+| A4 | D18 | Dedicated Context Builder | **Replace** it with Pydantic AI message history persisted per conversation, plus compact tool returns that carry evidence IDs. History trimming is deferred until measured | **Required** |
+| A5 | D18 | Separate stores for messages, runs, tool executions and structured results | **Three tables** (`conversations`, `runs`, `tool_calls`) plus `source_cache`. A tool-call row is both the evidence record and the trace entry | Recommended |
+| A6 | D21 | Abstract limits | Map them onto the runtime: 8 tool rounds → `request_limit=10` (8 tool rounds + final answer + 1 repair); `tool_calls_limit=24`; `run(timeout=90)`. Concurrency 5 is enforced at the data-source layer. Model retries happen only in the provider SDK (`max_retries=2`); data-source retries happen only in the application HTTP client | **Required** (redefines "tool round") |
+| A7 | D16 / D9 | Dynamic periods | **Add** deterministic period resolution: explicit ISO dates **or** relative tokens (`last_calendar_year`, `year_to_date`), resolved on the server against an injected clock | Recommended |
+| A8 | D15 / D21 | Trace and streaming | Build the Analysis Trace from application-recorded tool executions plus per-request model usage, not from runtime event streams or Logfire. Streaming stays deferred | Recommended |
+
+### Owner conditions attached to the approval (Phase 3)
+
+| ID | Condition | How the consolidated design meets it |
+|---|---|---|
+| A1 | Core capabilities only; pinned stable version; no duplicated library functionality; no LangChain, LangGraph or other orchestration framework; domain logic independent of Pydantic AI; one active provider; no dynamic routing | `pydantic-ai-slim[google]==2.77.0` (Google only, per D22). Only `agent.py` imports it ([architecture.md](architecture.md) §3) |
+| A2 | Remove `hazard_loss_rate_percentile`; defer the building-only national percentile; keep the research evidence | Not in the registry. The Phase 1 evidence is untouched |
+| A3 | One deterministic engine for ranking, comparison, filtering, historical analysis and detailed analysis; the Metric Registry is the single source of truth | One `Matrix` engine (C1) |
+| A4 | Message history alone is not enough. Also needed: persistent structured results, references to them, reuse of compatible evidence, follow-ups, presentation changes without re-retrieval, partial results, isolation. No memory framework or summarisation pipeline | Message history **plus** an immutable evidence record per tool result, a request key for reuse, and a small evidence index in the dynamic instructions (C4) |
+| A5 | The table count is not a requirement. Must cover conversations, messages, runs, actual model and tool calls, validated results, evidence references, partial results, errors, retries, fallbacks, timing, tokens, and runs that fail before any tool runs | 4 tables for the core, plus a 5th (`hubs`) only when P3 hub management is built (C2) |
+| A6 | `request_limit=10` is an initial configurable value; verify how the library counts; keep the deadline and bounded recovery; no duplicated retries; keep multi-step flexibility | Counting verified in source ([architecture-review.md](architecture-review.md) §9.1); all limits come from configuration |
+| A7 | Server reference date; dynamic periods; injectable clock; no regex or question-specific routing; the agent interprets intent and the application validates and normalises; respect coverage, availability, timezone and freshness | `PeriodSpec` + `resolve_period(clock)` + availability rules ([architecture.md](architecture.md) §5.2, §7) |
+| A8 | Trace built from real execution records; use Pydantic AI events and hooks where practical; no fictional traces or chain-of-thought; streaming deferred | Pydantic AI `Hooks` capability (non-streaming) + tool records (C3) |
+
+## Phase 3 consolidation proposals (C1–C9)
+
+These make the approved decisions concrete. Detail and alternatives are in [architecture-review.md](architecture-review.md) §9–§10.
+
+| ID | Proposal | Supports | Approval |
+|---|---|---|---|
+| C1 | **One result shape, `Matrix`, for all analytical evidence** (ranking, comparison, filtered ranking, time series, hub breakdown). Tables, bar and line charts, metric cards, CSV export, follow-ups and view changes all read the same evidence | A3, A4, P4, P6, P7 | Recommended (implementation detail) |
+| C2 | **Persistence:** `conversations`, `runs`, `run_events` (model requests, tool calls, validation and output repairs, fallbacks, errors; successful tool events carry the evidence), `source_cache`; plus `hubs` when P3 is built. *Supersedes the fixed "four tables" of A5* | A5, P3, P7 | Recommended |
+| C3 | **Trace via the Pydantic AI `Hooks` capability** (before, after and error hooks for model requests, tool validation and execution, output validation, and runs), written to `run_events` | A8, D15, D21 | Recommended |
+| C4 | **Evidence reuse:** each evidence record has a deterministic `request_key` (tool + normalised arguments + resolved periods + hub revisions + dataset versions). An identical request in the same conversation returns the existing evidence ID. Dynamic instructions list the conversation's latest evidence (ID, kind, metrics, hubs, period) | A4, P6 | Recommended |
+| C5 | **Tool contract extensions, no new tools:** `HubSelector.filters` (numeric thresholds), `rank_hubs.limit`, `compare_hubs.group_by` (`year` / `month`), relative `last_n_years`, and several periods per comparison | P4 | Recommended |
+| C6 | **Weather cache by hub × calendar year:** one Open-Meteo request per missing contiguous range, split into year chunks, so overlapping periods (2025, then 2021–2025) reuse data. **Timing:** built with Q2 (grouping and trends); Priority 1 caches by requested range | D16, D21, P4 | Recommended |
+| C7 | **Hub onboarding resolver** (P3): Open-Meteo Geocoding or Census address search → user picks a candidate → Census county FIPS → FEMA record check → Open-Meteo availability and timezone → region from the official Census state→region table. ~~Exposed first as a backend function plus CLI (`add-hub`); the UI is a Priority 2 item~~ | P3 | **Superseded by D26** (UI over the shared mechanism; no CLI-first) |
+| C8 | **API is synchronous first:** `POST …/messages` returns a completed `RunView`. Live progress (Priority 2) adds background execution plus `GET /api/runs/{id}` polling of `run_events`, using the same `RunView` contract. No SSE | P9, D21 | Recommended |
+| C9 | ~~**The early Mini Evaluation reuses the product agent** with a fixture-backed toolset~~ | D17 | **Obsolete** (D22 cancels the Mini Evaluation) |
+
+### Status of C1–C12 after the Phase 3 review
+
+C10–C12 come from [dev-workflow.md](dev-workflow.md).
+
+| ID | Status |
+|---|---|
+| C1 unified `Matrix` results | **Approved (D24)** |
+| C2 persistence tables | **Awaiting owner confirmation** (see Open decisions) |
+| C3 trace via Pydantic AI `Hooks` | Implementation of approved A8 ("use hooks where practical"); no further approval needed |
+| C4 evidence reuse (request key + evidence index) | **Approved in direction (D27)**; mechanism is an implementation detail |
+| C5 filters, top-N, grouping, period comparison in the tool contracts | **Approved in direction (D25)** |
+| C6 weather cache by hub × year | Implementation detail of the approved D21 caching. Built with M3 grouping |
+| C7 hub onboarding CLI-first | **Superseded by D26** (UI over a shared backend mechanism) |
+| C8 synchronous API first; live progress later via polling | Consistent with D30 (progress after the core is stable); no further approval needed |
+| C9 Mini Evaluation harness | **Obsolete** (D22 cancels the Mini Evaluation) |
+| C10 `run_events.summary` + indexes | **Awaiting owner confirmation** (part of the schema, with C2) |
+| C11 `PRAGMA user_version` migrations | **Awaiting owner confirmation** (with C2) |
+| C12 deploy-ready conventions (env config, relative `/api`, FastAPI can serve the built frontend) | Zero-cost good practice; no deployment work. No further approval needed |
+
+## Phase 3 review owner decisions (D22–D30)
+
+**Status:** approved by the owner on 2026-12-02 after reviewing the consolidated architecture and roadmap.
+
+| ID | Decision | Effect on the design |
+|---|---|---|
+| D22 | **Google Gemini is the sole LLM provider**, starting with **Gemini 4 Hydrogen** (subject to actual API availability and compatibility), via Pydantic AI. Model identifier and reasoning settings configurable. No other provider adapters, no routing, no multi-provider infrastructure. **The three-provider Mini Evaluation is cancelled**; comparative evaluation may follow once the product works. The owner holds the Gemini API key and inserts it into the local `.env` himself | `pydantic-ai-slim[google]`; M0 = environment + minimal live compatibility check (tool calling, structured output) |
+| D23 | **Progress is managed by verified functionality**: completed milestones, working end-to-end behaviour, observed blockers and dependencies. No development-hour estimates, capacity calculations or speculative cut plans. Approved features are not deferred automatically; the owner decides on acceleration or scope | Roadmap keeps milestones, dependencies, deliverables, acceptance, parallelism and blockers only |
+| D24 | **Unified analytical results (C1) approved.** The same validated results feed tables, charts, cards, rankings, time series, breakdowns, CSV, follow-ups and presentation changes. They preserve metric IDs, units, hub identities and snapshots, periods, source metadata and versions, coverage and statuses, exclusions with reasons, limitations, and evidence IDs. The structure stays **simple, strongly typed, validated and extensible**, not a generic weakly typed container | Typed Pydantic `Matrix` models with enums and per-kind context ([architecture.md](architecture.md) §5.3) |
+| D25 | **Analytical capabilities live in the shared engine and are built with their natural area:** numeric filtering, ranking and top-N with ranking and comparison; historical grouping, period comparison and descriptive trends with historical weather; line charts through the same result structure. The five tools stay the starting point; no question-specific workflows | Filters land in M2, grouping and trends in M3 |
+| D26 | **Hub management through the UI**, over **one shared backend location-resolution and validation mechanism**. Explicit selection for ambiguous matches; verified FIPS, coordinates and timezone; source-availability checks; safe archival; preserved evidence and snapshots. No separate CLI-first workflow, GIS infrastructure, geographic service or duplicated logic. Built after the vertical slice, within the intended scope | Supersedes C7 |
+| D27 | **Conversation and evidence reuse** via Pydantic AI message history plus persistent evidence. Compatible results are reused; presentation-only changes need no source retrieval; reuse stays identifiable and traceable; cache reuse respects source versions, freshness, metric semantics and parameters; hub edits or archiving never change historical results; conversations stay isolated. No separate memory framework | C4 mechanism |
+| D28 | **All four test categories are kept, including a small, focused browser E2E suite** that verifies the real user experience. Meaningful tests over volume; deterministic fixtures for routine runs; live external API and model checks kept separate | Playwright suite in the final evaluation milestone |
+| D29 | **Roadmap corrections.** M0 = environment setup, Gemini configuration, minimal model compatibility validation, development prerequisites. M1 stays the earliest working vertical slice. Historical weather is mandatory and on the critical path. After M1, parallelise by real dependencies, shared files and integration risk, with no arbitrary track limit. One coherent roadmap | [implementation-plan.md](implementation-plan.md) rewritten |
+| D30 | **Optional features stay outside the immediate scope:** cloud deployment, voice, scheduled alerts, PDF reports, national building-loss percentiles. Streaming and live execution progress may be considered once the core is stable | Deployment planning postponed until the product works |
+
+## Open owner decisions
+
+These are the only items that still need the owner:
+
+1. **Authorise the implementation phase**, including the minimal paid Gemini calls in M0 and during development.
+2. **Development-workflow setup** ([dev-workflow.md](dev-workflow.md) §9): `CLAUDE.md`, path rules, two skills, `SessionStart` and format hooks, permission rules, `STATE.md`, progress log, check script and pre-commit hook. It is created in M0 if approved.
+3. **Persistence schema confirmation (C2 + C10 + C11).**
+   - Tables: `conversations`, `runs`, `run_events` (one table for trace events and evidence), `source_cache`, and `hubs` (needed by D26).
+   - Additions: a `summary` column and the listed indexes on `run_events`.
+   - Schema evolution through `PRAGMA user_version` migrations; no ORM and no Alembic.
+
+   Full detail is in [architecture.md](architecture.md) §6 and [dev-workflow.md](dev-workflow.md) §6.
+4. **Optional working practices:** a small GitHub Actions check (Linux compatibility) and a pull request per milestone for ChatGPT review. Both are the owner's choice.

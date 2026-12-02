@@ -1,24 +1,41 @@
-# Weather Risk Intelligence Agent (MOVEO home assignment)
+# AI Weather Risk Analyst (MOVEO home assignment)
 
-This agent helps a US logistics company decide which distribution hubs to prioritize for long-term weather-resilience investment. It uses FEMA National Risk Index data, with Open-Meteo historical weather for context.
+A conversational analytical workspace for logistics resilience planning. Analysts investigate which US distribution hubs are most exposed to weather. An LLM agent selects general-purpose tools; deterministic code computes every number from FEMA National Risk Index data and Open-Meteo historical weather; answers combine explanations with validated tables, charts, sources, limitations and an Analysis Trace.
 
 ## Status
 
 | Phase | State | Where |
 |---|---|---|
 | 1. Data feasibility and risk methodology validation | **Closed out (2026-12-02). PASS: all 12 gates pass; remaining documentation limitations recorded** | [findings.md](research/data-feasibility/findings.md) |
-| Owner decisions D1–D14 | **Approved** (2026-12-02) | [docs/decisions.md](docs/decisions.md) |
-| 2. Product planning, architecture and implementation | **Not started. Needs explicit approval** | — |
+| Owner decisions D1–D30 | **Approved.** LLM: **Google Gemini only** (Gemini 4 Hydrogen to start, D22); three-model Mini Evaluation cancelled | [decisions.md](docs/decisions.md) |
+| Architecture amendments A1–A8 (Pydantic AI and others) | **Approved with conditions** | [decisions.md](docs/decisions.md) |
+| Product decisions P1–P9 | **Approved**, with Phase 3 review clarifications | [product-decisions.md](docs/product-decisions.md) |
+| 3. Architecture and roadmap | **Approved** (Phase 3 review). Three items still await the owner: workflow setup, persistence-schema confirmation, optional CI/PR practices | [architecture.md](docs/architecture.md), [implementation-plan.md](docs/implementation-plan.md) |
+| Implementation | **Not started. Waiting for the owner to authorise the implementation phase.** First steps: M0 (environment, Gemini configuration, compatibility check) → M1 (vertical slice) | [implementation-plan.md](docs/implementation-plan.md) |
 
-## Start here
+## Documentation map (one source of truth per topic)
 
-- [Decision record D1–D14](docs/decisions.md): approved product and methodology decisions, with rationale and design constraints.
+| Topic | Document |
+|---|---|
+| Decisions (D1–D21, A1–A8 with conditions, C1–C9, open items, superseded items) | [docs/decisions.md](docs/decisions.md) |
+| Product decisions (P1–P9) | [docs/product-decisions.md](docs/product-decisions.md) |
+| **Current design** (components, repo structure, contracts, SQLite schema, lifecycle, UX) | [docs/architecture.md](docs/architecture.md) |
+| Research and rationale (Pydantic AI verification, options, simplification, P1–P9 reconciliation) | [docs/architecture-review.md](docs/architecture-review.md) |
+| Roadmap (milestones, effort, critical path, evaluations, journeys, traceability, deliverables) | [docs/implementation-plan.md](docs/implementation-plan.md) |
+| Development workflow (Claude Code rules, STATE and progress log, branches, DB discipline, deploy readiness): **proposal** | [docs/dev-workflow.md](docs/dev-workflow.md) |
+| Hub onboarding feasibility (P3) | [research/hub-onboarding-feasibility/](research/hub-onboarding-feasibility/) |
+
+At delivery (M8), a short design document for the assignment (`docs/design.md`, ≤ 2 pages) will be derived from `architecture.md`.
+
+## Phase 1 research
+
+- [Feasibility report](research/data-feasibility/findings.md). §0 lists the closeout corrections. §9 lists the remaining evidence gaps.
 - [Feasibility report](research/data-feasibility/findings.md). §0 lists the closeout corrections. §9 lists the remaining evidence gaps.
 - [FEMA v1.20 Technical Documentation check](research/data-feasibility/evidence/docs/fema_v1.20_techdoc_findings.md), with page citations.
 - [Results tables](research/data-feasibility/results/tables.md), [machine-readable results](research/data-feasibility/results/), [raw evidence](research/data-feasibility/evidence/) and the [request log](research/data-feasibility/evidence/request_log.jsonl).
 - [How to reproduce](research/data-feasibility/README.md) (Python standard library only).
 
-## Key points for the next phase
+## Key points from Phase 1
 
 - The **primary metric** is FEMA building Expected Annual Loss Rate (ALRB). The 10-hazard sum is a **building-loss prioritization index**. It is not a logistics-disruption probability or a company loss forecast.
 - **Physical Asset Risk** and **Disruption Exposure** are separate dimensions with no composite score (D8).

@@ -1,0 +1,143 @@
+{
+  "columbus_candidates": [
+    {
+      "name": "Columbus",
+      "admin1": "Ohio",
+      "admin2": "Franklin",
+      "latitude": 39.96118,
+      "longitude": -82.99879,
+      "timezone": "America/New_York",
+      "population": 913175,
+      "feature_code": "PPLA"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Georgia",
+      "admin2": "Muscogee",
+      "latitude": 32.46098,
+      "longitude": -84.98771,
+      "timezone": "America/New_York",
+      "population": 206922,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Indiana",
+      "admin2": "Bartholomew",
+      "latitude": 39.20144,
+      "longitude": -85.92138,
+      "timezone": "America/Indiana/Indianapolis",
+      "population": 46690,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Mississippi",
+      "admin2": "Lowndes",
+      "latitude": 33.49567,
+      "longitude": -88.42726,
+      "timezone": "America/Chicago",
+      "population": 23168,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Nebraska",
+      "admin2": "Platte",
+      "latitude": 41.42973,
+      "longitude": -97.36838,
+      "timezone": "America/Chicago",
+      "population": 22797,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Texas",
+      "admin2": "Colorado",
+      "latitude": 29.70662,
+      "longitude": -96.53969,
+      "timezone": "America/Chicago",
+      "population": 3629,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Kansas",
+      "admin2": "Cherokee County",
+      "latitude": 37.16923,
+      "longitude": -94.84412,
+      "timezone": "America/Chicago",
+      "population": 3146,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "Montana",
+      "admin2": "Stillwater",
+      "latitude": 45.63661,
+      "longitude": -109.25211,
+      "timezone": "America/Denver",
+      "population": 2042,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "North Carolina",
+      "admin2": "Polk",
+      "latitude": 35.25317,
+      "longitude": -82.19706,
+      "timezone": "America/New_York",
+      "population": 994,
+      "feature_code": "PPLA2"
+    },
+    {
+      "name": "Columbus",
+      "admin1": "New Jersey",
+      "admin2": "Burlington",
+      "latitude": 40.07261,
+      "longitude": -74.72072,
+      "timezone": "America/New_York",
+      "population": 8783,
+      "feature_code": "PPL"
+    }
+  ],
+  "memphis_top": {
+    "name": "Memphis",
+    "admin1": "Tennessee",
+    "admin2": "Shelby",
+    "latitude": 35.14953,
+    "longitude": -90.04898,
+    "timezone": "America/Chicago",
+    "population": 633104
+  },
+  "memphis_county": {
+    "GEOID": "47157",
+    "NAME": "Shelby County",
+    "LSADC": "06"
+  },
+  "fema_record": {
+    "STCOFIPS": "47157",
+    "COUNTY": "Shelby",
+    "STATEABBRV": "TN",
+    "COUNTYTYPE": "County",
+    "NRI_VER": "December 2025",
+    "BUILDVALUE": 200616800172
+  },
+  "address_match": [
+    {
+      "matchedAddress": "125 N MAIN ST, MEMPHIS, TN, 38103",
+      "coordinates": {
+        "x": -90.05155413782,
+        "y": 35.148562911373
+      },
+      "county": "47157"
+    }
+  ],
+  "toronto_top": {
+    "name": "Toronto",
+    "country_code": "CA",
+    "admin1": "Ontario",
+    "timezone": "America/Toronto"
+  },
+  "toronto_census_counties": null
+}

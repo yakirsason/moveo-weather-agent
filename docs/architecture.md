@@ -1,0 +1,515 @@
+# Architecture: AI Weather Risk Analyst
+
+**Status:** consolidated design (Phase 3, 2026-12-02). This is the **single source of truth** for the current design.
+
+**Based on:**
+- D1–D21 and approved amendments A1–A8 ([decisions.md](decisions.md));
+- product decisions P1–P9 ([product-decisions.md](product-decisions.md));
+- Phase 3 proposals C1–C9.
+
+**Elsewhere:** rationale and research in [architecture-review.md](architecture-review.md); build order, effort and acceptance in [implementation-plan.md](implementation-plan.md).
+
+**Priority tags:** **[P1]** core (must ship) · **[P2]** product completeness · **[P3]** optional bonus. They show product priority (P9). The implementation **order** is in the roadmap; all approved P1–P9 capabilities are in scope (D23). Filters and top-N are built with M2, grouping, trends and line charts with M3 (D25), and hub management after M1 (D26).
+
+**Phase 3 review (D22–D30):**
+- **Google Gemini is the sole provider** (`google:gemini-4-hydrogen` to start; identifier verified in M0).
+- The unified `Matrix` result is approved (D24).
+- Hub management is done through the UI (D26).
+
+## 1. Product
+
+An **AI Weather Risk Analyst** for logistics resilience planning (P1). Analysts, operations managers and decision-makers investigate the distribution network in a **conversational analytical workspace**. They ask natural questions, and each answer combines a clear explanation with tables, charts and cards built from validated data.
+
+Every number shown comes from deterministic application code working on public data. The LLM decides **what to investigate and how to present it**, never **what the numbers are** (D19, D20).
+
+The product reports two separate analytical dimensions and never merges them into one score (D8):
+
+| Dimension | Question it answers | Data | KPI |
+|---|---|---|---|
+| **Physical Asset Risk** | Where is long-term weather damage to buildings highest? | FEMA National Risk Index v1.20 (county, release-based) | **Building-loss prioritization index**: the sum of the 10 hazard ALRBs, as % of county building value per year. The dominant hazard is always shown |
+| **Disruption Exposure** | How often does disruptive weather occur? | FEMA hazard frequencies (per hazard, never summed) and Open-Meteo ERA5 history for any supported period | Per-metric values: snow days, freezing days, precipitation, maximum gusts, … |
+
+Neither dimension is a shutdown probability, a shipment delay or a company financial loss.
+
+## 2. Components
+
+```mermaid
+flowchart LR
+  subgraph FE[Frontend: React · TS · Vite · Tailwind · Recharts]
+    W[Welcome / network overview]
+    C[Chat workspace + answer components]
+    S[Conversation sidebar]
+    H[Hub management P2]
+  end
+  subgraph BE[Backend: Python 3.11+, FastAPI, modular monolith]
+    API[main.py<br/>REST + OpenAPI]
+    AG[agent.py<br/>Pydantic AI agent · 5 tools ·<br/>instructions · output validator · Hooks trace]
+    PR[presentation.py<br/>Matrix → components · CSV ·<br/>sources/limitations · degraded answer]
+    EN[engine.py<br/>Matrix engine: select · filter ·<br/>compute · group · rank · analyze]
+    MR[metrics.py<br/>Metric Registry]
+    HR[hubs.py<br/>Hub Registry + onboarding resolver]
+    SRC[sources.py<br/>FEMA · Open-Meteo archive ·<br/>geocoding clients · cache · dedupe]
+    ST[store.py<br/>SQLite]
+  end
+  LLM[(LLM provider:<br/>one configured model)]
+  EXT[(FEMA NRI · Open-Meteo archive &<br/>geocoding · US Census Geocoder)]
+  W & C & S & H -->|JSON| API
+  API --> AG --> LLM
+  AG -->|tools| EN
+  EN --> MR & HR & SRC
+  HR --> SRC
+  SRC --> EXT
+  SRC & AG & PR & HR --> ST
+  API --> PR
+```
+
+**Dependency rules:**
+- `main → agent → engine → (metrics, hubs, sources) → store`.
+- `presentation` reads `store` and `metrics`.
+- **Only `agent.py` imports Pydantic AI** (A1 condition).
+- **Only `sources.py` makes outbound HTTP calls.**
+- No module depends on the frontend.
+
+## 3. Repository structure
+
+```text
+backend/
+  pyproject.toml          # pydantic-ai-slim[google]==2.77.0, fastapi, uvicorn, httpx (pinned)
+  .env.example            # MODEL_ID=google:gemini-4-hydrogen, Gemini key variable (name verified in M0; value set by owner), thinking settings, limits, DB_PATH, TODAY_OVERRIDE
+  app/
+    main.py               # FastAPI app, routes, error mapping
+    config.py             # settings (env); every limit configurable
+    contracts.py          # ALL Pydantic contracts (tools, Matrix, AgentAnswer, RunView, API models)
+    hubs.json             # 8 verified seed hubs (Phase 1)
+    hubs.py               # Hub Registry; region table; [P2] onboarding resolver + SQLite-backed hubs
+    metrics.py            # Metric Registry: definitions, params, units, sources, limitations, calc fns
+    engine.py             # Matrix engine + period resolution (pure, deterministic)
+    sources.py            # FEMA, Open-Meteo archive, [P2] Open-Meteo geocoding + Census clients; cache
+    agent.py              # Pydantic AI agent, tools, dynamic instructions, output validator, Hooks → run_events
+    presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
+    store.py              # SQLite schema + queries (stdlib sqlite3)
+    cli.py                # warm-cache · compat-check (M0 live Gemini check) · run-evals (product suite)
+  tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
+  evals/
+    product_cases.yaml    # final product evaluation (live tools)
+frontend/
+  package.json            # react, vite, typescript, tailwind, recharts, react-markdown; dev: openapi-typescript
+  src/
+    api/                  # generated OpenAPI types + thin fetch client
+    views/                # WelcomeView, ChatView, HubsView [P2]
+    components/           # Sidebar, MessageInput, AnswerView, DataTable, MatrixChart (bar|line),
+                          # MetricCards, Breakdown, SourcesPanel, AnalysisTrace, StatusBanner
+docs/                     # decisions, product-decisions, architecture, review, plan, ai-session/
+research/                 # Phase 1 + onboarding feasibility evidence (read-only)
+```
+
+| Module | Responsible for | Not responsible for | Public interface | Tested by |
+|---|---|---|---|---|
+| `contracts.py` | Every schema; single source for LLM tool schemas, API, OpenAPI and TypeScript | Logic | Pydantic models | Schema snapshot |
+| `hubs.py` | Active hubs, region selection, snapshots; [P2] persistence, revisions, archive, onboarding workflow | Weather or risk numbers | `list_active(region?)`, `get(id)`, `snapshot(id)`, [P2] `resolve_candidates(q)`, `create_from_candidate(...)`, `rename`, `archive` | Unit + recorded geocoding fixtures |
+| `metrics.py` | Metric definitions and calc functions; validation of metric requests | HTTP, persistence | `REGISTRY`, `catalog_text()`, `validate(MetricRequest)` | Unit |
+| `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)`; filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics; `resolve_period(spec, clock)` | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
+| `sources.py` | Fetch, normalise and validate source data; FEMA status mapping (D10); weather null → coverage; cache; in-flight de-duplication; 10 s timeout; ≤2 transient retries; `Semaphore(5)` | Ranking | `fema_counties(fips)`, `daily_weather(lat, lon, tz, start, end)`, [P2] `geocode_place(q)`, `census_address(a)`, `census_county(lat, lon)` | Integration with recorded JSON; `-m live` |
+| `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, clock) -> RunOutcome` | `FunctionModel` / `TestModel` |
+| `presentation.py` | `AgentAnswer` + evidence → `RunView` components; CSV; sources and attribution; limitations; degraded answer | LLM, HTTP | `build_run_view(run)`, `matrix_csv(evidence, view)` | Unit (rendered = CSV = evidence) |
+| `store.py` | Schema and queries; cascade deletes; evidence lookup scoped to a conversation | Domain rules | Small functions per entity | Integration (temp DB) |
+
+## 4. Agent
+
+### 4.1 Runtime (Pydantic AI 2.77.0, A1)
+
+```python
+agent = Agent(
+    settings.model_id,                         # "google:gemini-4-hydrogen" (D22); configurable
+    deps_type=Deps,                            # store, sources, hub registry, clock, conversation_id, run_id
+    output_type=AgentAnswer,
+    retries={"tools": 1, "output": 1},         # A6: one corrective retry; one output repair
+    capabilities=[trace_hooks, *reasoning],    # Hooks → run_events (C3); Gemini thinking setting (§10)
+)
+result = await agent.run(text, deps=deps, message_history=history,
+                         usage_limits=UsageLimits(request_limit=cfg.REQUEST_LIMIT,      # 10
+                                                  tool_calls_limit=cfg.TOOL_CALLS_LIMIT),  # 24
+                         timeout=cfg.RUN_DEADLINE_S)                                      # 90
+```
+
+**Tools:** `get_hubs`, `get_metrics`, `rank_hubs`, `compare_hubs` and `analyze_hub` (D16). Contracts are in §5.2. Each wrapper:
+1. validates the request against the registries (the corrective path is `ModelRetry`);
+2. resolves periods with the injected clock (A7);
+3. computes reuse: if the same `request_key` already exists in this conversation, it returns that evidence (C4);
+4. otherwise calls `engine.build_matrix`;
+5. stores an immutable evidence event;
+6. returns a **compact** `Matrix` to the model (rows capped; full data stays stored).
+
+**Execution:**
+- The model may emit **parallel** tool calls; Pydantic AI runs them concurrently.
+- Dependent steps happen across turns.
+- Nothing forces a fixed sequence (D15).
+
+### 4.2 Instructions and the evidence index (A4, C4)
+
+Dynamic instructions are generated per run from the registries and the store. They are deterministic and short:
+- **Reference date** (`clock.today`) and the supported data ranges.
+- **Active hubs:** id, name, state, region, county. New hubs appear automatically (P3).
+- **Metric catalog** from the registry: id, dimension, unit, params, key limitation.
+- **Evidence index:** the latest ≤ 20 evidence items in *this* conversation. Each line gives `E#`, kind, metrics, hubs and period; for example `E4 time_series total_snowfall [denver] 2021–2025 by year`.
+- **Rules:**
+  - Keep the two dimensions separate; never fabricate.
+  - Challenge unsupported premises.
+  - Reference evidence by ID. To change a presentation, reference existing evidence instead of calling tools again.
+  - At most one extra relevant check for proactive insight (P8).
+  - Recommendations follow §4.4.
+
+Message history (Pydantic AI `message_history`, serialised with `ModelMessagesTypeAdapter`) gives conversational continuity. The evidence index makes references robust even when the transcript is long. **There is no other memory mechanism** (no summaries, vectors or RAG).
+
+### 4.3 Hub Registry and onboarding (P3)
+
+- **[P1]** Hubs load from `hubs.json` (8 verified hubs) through `hubs.py`. Everything else uses `hubs.list_active()` / `get()` / `snapshot()`, so the backing store can change.
+- **[P2]** The `hubs` table is seeded from `hubs.json` on first start. Onboarding (D26) is deterministic, uses no LLM, and is exposed **only through the UI and API**; there is no separate CLI. It is one shared backend mechanism in `hubs.py`:
+
+```text
+query (place | street address | lat,lon)
+  → candidates: Open-Meteo Geocoding (place, US filter) | Census onelineaddress (address) | direct coordinates
+  → user selects one candidate (never auto-selected when >1)
+  → Census geographies/coordinates → county FIPS, county name, state (non-US / no county → reject)
+  → region = official Census state→region table; timezone = candidate tz or Open-Meteo timezone=auto
+  → FEMA NRI record exists for FIPS (else reject: "no FEMA data")
+  → Open-Meteo availability probe (1 small archive request) → hub created (active, revision 1)
+```
+
+- **Edit:** renaming changes only the display name. A location change creates **revision n+1** after re-validation.
+- **Remove:** archives the hub. Evidence keeps its hub snapshot (id, revision, name, coordinates, FIPS), so past answers stay accurate.
+- **The LLM never supplies** coordinates or FIPS; tools accept only hub IDs.
+
+### 4.4 Decision support and proactive insight (P5, P8)
+
+Recommendations are part of the narrative and grounded in referenced evidence:
+- which hubs deserve a **resilience assessment** and why (index rank, dominant hazard, disruption indicators);
+- the hazard drivers;
+- **general mitigation and preparedness considerations** per driver, labelled as general guidance;
+- the **facility-specific information** needed before investing (e.g. site elevation and floodplain position, construction and roof type, backup power, drainage, past incidents, operating criticality).
+
+The agent must not output costs, returns, budget splits, shutdown probabilities or delay estimates. The final-product evaluation checks this. Optional `suggestions` (0–3 follow-up prompts) are rendered as chips **[P2]**.
+
+## 5. Contracts
+
+All contracts are defined once in `contracts.py` (D19). FastAPI publishes them in `/openapi.json`, and `openapi-typescript` generates the frontend types.
+
+### 5.1 API
+
+| Method and path | Purpose | Priority |
+|---|---|---|
+| `GET /api/health` | Status, active model ID, NRI version, cache warm status | P1 |
+| `GET /api/hubs` | Active hubs (+ `?include_archived`); the welcome overview is computed from this | P1 |
+| `GET /api/metrics` | Metric catalog | P1 |
+| `POST /api/conversations` · `GET /api/conversations` · `GET /api/conversations/{id}` | Create · list · detail (all `RunView`s) | P1 |
+| `POST /api/conversations/{id}/messages` | Ask; returns a completed `RunView` (synchronous, ≤ deadline) | P1 |
+| `PATCH /api/conversations/{id}` · `DELETE /api/conversations/{id}` | Rename · delete (cascade) | P2 |
+| `GET /api/conversations/{id}/evidence/{eid}.csv` | CSV of a `Matrix` (same view options as the component) | P2 |
+| `POST /api/hubs/resolve` · `POST /api/hubs` · `PATCH /api/hubs/{id}` · `DELETE /api/hubs/{id}` | Onboarding candidates · create · rename or relocate · archive | P2 |
+| `GET /api/runs/{id}` | Run status + events so far (polling for live progress, C8) | P2 |
+
+Errors use HTTP 4xx only for bad API input. Agent and run failures are reported inside `RunView` (§5.6).
+
+### 5.2 Tool requests (LLM → app)
+
+```text
+PeriodSpec    = {start: date, end: date}
+              | {relative: "last_calendar_year" | "year_to_date" | "last_n_years" | "last_n_days", n?: int}
+HubSelector   = {hub_ids?: [id], region?: "Midwest"|"Northeast"|"South"|"West",
+                 filters?: [{metric: MetricRequest, op: "gt"|"gte"|"lt"|"lte", value: float}]}   # [P2] filters
+MetricRequest = {metric_id, hazard?: HazardCode, category?: Category, period?: PeriodSpec}
+
+get_hubs(region?)                                            → hub list (also stored as evidence for display)
+get_metrics(metric_ids?)                                     → definitions + limitations (no evidence)
+rank_hubs(metric: MetricRequest, hubs?: HubSelector, order?: "desc"|"asc", limit?: int)   → Matrix(kind=ranking)
+compare_hubs(hubs: HubSelector, metrics: [MetricRequest] (1..6), group_by?: "year"|"month") → Matrix(comparison | time_series [P2])
+analyze_hub(hub_id, weather_period?: PeriodSpec)             → Matrix(kind=hub_breakdown, rows = hazards)
+```
+
+**Validation in the registry and engine** (the corrective message goes back to the model as `ModelRetry`):
+- unknown hub, metric or hazard;
+- a FEMA metric given a period or `group_by` (release-based);
+- `hazard_frequency` summed across hazards;
+- a period before 1940-01-01, after the clock date, or longer than `MAX_WEATHER_YEARS` (default 30);
+- `group_by=month` over more than 60 months;
+- matrix limits (≤ 8 hubs × 6 metric columns).
+
+Periods ending within the ERA5 delay are clipped and reported in coverage. They are never silently treated as complete.
+
+### 5.3 Evidence result: one `Matrix` shape (C1, approved as D24)
+
+```text
+Matrix = {
+  evidence_id: "E7", kind: "ranking"|"comparison"|"time_series"|"hub_breakdown"|"hub_list",
+  columns: [{key, metric_id, label, unit, dimension, hazard?, category?, period?: {start,end},
+             group_by?, source, dataset_version, decimals}],
+  rows: [{hub_id, hub_name, hazard?, period_label?, rank?, tied_with?,
+          cells: {col_key: {value: float|null, status: "value"|"zero"|"not_applicable"|"insufficient_data"|"unavailable",
+                            coverage?: {valid_days, expected_days}}}}],
+  sort: {column, order}, filters_applied: [...], excluded: [{hub_id, reason}],      # filtered-out or missing data
+  context: {dominant_hazard?, dominant_share?, category_totals?, period_stats?: {first, last, change, min, max}},
+  limitation_codes: [...], hub_snapshots: [...], sources: [...], generated_at
+}
+```
+
+- The model receives the compact form: no snapshots or sources, and rows capped at 20.
+- The UI, CSV and follow-ups use the stored full form.
+- **Filtering never drops data silently.** A hub whose filter value is `unavailable` goes to `excluded` with its reason.
+- `period_stats` are descriptive only. Every time series carries the limitation `DESCRIPTIVE_NOT_TREND` (P4).
+
+**Typing rules (D24): typed, validated and extensible, never a generic bag.**
+- **Typed Pydantic models in `contracts.py`:**
+  - `Matrix`, `Column`, `Row`, `Cell`, `Exclusion`, `HubSnapshot`, `SourceRef`, `Coverage`, `PeriodRange`.
+  - Enums for `kind`, `status`, `dimension`, `group_by` and `HazardCode`, and for limitation codes (defined in the Metric Registry).
+  - **No free-form `dict[str, Any]` fields.**
+- **`context` is a discriminated union on `kind`:**
+  - `RankingContext` (sort, limit, filters);
+  - `ComparisonContext`;
+  - `TimeSeriesContext` (`group_by`, `period_stats` per series);
+  - `HubBreakdownContext` (dominant hazard and share, category totals);
+  - `HubListContext`.
+- **Model validators enforce the invariants:**
+  - every cell key matches a column;
+  - `rank` exists only for `ranking`;
+  - `period_label` exists only for `time_series`;
+  - the unit comes from the Metric Registry;
+  - each exclusion has a reason.
+- **Extension** means adding an enum value or a context variant, which is checked at validation time. Engine tests construct each kind.
+
+### 5.4 Final response (LLM → app)
+
+```text
+AgentAnswer = {
+  answer: str,                       # markdown narrative; recommendations per §4.4
+  evidence_ids: [str],               # all evidence relied on (validated: exists, same conversation, succeeded)
+  components: [Component] (≤ 4),     # references + view options only — no numbers
+  caveats: [str] (≤ 5),
+  premise_check?: str,               # when the user's assumption is not supported
+  suggestions?: [str] (≤ 3)          # [P2] contextual follow-up prompts
+}
+Component = {type: "table"|"bar_chart"|"line_chart"|"metric_cards"|"breakdown", evidence_id,
+             columns?: [col_key], top_n?: int, sort?: {column, order}, hub_ids?: [id], title?: str}
+```
+
+**The output validator** (`@agent.output_validator`) checks:
+- evidence IDs and their conversation scope;
+- that component types are compatible: `line_chart` needs `time_series`; `breakdown` needs `hub_breakdown`;
+- that referenced columns exist;
+- size limits.
+
+On failure it raises `ModelRetry`, allowing one repair.
+
+**"Show as a table" / "only the top three"** is answered with an `AgentAnswer` that references the earlier `E#` with new view options. It needs **no tool call and no source request** (P6).
+
+### 5.5 Run view (app → UI)
+
+```text
+RunView = {
+  run_id, conversation_id, seq, user_text, status: "running"|"complete"|"partial"|"failed",
+  answer_markdown?, premise_check?, caveats, suggestions?,
+  components: [{type, title, evidence_id, columns, rows, units, view, csv_url}],     # fully resolved from evidence
+  sources: [{name, dataset_version|model, period?, accessed_at, attribution_text, url}],
+  limitations: [{code, text}],
+  trace: {events: [{seq, kind, name, status, started_at, duration_ms, detail}],     # from run_events
+          usage: {model_id, requests, input_tokens, output_tokens, cost_usd?}, duration_ms, limit_reached?},
+  error?: {code: "DEADLINE"|"LIMIT"|"PROVIDER"|"OUTPUT_INVALID"|"INTERNAL", message, retryable}
+}
+```
+
+### 5.6 Partial results and errors
+
+| Failure | Behaviour |
+|---|---|
+| A source fails for some hubs | Rows are marked `unavailable` with a warning. The rest of the evidence stays valid and the agent explains the gap |
+| Run-level failure: `RunTimedOut`, `UsageLimitExceeded`, a provider error after SDK retries, or output repair exhausted | Status is `partial` if any evidence exists. Components are built from the stored evidence by `presentation.build_degraded()`, with a fixed explanation and **no LLM text**. Otherwise status is `failed` with an error code |
+| Messages on failure | Kept: `RunTimedOut.all_messages()` / `capture_run_messages()` are stored in `runs.model_messages_json`, so a follow-up can continue |
+
+### 5.7 CSV export [P2]
+
+`matrix_csv(evidence, view)` writes the **same resolved rows and columns** the component shows, using the same view options. Values are full precision with unit and status columns. The UI formats the same values with one shared formatter.
+- **Test invariant:** formatting a CSV value gives exactly the displayed value.
+- A header comment line carries the evidence ID, dataset version, period and FEMA/Open-Meteo attribution.
+
+## 6. Persistence (SQLite, stdlib `sqlite3`; C2)
+
+```sql
+PRAGMA foreign_keys = ON;
+CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+CREATE TABLE runs (                         -- one user question + its outcome (UI messages are derived from runs)
+  id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL, user_text TEXT NOT NULL,
+  status TEXT NOT NULL,                     -- running | complete | partial | failed
+  answer_json TEXT,                         -- validated AgentAnswer (null on degraded/failed)
+  model_messages_json TEXT,                 -- Pydantic AI messages of this run (incl. partial on failure)
+  model_id TEXT, usage_json TEXT, error_json TEXT, started_at TEXT, finished_at TEXT,
+  UNIQUE (conversation_id, seq));
+CREATE TABLE run_events (                   -- trace + evidence store (C2/C3)
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL, seq INTEGER NOT NULL,
+  kind TEXT NOT NULL,                       -- model_request | tool_call | tool_validation | output_repair | fallback | run_error
+  name TEXT, status TEXT NOT NULL,          -- ok | rejected | error | reused
+  started_at TEXT, duration_ms INTEGER, payload_json TEXT, error TEXT,
+  evidence_id TEXT, request_key TEXT, result_json TEXT,     -- set only for successful tool_call events (immutable)
+  UNIQUE (conversation_id, evidence_id));
+CREATE INDEX run_events_reuse ON run_events (conversation_id, request_key);
+CREATE TABLE source_cache (                 -- FEMA per county×NRI_VER; weather per lat/lon/tz/model×year (C6)
+  key TEXT PRIMARY KEY, source TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL,
+  dataset_version TEXT, fetched_at TEXT NOT NULL, fresh_until TEXT);
+-- [P2] only with hub management (P3):
+CREATE TABLE hubs (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, name TEXT NOT NULL,
+  lat REAL, lon REAL, county_fips TEXT, county_name TEXT, state TEXT, region TEXT, timezone TEXT,
+  status TEXT NOT NULL,                     -- active | archived
+  resolution_json TEXT, created_at TEXT, updated_at TEXT);
+```
+
+**What each requirement needs:**
+
+| Requirement | Where it lives |
+|---|---|
+| Conversations and messages | `conversations` + `runs` |
+| Actual model and tool calls, retries, repairs, fallbacks, timings | `run_events` (via Hooks) |
+| Tokens | `runs.usage_json` + `model_request` payloads |
+| Validated results and evidence references | `tool_call` events with `evidence_id` + `result_json` |
+| Partial results | Evidence is written as each tool succeeds; partial messages are kept |
+| Runs that fail before any tool | `runs.status = failed`, `error_json`, `model_request` / `run_error` events |
+
+**Evidence rules:**
+- **Identity:** `E#` is sequential per conversation and immutable once written.
+- **Versioning:** `result_json` embeds the hub snapshots (with revision) and dataset versions.
+- **Reuse:** the same `request_key` within the conversation gives `status = reused` (no new evidence). A key built from a different hub revision or dataset version never matches.
+- **Isolation:** every lookup filters by `conversation_id`.
+- **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched.
+- **Schema management:** `CREATE TABLE IF NOT EXISTS` at startup. No ORM and no migration framework (local, single user). **Why SQLite:** zero-ops, transactional, inspectable, enough for local single-user use.
+
+## 7. Data sources, cache, availability and freshness
+
+| Source | Request | Cache key and policy | Freshness disclosed |
+|---|---|---|---|
+| FEMA NRI v1.20 counties | One POST `STCOFIPS IN (…)` for the missing counties; selected fields | Per `county × NRI_VER`; persistent; refreshed on version change | Dataset version and access time |
+| Open-Meteo archive (ERA5) | One request per hub for the missing contiguous range; all 7 daily variables; `models=era5`; hub timezone Split into **calendar-year chunks** per `lat/lon/tz/model × year` (C6, built in M3 with grouping), so overlapping periods (2025, then 2021–2025) are reused. Ranges ending before today − 7 days: permanent. Otherwise `fresh_until` = next day | Period, coverage, "modelled ERA5, not station-measured" |
+| [P2] Open-Meteo Geocoding, Census Geocoder | Onboarding only | Not cached (rare, interactive) | — |
+
+**Availability:**
+- ERA5 is available from 1940-01-01; the last ~5 days may be null and are reported through coverage.
+- FEMA is release-based: values are never presented as statistics for a particular year (D-constraint).
+- Open-Meteo nulls reduce coverage and are never zero.
+- FEMA statuses follow D10.
+
+**Freshness and outages:**
+- **Request-scoped de-duplication:** concurrent identical source requests share one in-flight future.
+- **Stale cache on outage:** when a source fails and a stale cache entry exists, it is used and flagged `stale` in `sources`.
+
+## 8. Request lifecycle
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant API
+  participant AG as Agent (Pydantic AI)
+  participant LLM
+  participant T as Tools → engine
+  participant S as sources + cache
+  participant DB as SQLite
+  UI->>API: POST /conversations/{id}/messages {text}
+  API->>DB: insert run(running); load history + evidence index
+  API->>AG: run(text, history, deps(clock), limits, timeout)
+  loop agent decides (≤ request_limit steps)
+    AG->>LLM: instructions + catalog + hubs + evidence index + history
+    LLM-->>AG: tool calls (parallel allowed) or AgentAnswer
+    par each tool call
+      AG->>T: validate → resolve period → reuse? → build_matrix
+      T->>S: consolidated, deduplicated, cached requests
+      T->>DB: run_event(tool_call, E#, result) [+ hooks: timings/errors]
+      T-->>AG: compact Matrix
+    end
+  end
+  AG->>AG: output validator (evidence ids, components) ≤ 1 repair
+  AG-->>API: AgentAnswer + usage + messages
+  API->>DB: finish run (answer, messages, usage)
+  API-->>UI: RunView (resolved components, sources, limitations, trace)
+```
+
+| Scenario | Flow (the agent chooses; this is the expected shape) |
+|---|---|
+| **Simple** ("What % of days in Denver last year had snowfall?") | `compare_hubs({hub_ids:[denver]}, [snowfall_percentage, relative:last_calendar_year])` → 2025 → one cached or new request → `metric_cards` |
+| **Dependent multi-step** ("Compare the three highest-risk hubs and show how their snowfall changed over the last five years") (grouping built in M3, D25) | Round 1: `rank_hubs(aggregate_building_loss_rate, limit 3)` → E1. Round 2: `compare_hubs({hub_ids: top3}, [total_snowfall, last_n_years 5], group_by: year)` → E2 (year-chunk cache) → `table(E1)` + `line_chart(E2)` + caveat `DESCRIPTIVE_NOT_TREND` |
+| **Threshold filter** ("Hubs with > 30 freezing days in 2025, ranked by annual building-loss rate") **[P2]** | One call: `rank_hubs(aggregate_building_loss_rate, hubs: {filters: [{freezing_days 2025 > 30}]})` → the Matrix includes the filter column and `excluded` |
+| **Follow-up / view change** ("Show only the top three as a bar chart") | No tool call: `AgentAnswer.components = [bar_chart(E1, top_n 3)]`. The trace shows one model request and zero source requests |
+| **Follow-up needing new data** ("And Minneapolis?") | The agent reuses the period from E-history → a new `compare_hubs` for Minneapolis; the 2025 chunk is a cache hit if warmed |
+| **Partial failure** | Open-Meteo times out for one hub after 2 retries → that row is `unavailable`, others are fine → the narrative explains. If the LLM provider fails or the deadline passes → `partial` `RunView` from stored evidence (degraded, no narrative); the trace shows the failing event |
+
+## 9. Frontend experience
+
+The visual style is professional, quiet and data-focused: neutral palette, one accent colour, and status colours only for status. No dashboard wall.
+
+### 9.1 Welcome screen (P2 decision, [P1])
+- A headline ("AI Weather Risk Analyst") and one line on what it does.
+- **Network overview**, computed from `GET /api/hubs` and `/api/health`: hub count, a list grouped by Census region, data sources and versions (FEMA NRI v1.20; Open-Meteo ERA5 1940–present). There is no map, and **no LLM call on load**.
+- **Starter questions** as chips. Clicking one sends it as an ordinary prompt: "Which distribution hubs are most at risk?" · "Analyze winter disruption across the Midwest" · "Compare Miami and Houston" · "Where should we prioritize resilience investments?"
+- A free-form input.
+
+### 9.2 Chat workspace [P1]
+
+**Each assistant answer contains:**
+1. **Premise-check callout**, when present.
+2. **Narrative** (markdown).
+3. **Components** in the order the agent chose:
+   - `DataTable`: rank column, equal ranks shown, status badges (N/A, insufficient, unavailable), units in headers, excluded hubs listed under the table;
+   - `MatrixChart`: Recharts bar or line, with units and the period in the subtitle;
+   - `MetricCards`;
+   - `Breakdown`: hazard shares as a horizontal bar.
+4. **Caveats.**
+5. **Suggestions** as chips [P2].
+6. **Sources and periods** (collapsible): the FEMA citation statement, Open-Meteo CC BY attribution, versions and access times, and cache freshness.
+7. **Limitations** (collapsible).
+8. **Analysis Trace** (collapsible): an ordered list of events (model request, tool call with its arguments, reused evidence, repair, fallback, error), each with status and duration, plus a usage and cost line.
+
+**Message actions:** copy the answer as text **[P1]**, and CSV download per table or chart **[P2]**.
+
+### 9.3 Conversation sidebar
+- New conversation, list (newest first), select to resume **[P1]**.
+- Rename and delete with confirmation **[P2]**.
+
+### 9.4 Hub management [P2]
+A Hubs view with these functions:
+- list active and archived hubs;
+- **Add hub**: search a place or address → candidate list (state, county, timezone, population) → select → validation results (FIPS, FEMA record, weather availability) → activate;
+- rename;
+- relocate (re-resolve → new revision);
+- archive.
+
+### 9.5 States
+| State | Display |
+|---|---|
+| Pending | Thinking indicator with elapsed time; input disabled for this conversation; [P2] live trace events via polling |
+| `partial` | Amber banner: what is available and what failed |
+| `failed` | Red banner with a retry button if `retryable` |
+| Network or backend unreachable | Inline error |
+| Empty conversation | The welcome screen |
+
+## 10. Reliability and configuration
+
+| Concern | Mechanism (all values in `config.py` / `.env`) |
+|---|---|
+| Agent-loop steps | `UsageLimits.request_limit=10`: committed model responses, including repairs. SDK retries and fallback attempts are not counted ([review §9.1](architecture-review.md)) |
+| Tool executions | `tool_calls_limit=24` (successful calls); tool retry budget 1 |
+| Output repair | `retries={'output': 1}` |
+| Deadline | `run(timeout=90)` → `RunTimedOut` with completed messages → `partial` |
+| Model retries | Provider SDK only: `ModelSettings.max_retries=2`, explicit for every provider |
+| Data retries | `sources.py` only: ≤2 retries on timeout, 429 and 5xx, honouring `Retry-After`, within `ctx.remaining_time()`; 10 s timeout |
+| Concurrency | `asyncio.Semaphore(5)` around outbound source requests (Pydantic AI has no per-run tool concurrency cap) |
+| Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
+| Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
+| Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |
+| Reproducibility | `TODAY_OVERRIDE` for evaluations and tests; pinned dependency versions |
+
+## 11. Testing (summary)
+
+| Layer | Scope | Tooling |
+|---|---|---|
+| Unit | Engine (golden values from `research/data-feasibility/results`), ranks and ties, filters, grouping and descriptive stats, D10 statuses, period resolution, request keys, view slicing, CSV = display | pytest, fixed clock, recorded fixtures |
+| Integration | Source clients (httpx `MockTransport` + recorded JSON, including the onboarding fixtures); store (cascade, isolation, reuse); agent ↔ tools via `FunctionModel` scripts (parallel, dependent, invalid arguments → retry, timeout → partial, view change with no tool call); API with `TestClient` + OpenAPI snapshot | `models.ALLOW_MODEL_REQUESTS=False`; live checks only with `-m live` |
+| AI evaluation | M0 minimal live compatibility check (Gemini: tool calling, structured output) and the final product evaluation (live tools, persistence, API) | `python -m app.cli compat-check` · `python -m app.cli run-evals` |
+| End-to-end | A small, focused browser suite over the acceptance journeys (D28) | Playwright in scripted-model mode (deterministic) + a short live run before delivery |
+
+The cases and journeys are in [implementation-plan.md](implementation-plan.md) §5–§6.
