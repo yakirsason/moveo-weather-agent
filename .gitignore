@@ -19,3 +19,6 @@ frontend/dist/
 .ruff_cache/
 *.egg-info/
 backend/reports/*.tmp
+
+# Local agent worktrees
+.claude/worktrees/

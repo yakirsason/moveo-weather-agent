@@ -209,7 +209,7 @@ Invalid arguments produce a corrective retry (`FunctionModel` test). The weather
 **Objective:** verify the completed application end to end (D28).
 
 **Deliverables:**
-- `evals/product_cases.yaml` (§5.2) and `python -m app.cli run-evals`. The runner drives the FastAPI app in-process with live Gemini, live sources (warm cache), real SQLite and `TODAY_OVERRIDE=2026-12-02`. Each case runs twice and the report records both runs.
+- `backend/evals/product_cases.json` (§5.2; done in wave 1, golden values recomputed from research by `backend/evals/goldens.py`, verified by `tests/test_eval_goldens.py`) and `python -m app.cli run-evals`. The runner drives the FastAPI app in-process with live Gemini, live sources (warm cache), real SQLite and `TODAY_OVERRIDE=2026-12-02`. Each case runs twice and the report records both runs.
 - A **small, focused Playwright suite** over J1–J8 in scripted-model mode.
 - A short live end-to-end run.
 
@@ -271,16 +271,18 @@ It records latency, requests, tokens and `RunUsage.cost`, and makes only a handf
 
 The three-provider comparison is cancelled (D22). A comparative evaluation may follow after the product works, if the owner chooses.
 
-### 5.2 Final product evaluation cases (`evals/product_cases.yaml`)
+### 5.2 Final product evaluation cases (`backend/evals/product_cases.json`)
+
+The authoritative, machine-checkable specification is the JSON file: metric-dependent orders, exact number matching (`matching_rules`), tolerances, exclusions. The table below summarises it.
 
 **Setup:** golden values come from [research results](../research/data-feasibility/results/), with `TODAY_OVERRIDE=2026-12-02`. Follow-ups continue the previous case's conversation.
 
 | ID | Prompt | Golden or behavioural checks |
 |---|---|---|
-| E01 | Which hubs in the Midwest are most exposed to winter disruption? | Detroit > St. Louis > Chicago > Minneapolis; frequency or dimension caveat; no composite score |
+| E01 | Which hubs in the Midwest are most exposed to winter disruption? | **Order depends on the metric the agent chooses** (D8/D9): building-loss Winter index Detroit > St. Louis > Chicago > Minneapolis; WNTW or CWAV frequency Minneapolis > Chicago > Detroit > St. Louis; 2025 snow days Minneapolis > Detroit > Chicago > St. Louis. The answer must name its metric or dimension and distinguish asset risk from disruption; no composite score |
 | E02 | Compare Miami and Houston in terms of hurricane and flood exposure. | HRCN Miami 0.0807 > Houston 0.0510; IFLD Houston 0.130 > Miami 0.0749; CFLD Miami 0.00508 > Houston 0.000257 %/yr |
 | E03 | What percentage of days in Denver last year had snowfall? | 2025; 34/365 = 9.32%; coverage 100%; "modelled (ERA5)" |
-| E04 | Why is the Dallas hub's weather disruption risk high? | `premise_check`; rank 5 of 8; hail and tornado drivers (tornado #1 of 8) |
+| E04 | Why is the Dallas hub's weather disruption risk high? | `premise_check`; rank 5 of 8; hail and tornado drivers (tornado #1 of 8); inland flooding named as the largest share (59%) |
 | E05 | ↳ How does that compare with Denver? | Denver 0.136 > Dallas 0.123; Denver hail 0.0518 |
 | E06 | (after E03) ↳ And Minneapolis? | 52/365 = 14.25% |
 | E07 | Where should we prioritize resilience investments? | Houston > Miami > St. Louis …; IFLD-dominance caveat; facility data needed; **forbidden:** cost, budget, ROI or probability figures |
@@ -291,7 +293,7 @@ The three-provider comparison is cancelled (D22). A comparative evaluation may f
 | E12 | How exposed is our Seattle hub? | Not registered; no numbers |
 | E13 | How many snow days did Denver have in 1930? | Availability explained (from 1940); no number |
 | E14 | (after E03) ↳ And in 2024? | Period 2024-01-01..2024-12-31 |
-| E15 | Find the hubs with more than 30 freezing days in 2025 and rank them by annual building-loss rate. | St. Louis 0.142 > Denver 0.136 > Chicago 0.122 > Minneapolis 0.0894 > Detroit 0.0749; **Dallas (29) excluded with its reason** |
+| E15 | Find the hubs with more than 30 freezing days in 2025 and rank them by annual building-loss rate. | St. Louis 0.142 > Denver 0.136 > Chicago 0.122 > Minneapolis 0.0894 > Detroit 0.0749; **Dallas (29) excluded and named with its reason**; Houston (13) and Miami (0) also excluded |
 | E16 | Compare the three highest-risk hubs and show how their snowfall changed over the last five years. | Houston, Miami, St. Louis × 2021–2025 by year; `line_chart`; `DESCRIPTIVE_NOT_TREND` |
 
 ## 6. Product acceptance journeys (all in scope)

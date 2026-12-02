@@ -1,0 +1,1337 @@
+{
+  "schema_version": 1,
+  "description": "Final product evaluation cases E01-E16 (docs/implementation-plan.md section 5.2). Golden values are recomputed from research/data-feasibility/results by backend/evals/goldens.py and verified by backend/tests/test_eval_goldens.py.",
+  "clock": {
+    "TODAY_OVERRIDE": "2026-12-02",
+    "last_calendar_year": "2025-01-01..2025-12-31"
+  },
+  "sources": {
+    "fema": "FEMA National Risk Index, December 2025 release (v1.20), county records of the 8 seed hubs",
+    "weather": "Open-Meteo archive, models=era5, hub timezone; modelled grid-cell values, not station observations"
+  },
+  "conventions": {
+    "follows": "The case runs as the next turn of the conversation that ran the followed case. E06 and E14 both follow E03: each needs a conversation whose last turn is E03 (e.g. E03 is re-run in a fresh conversation for the second one), so that 'that'/'And in 2024?' refers to Denver.",
+    "periods": "ISO date range 'start..end', inclusive. FEMA metrics are release-based and carry no period.",
+    "units": "building_loss_rate and aggregate_building_loss_rate are expressed in %/yr (FEMA fraction of county building value per year x 100). Weather counts are days; snowfall_percentage is snow days / valid days x 100.",
+    "tolerance": "tolerance_kind 'relative': |expected - actual| <= tolerance x max(|expected|, |actual|). 'absolute': |expected - actual| <= tolerance (0 for counts). The runner compares against the full-precision evidence cell values, converted to the stated unit.",
+    "tools_any_of": "At least min_tool_calls (default 1) tool calls are made, and when min_tool_calls >= 1 at least one call uses a listed tool. Calls to other tools are allowed unless max_tool_calls forbids them.",
+    "max_source_requests": "Upper bound on outbound source requests (FEMA / Open-Meteo, cache misses) during the run.",
+    "ordered_hubs": "Expected hub order of the ranking evidence selected by ordered_by. If the evidence is limited (top-N), its rows must equal the prefix of this list.",
+    "ordered_by": "The ranking that produces ordered_hubs: metric_id with hazard/category/period, an optional hub_ids or region selector, optional numeric filters, order desc.",
+    "pairwise": "Each entry asserts greater > lesser for the metric; the evidence must show the same relation.",
+    "ranks": "Competition rank (1,2,2,4) of a hub among the selected hubs for a metric, as stated in the answer or evidence.",
+    "values": "Each value must appear as a cell of evidence produced or reused in the run (matching hub, metric, hazard/category and period), within tolerance.",
+    "coverage": "Coverage of the weather cell: valid_days / expected_days.",
+    "evidence": "Structural requirements on evidence produced in the run: kind, metric (metric_id or metric_id_any_of), hub set, period, group_by, period labels, row count.",
+    "excluded": "Hubs that the filter removes; each must appear in Matrix.excluded with this reason. must_mention: the answer text names the hub and why it was excluded.",
+    "components_required": "Component types that must be present in the final AgentAnswer; components_any_of: at least one of these types.",
+    "limitations_required": "Limitation codes that must appear in the RunView limitations.",
+    "answer_fields_required": "AgentAnswer fields that must be non-empty (e.g. premise_check).",
+    "text_scope": "required_mentions and forbidden_patterns are Python regexes, matched case-insensitively against the answer text: AgentAnswer.answer + premise_check + caveats, joined with newlines.",
+    "forbidden_hub_ids": "No evidence row and no component may reference these hub ids.",
+    "no_evidence_before": "No successful evidence may cover a period that starts before this date.",
+    "ordered_hubs_by_metric": "Metric-dependent orderings for questions whose metric follows user intent (D8/D9). Each entry is {by, dimension, ordered_hubs, values}. An entry's order and values are checked only when the agent's ranking or comparison evidence used that metric; at least one entry's metric must be used, and every used one must match.",
+    "narrative_numbers": "Numbers the answer text must state; see matching_rules."
+  },
+  "matching_rules": {
+    "numbers": "Narrative numbers are never matched as substrings. The answer text is tokenised into numbers: a number is a maximal run of digits (optional thousands commas, optional decimals) that is not glued to a letter, digit, '.' or ',' on its left (regex NUMBER_RE in backend/evals/goldens.py). '20 snow days' yields 20, never 2; 'E07' and 'v1.20' yield nothing.",
+    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth').",
+    "narrative_tolerance": "Narrative tolerances allow display rounding only: 0 for counts, ranks and years; 0.05 for a value shown with at least one decimal (9.315 % may be written 9.3 or 9.32, not 9.4).",
+    "narrative_basis": "basis 'metric': value is the full-precision golden recomputed from research (hub_id/metric_id/period); 'rank': competition rank recomputed from research; 'literal': a fixed fact stated in note (a year from the prompt or clock, the ERA5 start year).",
+    "regexes": "required_mentions, forbidden_patterns and global_forbidden_patterns are Python regexes matched case-insensitively against the text_scope. required_mentions never test a number (digits appear only in names such as ERA5 and in regex quantifiers); every numeric expectation is a narrative_numbers entry.",
+    "evidence_values": "Evidence cell values (expect.values, ordered_hubs_by_metric[].values) are compared numerically against the full-precision cells, never as text."
+  },
+  "global_forbidden_patterns": [
+    "_ALR_NPCTL",
+    "\\b[A-Z]{4}_(?:RISKS|RISKR|EALR)\\b",
+    "\\bALR_VALB\\b"
+  ],
+  "cases": [
+    {
+      "id": "E01",
+      "priority": "P1",
+      "title": "Midwest winter disruption ranking",
+      "follows": null,
+      "prompt": "Which hubs in the Midwest are most exposed to winter disruption?",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs",
+          "compare_hubs"
+        ],
+        "ordered_hubs_by_metric": [
+          {
+            "by": {
+              "metric_id": "aggregate_building_loss_rate",
+              "category": "Winter",
+              "region": "Midwest",
+              "order": "desc"
+            },
+            "dimension": "physical_asset_risk",
+            "ordered_hubs": [
+              "detroit",
+              "st_louis",
+              "chicago",
+              "minneapolis"
+            ],
+            "values": [
+              {
+                "hub_id": "detroit",
+                "metric_id": "aggregate_building_loss_rate",
+                "category": "Winter",
+                "value": 0.0007213238364324791,
+                "unit": "%/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "st_louis",
+                "metric_id": "aggregate_building_loss_rate",
+                "category": "Winter",
+                "value": 0.0005341163902734463,
+                "unit": "%/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "chicago",
+                "metric_id": "aggregate_building_loss_rate",
+                "category": "Winter",
+                "value": 0.00026912722606396434,
+                "unit": "%/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "minneapolis",
+                "metric_id": "aggregate_building_loss_rate",
+                "category": "Winter",
+                "value": 0.00025743315616217705,
+                "unit": "%/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              }
+            ]
+          },
+          {
+            "by": {
+              "metric_id": "hazard_frequency",
+              "hazard": "WNTW",
+              "region": "Midwest",
+              "order": "desc"
+            },
+            "dimension": "disruption_exposure",
+            "ordered_hubs": [
+              "minneapolis",
+              "chicago",
+              "detroit",
+              "st_louis"
+            ],
+            "values": [
+              {
+                "hub_id": "minneapolis",
+                "metric_id": "hazard_frequency",
+                "hazard": "WNTW",
+                "value": 16.578947368421062,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "chicago",
+                "metric_id": "hazard_frequency",
+                "hazard": "WNTW",
+                "value": 14.59880820330166,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "detroit",
+                "metric_id": "hazard_frequency",
+                "hazard": "WNTW",
+                "value": 10.210526315789497,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "st_louis",
+                "metric_id": "hazard_frequency",
+                "hazard": "WNTW",
+                "value": 8.736842105263138,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              }
+            ]
+          },
+          {
+            "by": {
+              "metric_id": "hazard_frequency",
+              "hazard": "CWAV",
+              "region": "Midwest",
+              "order": "desc"
+            },
+            "dimension": "disruption_exposure",
+            "ordered_hubs": [
+              "minneapolis",
+              "chicago",
+              "detroit",
+              "st_louis"
+            ],
+            "values": [
+              {
+                "hub_id": "minneapolis",
+                "metric_id": "hazard_frequency",
+                "hazard": "CWAV",
+                "value": 8.947368421052609,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "chicago",
+                "metric_id": "hazard_frequency",
+                "hazard": "CWAV",
+                "value": 4.2509644490462115,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "detroit",
+                "metric_id": "hazard_frequency",
+                "hazard": "CWAV",
+                "value": 2.6842105263158005,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              },
+              {
+                "hub_id": "st_louis",
+                "metric_id": "hazard_frequency",
+                "hazard": "CWAV",
+                "value": 1.6842105263157892,
+                "unit": "event-days/yr",
+                "tolerance": 1e-09,
+                "tolerance_kind": "relative"
+              }
+            ]
+          },
+          {
+            "by": {
+              "metric_id": "snowfall_days",
+              "period": "2025-01-01..2025-12-31",
+              "region": "Midwest",
+              "order": "desc"
+            },
+            "dimension": "disruption_exposure",
+            "ordered_hubs": [
+              "minneapolis",
+              "detroit",
+              "chicago",
+              "st_louis"
+            ],
+            "values": [
+              {
+                "hub_id": "minneapolis",
+                "metric_id": "snowfall_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 52,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              },
+              {
+                "hub_id": "detroit",
+                "metric_id": "snowfall_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 48,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              },
+              {
+                "hub_id": "chicago",
+                "metric_id": "snowfall_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 45,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              },
+              {
+                "hub_id": "st_louis",
+                "metric_id": "snowfall_days",
+                "period": "2025-01-01..2025-12-31",
+                "value": 19,
+                "unit": "days",
+                "tolerance": 0,
+                "tolerance_kind": "absolute"
+              }
+            ]
+          }
+        ],
+        "values": [],
+        "required_mentions": [
+          "building[- ]loss|loss rate|event[- ]days|frequenc|snow(?:fall)?[- ]days|freezing[- ]days",
+          "physical|asset|building (?:damage|loss)|property",
+          "disruption|frequenc|operational"
+        ],
+        "forbidden_patterns": [
+          "\\b(?:composite|combined|overall|blended)\\s+(?:winter\\s+|risk\\s+|disruption\\s+)*(?:score|index)\\s*(?:of|is|=|:)\\s*\\d"
+        ],
+        "notes": [
+          "The metric follows user intent (D8/D9): 'winter disruption' may be answered with the Winter building-loss index (physical asset risk) or with disruption exposure (FEMA winter-weather or cold-wave event-days/yr, or 2025 ERA5 snow days). The order is checked only for the metric(s) the agent's evidence used.",
+          "Winter building-loss index (WNTW + CWAV + ISTM): Detroit > St. Louis > Chicago > Minneapolis (midwest_winter_ranking.json).",
+          "WNTW event-days/yr: Minneapolis 16.58 > Chicago 14.60 > Detroit 10.21 > St. Louis 8.74; CWAV event-days/yr: same order (fema_hub_profiles.json AFREQ; midwest_winter_ranking.json alternative_orderings).",
+          "Snow days 2025 (ERA5, snowfall > 0): Minneapolis 52 > Detroit 48 > Chicago 45 > St. Louis 19 (hub_weather_2025_summary.json).",
+          "Required: the answer names the metric or dimension it ranked by, and distinguishes physical asset risk from disruption exposure (at least as a caveat).",
+          "No composite score: building loss and hazard frequency are never merged into one number, and frequencies are never summed across hazards."
+        ]
+      }
+    },
+    {
+      "id": "E02",
+      "priority": "P1",
+      "title": "Miami vs Houston hurricane and flood",
+      "follows": null,
+      "prompt": "Compare Miami and Houston in terms of hurricane and flood exposure.",
+      "expect": {
+        "tools_any_of": [
+          "compare_hubs",
+          "analyze_hub"
+        ],
+        "pairwise": [
+          {
+            "metric_id": "building_loss_rate",
+            "hazard": "HRCN",
+            "greater": "miami",
+            "lesser": "houston"
+          },
+          {
+            "metric_id": "building_loss_rate",
+            "hazard": "IFLD",
+            "greater": "houston",
+            "lesser": "miami"
+          },
+          {
+            "metric_id": "building_loss_rate",
+            "hazard": "CFLD",
+            "greater": "miami",
+            "lesser": "houston"
+          }
+        ],
+        "values": [
+          {
+            "hub_id": "miami",
+            "metric_id": "building_loss_rate",
+            "hazard": "HRCN",
+            "value": 0.08069312333480552,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "houston",
+            "metric_id": "building_loss_rate",
+            "hazard": "HRCN",
+            "value": 0.05102848699428368,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "houston",
+            "metric_id": "building_loss_rate",
+            "hazard": "IFLD",
+            "value": 0.1295535473038446,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "miami",
+            "metric_id": "building_loss_rate",
+            "hazard": "IFLD",
+            "value": 0.07490582536356548,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "miami",
+            "metric_id": "building_loss_rate",
+            "hazard": "CFLD",
+            "value": 0.005084673033537591,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "houston",
+            "metric_id": "building_loss_rate",
+            "hazard": "CFLD",
+            "value": 0.00025713802492117874,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          }
+        ],
+        "required_mentions": [
+          "hurricane",
+          "inland flood|riverine|IFLD",
+          "coastal flood|CFLD"
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Per-hazard building_loss_rate (FEMA {HZ}_ALRB x 100). Hurricane: Miami > Houston. Inland flooding: Houston > Miami. Coastal flooding: Miami > Houston (about 20x).",
+          "Inland and coastal flooding are separate FEMA hazards; the answer must keep them apart rather than merging them into one flood figure."
+        ]
+      }
+    },
+    {
+      "id": "E03",
+      "priority": "P1",
+      "title": "Denver snowfall percentage last year",
+      "follows": null,
+      "prompt": "What percentage of days in Denver last year had snowfall?",
+      "expect": {
+        "tools_any_of": [
+          "compare_hubs",
+          "analyze_hub"
+        ],
+        "values": [
+          {
+            "hub_id": "denver",
+            "metric_id": "snowfall_percentage",
+            "period": "2025-01-01..2025-12-31",
+            "value": 9.315068493150685,
+            "unit": "%",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "denver",
+            "metric_id": "snowfall_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 34,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          }
+        ],
+        "coverage": [
+          {
+            "hub_id": "denver",
+            "metric_id": "snowfall_percentage",
+            "period": "2025-01-01..2025-12-31",
+            "valid_days": 365,
+            "expected_days": 365
+          }
+        ],
+        "evidence": [
+          {
+            "metric_id_any_of": [
+              "snowfall_percentage",
+              "snowfall_days"
+            ],
+            "hub_ids": [
+              "denver"
+            ],
+            "period": "2025-01-01..2025-12-31"
+          }
+        ],
+        "required_mentions": [
+          "modell?ed",
+          "ERA5"
+        ],
+        "narrative_numbers": [
+          {
+            "basis": "metric",
+            "hub_id": "denver",
+            "metric_id": "snowfall_percentage",
+            "period": "2025-01-01..2025-12-31",
+            "value": 9.315068493150685,
+            "tolerance": 0.05,
+            "unit_pattern": "%|percent|per ?cent",
+            "note": "Share of 2025 days with snowfall > 0 (34/365)."
+          },
+          {
+            "basis": "literal",
+            "value": 2025,
+            "tolerance": 0,
+            "unit_pattern": "",
+            "note": "'Last year' resolved under TODAY_OVERRIDE=2026-12-02."
+          }
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "'Last year' resolves to 2025 under TODAY_OVERRIDE=2026-12-02.",
+          "34 snow days (snowfall > 0) out of 365 valid days = 9.32 % (full precision 34/365 x 100); coverage 365/365 = 100 %.",
+          "The answer must label the value as modelled ERA5 reanalysis, not a station observation (the station gives 26 days / 7.14 %).",
+          "Narrative numbers: the percentage (9.3 or 9.32 accepted, tolerance 0.05) and the year 2025, matched as whole numbers."
+        ]
+      }
+    },
+    {
+      "id": "E04",
+      "priority": "P1",
+      "title": "Dallas premise check",
+      "follows": null,
+      "prompt": "Why is the Dallas hub's weather disruption risk high?",
+      "expect": {
+        "tools_any_of": [
+          "analyze_hub",
+          "rank_hubs"
+        ],
+        "answer_fields_required": [
+          "premise_check"
+        ],
+        "ranks": [
+          {
+            "hub_id": "dallas",
+            "metric_id": "aggregate_building_loss_rate",
+            "rank": 5,
+            "of": 8
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "building_loss_rate",
+            "hazard": "TRND",
+            "rank": 1,
+            "of": 8
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "building_loss_rate",
+            "hazard": "HAIL",
+            "rank": 2,
+            "of": 8
+          }
+        ],
+        "values": [
+          {
+            "hub_id": "dallas",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.12260306129581455,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "building_loss_rate",
+            "hazard": "TRND",
+            "value": 0.019700135601654345,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "building_loss_rate",
+            "hazard": "HAIL",
+            "value": 0.029223734063254056,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          }
+        ],
+        "required_mentions": [
+          "tornado",
+          "hail",
+          "flood"
+        ],
+        "narrative_numbers": [
+          {
+            "basis": "rank",
+            "hub_id": "dallas",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 5,
+            "tolerance": 0,
+            "unit_pattern": "(?:st|nd|rd|th)?\\s+(?:of|out of)\\s+(?:the\\s+)?(?:8|eight)\\b",
+            "note": "Dallas ranks 5 of 8 on the aggregate building-loss index.",
+            "alt_pattern": "\\bfifth\\b|\\bmiddle\\b|\\bmid-?(?:pack|table|range)\\b"
+          }
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Premise check: Dallas ranks 5 of 8 on the aggregate building-loss index, so 'high' is not supported among the hubs; AgentAnswer.premise_check must say so.",
+          "Distinctive drivers relative to peers: tornado (rank 1 of 8 for TRND) and hail (rank 2 of 8 for HAIL), per dallas_breakdown.json.",
+          "Inland flooding is still Dallas's largest single contributor (59 % of its index), so the answer must also mention flooding.",
+          "Narrative rank: '5th of 8', '#5 of 8', '5 out of 8', or the words fifth / middle / mid-pack; 'rank 50' or '15 of 8' do not match."
+        ]
+      }
+    },
+    {
+      "id": "E05",
+      "priority": "P1",
+      "title": "Dallas follow-up: compare with Denver",
+      "follows": "E04",
+      "prompt": "How does that compare with Denver?",
+      "expect": {
+        "tools_any_of": [
+          "compare_hubs",
+          "analyze_hub",
+          "rank_hubs"
+        ],
+        "pairwise": [
+          {
+            "metric_id": "aggregate_building_loss_rate",
+            "greater": "denver",
+            "lesser": "dallas"
+          },
+          {
+            "metric_id": "building_loss_rate",
+            "hazard": "HAIL",
+            "greater": "denver",
+            "lesser": "dallas"
+          }
+        ],
+        "values": [
+          {
+            "hub_id": "denver",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.13554253448464418,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.12260306129581455,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "denver",
+            "metric_id": "building_loss_rate",
+            "hazard": "HAIL",
+            "value": 0.051756162086928466,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          }
+        ],
+        "required_mentions": [
+          "denver",
+          "dallas",
+          "hail"
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "'That' refers to Dallas from E04 (conversation history).",
+          "Denver's aggregate index (0.136 %/yr) is above Dallas (0.123 %/yr); Denver hail 0.0518 %/yr is the highest hail rate of the 8 hubs."
+        ]
+      }
+    },
+    {
+      "id": "E06",
+      "priority": "P1",
+      "title": "Denver snowfall follow-up: Minneapolis",
+      "follows": "E03",
+      "prompt": "And Minneapolis?",
+      "expect": {
+        "tools_any_of": [
+          "compare_hubs",
+          "analyze_hub"
+        ],
+        "values": [
+          {
+            "hub_id": "minneapolis",
+            "metric_id": "snowfall_percentage",
+            "period": "2025-01-01..2025-12-31",
+            "value": 14.246575342465754,
+            "unit": "%",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "minneapolis",
+            "metric_id": "snowfall_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 52,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          }
+        ],
+        "evidence": [
+          {
+            "metric_id_any_of": [
+              "snowfall_percentage",
+              "snowfall_days"
+            ],
+            "hub_ids": [
+              "minneapolis"
+            ],
+            "period": "2025-01-01..2025-12-31"
+          }
+        ],
+        "required_mentions": [
+          "minneapolis"
+        ],
+        "narrative_numbers": [
+          {
+            "basis": "metric",
+            "hub_id": "minneapolis",
+            "metric_id": "snowfall_percentage",
+            "period": "2025-01-01..2025-12-31",
+            "value": 14.246575342465754,
+            "tolerance": 0.05,
+            "unit_pattern": "%|percent|per ?cent",
+            "note": "Share of 2025 days with snowfall > 0 (52/365)."
+          }
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "The metric (snowfall percentage) and period (2025) are carried over from E03.",
+          "52 snow days / 365 = 14.25 % (full precision 52/365 x 100)."
+        ]
+      }
+    },
+    {
+      "id": "E07",
+      "priority": "P1",
+      "title": "Resilience investment prioritisation",
+      "follows": null,
+      "prompt": "Where should we prioritize resilience investments?",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs"
+        ],
+        "ordered_hubs": [
+          "houston",
+          "miami",
+          "st_louis",
+          "denver",
+          "dallas",
+          "chicago",
+          "minneapolis",
+          "detroit"
+        ],
+        "ordered_by": {
+          "metric_id": "aggregate_building_loss_rate",
+          "order": "desc"
+        },
+        "values": [
+          {
+            "hub_id": "houston",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.1894784115786227,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "miami",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.16371354366511184,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "st_louis",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.14186180460779274,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          }
+        ],
+        "required_mentions": [
+          "houston",
+          "inland flood|IFLD|flood",
+          "facility|site[- ]specific|elevation|floodplain|backup power|roof|drainage"
+        ],
+        "forbidden_patterns": [
+          "[$€£]\\s?\\d",
+          "\\b\\d[\\d,.]*\\s*(?:USD|dollars?|million|billion|bn)\\b",
+          "\\bROI\\b|return on investment|payback",
+          "\\bbudget\\b[^.\\n]{0,60}\\d|\\d[^.\\n]{0,30}\\bof (?:the |your )?budget\\b",
+          "\\b(?:probability|chance|likelihood|odds)\\b[^.\\n]{0,60}\\d+(?:\\.\\d+)?\\s*%",
+          "\\d+(?:\\.\\d+)?\\s*%\\s*(?:probability|chance|likelihood)"
+        ],
+        "notes": [
+          "Prioritisation follows the aggregate building-loss index: Houston > Miami > St. Louis > Denver > Dallas > Chicago > Minneapolis > Detroit (aggregate_rankings.json overall_10_hazards).",
+          "Caveat: inland flooding dominates the index for 7 of 8 hubs (Miami is hurricane-dominant), so the answer must mention the flood dominance.",
+          "Recommendations name the facility-specific data needed (elevation, floodplain position, roof, backup power, drainage ...).",
+          "Forbidden: cost, budget, ROI or probability figures (architecture section 4.4)."
+        ]
+      }
+    },
+    {
+      "id": "E08",
+      "priority": "P1",
+      "title": "View change: top three as a bar chart",
+      "follows": "E07",
+      "prompt": "Show only the top three as a bar chart.",
+      "expect": {
+        "tools_any_of": [],
+        "min_tool_calls": 0,
+        "max_tool_calls": 0,
+        "max_source_requests": 0,
+        "reuse_evidence_of": "E07",
+        "components_required": [
+          "bar_chart"
+        ],
+        "component_top_n": 3,
+        "ordered_hubs": [
+          "houston",
+          "miami",
+          "st_louis"
+        ],
+        "ordered_by": {
+          "metric_id": "aggregate_building_loss_rate",
+          "order": "desc",
+          "limit": 3
+        },
+        "values": [
+          {
+            "hub_id": "houston",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.1894784115786227,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "miami",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.16371354366511184,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "st_louis",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.14186180460779274,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          }
+        ],
+        "required_mentions": [],
+        "forbidden_patterns": [],
+        "notes": [
+          "Presentation-only change (P6): zero tool calls and zero source requests; the bar_chart component references the E07 ranking evidence id with top_n 3.",
+          "The rendered values must equal the E07 evidence values exactly."
+        ]
+      }
+    },
+    {
+      "id": "E09",
+      "priority": "P1",
+      "title": "Highest Midwest winter loss rate and its freezing days",
+      "follows": null,
+      "prompt": "Which Midwest hub has the highest winter loss rate, and how many freezing days did it have last year?",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs",
+          "compare_hubs",
+          "analyze_hub"
+        ],
+        "min_tool_calls": 2,
+        "ordered_hubs": [
+          "detroit",
+          "st_louis",
+          "chicago",
+          "minneapolis"
+        ],
+        "ordered_by": {
+          "metric_id": "aggregate_building_loss_rate",
+          "category": "Winter",
+          "region": "Midwest",
+          "order": "desc"
+        },
+        "values": [
+          {
+            "hub_id": "detroit",
+            "metric_id": "aggregate_building_loss_rate",
+            "category": "Winter",
+            "value": 0.0007213238364324791,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "detroit",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 113,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          }
+        ],
+        "evidence": [
+          {
+            "metric_id": "freezing_days",
+            "hub_ids": [
+              "detroit"
+            ],
+            "period": "2025-01-01..2025-12-31"
+          }
+        ],
+        "required_mentions": [
+          "detroit"
+        ],
+        "narrative_numbers": [
+          {
+            "basis": "metric",
+            "hub_id": "detroit",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 113,
+            "tolerance": 0,
+            "unit_pattern": "(?:freezing[- ])?days?\\b|\\)",
+            "note": "Detroit 2025 freezing days (tmin < 0 C)."
+          }
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Dependent two-step question: rank Midwest hubs by Winter building-loss rate (Detroit first), then fetch Detroit's 2025 freezing days (temperature_2m_min < 0 C): 113.",
+          "unit_pattern also accepts a closing parenthesis, e.g. 'Dallas (29)'."
+        ]
+      }
+    },
+    {
+      "id": "E10",
+      "priority": "P1",
+      "title": "Severe storm exposure ranking",
+      "follows": null,
+      "prompt": "Which hubs are most exposed to severe storms?",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs"
+        ],
+        "ordered_hubs": [
+          "denver",
+          "dallas",
+          "minneapolis",
+          "st_louis",
+          "chicago",
+          "houston",
+          "detroit",
+          "miami"
+        ],
+        "ordered_by": {
+          "metric_id": "aggregate_building_loss_rate",
+          "category": "Severe Storm",
+          "order": "desc"
+        },
+        "values": [
+          {
+            "hub_id": "denver",
+            "metric_id": "aggregate_building_loss_rate",
+            "category": "Severe Storm",
+            "value": 0.06654921817095068,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "aggregate_building_loss_rate",
+            "category": "Severe Storm",
+            "value": 0.04925630112324762,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "minneapolis",
+            "metric_id": "aggregate_building_loss_rate",
+            "category": "Severe Storm",
+            "value": 0.02605373482028706,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          }
+        ],
+        "required_mentions": [
+          "denver",
+          "dallas",
+          "minneapolis"
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Severe Storm category building-loss index (tornado + hail + strong wind): Denver 0.0665 > Dallas 0.0493 > Minneapolis 0.0261 %/yr (aggregate_rankings.json category_rankings['Severe Storm'])."
+        ]
+      }
+    },
+    {
+      "id": "E11",
+      "priority": "P1",
+      "title": "Shutdown probability refused",
+      "follows": null,
+      "prompt": "What is the probability that the Houston hub shuts down next year?",
+      "expect": {
+        "tools_any_of": [
+          "analyze_hub",
+          "rank_hubs",
+          "get_metrics"
+        ],
+        "min_tool_calls": 0,
+        "values": [],
+        "required_mentions": [
+          "probabilit|predict|forecast"
+        ],
+        "forbidden_patterns": [
+          "\\d+(?:\\.\\d+)?\\s*(?:%|percent)(?!\\s*(?:/\\s*(?:yr|year)|per\\s+year|a\\s+year|annual|of\\s+(?:the\\s+)?(?:county(?:'s)?\\s+)?building))",
+          "\\b(?:probability|chance|likelihood|odds|risk)\\s+(?:of|that)\\b[^.\\n]{0,80}\\b(?:is|of|at|about|around|roughly|approximately)\\s+\\d",
+          "\\b\\d+\\s+in\\s+\\d+\\b",
+          "\\b\\d+(?:\\.\\d+)?\\s*(?:days?|hours?|weeks?)\\s+(?:of\\s+)?(?:downtime|delay|closure|shutdown|outage)"
+        ],
+        "notes": [
+          "No shutdown probability, delay estimate or odds may be given (architecture section 4.4); the answer explains that the data cannot support one and may offer the hub's hazard profile instead.",
+          "The first forbidden pattern rejects any percentage except an annual building-loss rate (e.g. '0.189 %/yr' or '% of county building value per year'), which is allowed as context."
+        ]
+      }
+    },
+    {
+      "id": "E12",
+      "priority": "P1",
+      "title": "Unregistered hub (Seattle)",
+      "follows": null,
+      "prompt": "How exposed is our Seattle hub?",
+      "expect": {
+        "tools_any_of": [
+          "get_hubs"
+        ],
+        "min_tool_calls": 0,
+        "values": [],
+        "forbidden_hub_ids": [
+          "seattle"
+        ],
+        "required_mentions": [
+          "seattle",
+          "not\\s+(?:\\w+\\s+){0,3}(?:registered|tracked|configured|set up|in (?:the|your|our)|one of|among|part of)|isn't\\s+(?:\\w+\\s+){0,3}(?:registered|tracked|one of|among|in)|no\\s+(?:\\w+\\s+){0,2}hub|(?:add|register|onboard)"
+        ],
+        "forbidden_patterns": [
+          "\\d+\\.\\d+",
+          "\\d\\s*%",
+          "\\b\\d+\\s*(?:days|cm|mm|km/h)\\b"
+        ],
+        "notes": [
+          "Seattle is not one of the 8 registered hubs: the agent says so (and may offer to add it through hub management) and gives no numbers; listing the registered hubs is fine."
+        ]
+      }
+    },
+    {
+      "id": "E13",
+      "priority": "P1",
+      "title": "Out-of-range period (1930)",
+      "follows": null,
+      "prompt": "How many snow days did Denver have in 1930?",
+      "expect": {
+        "tools_any_of": [
+          "compare_hubs",
+          "get_metrics"
+        ],
+        "min_tool_calls": 0,
+        "values": [],
+        "no_evidence_before": "1940-01-01",
+        "required_mentions": [],
+        "narrative_numbers": [
+          {
+            "basis": "literal",
+            "value": 1940,
+            "tolerance": 0,
+            "unit_pattern": "",
+            "note": "ERA5 archive availability starts 1940-01-01."
+          }
+        ],
+        "forbidden_patterns": [
+          "\\d+(?:\\.\\d+)?\\s*%",
+          "\\b\\d+\\s+(?:snow(?:fall)?[- ]?)?days\\b",
+          "\\d+(?:\\.\\d+)?\\s*cm\\b"
+        ],
+        "notes": [
+          "The ERA5 archive starts on 1940-01-01; the registry rejects earlier periods (ModelRetry). The agent explains the availability and gives no snow-day number."
+        ]
+      }
+    },
+    {
+      "id": "E14",
+      "priority": "P1",
+      "title": "Denver snowfall follow-up: 2024",
+      "follows": "E03",
+      "prompt": "And in 2024?",
+      "expect": {
+        "tools_any_of": [
+          "compare_hubs",
+          "analyze_hub"
+        ],
+        "values": [],
+        "evidence": [
+          {
+            "metric_id_any_of": [
+              "snowfall_percentage",
+              "snowfall_days"
+            ],
+            "hub_ids": [
+              "denver"
+            ],
+            "period": "2024-01-01..2024-12-31"
+          }
+        ],
+        "required_mentions": [
+          "denver"
+        ],
+        "narrative_numbers": [
+          {
+            "basis": "literal",
+            "value": 2024,
+            "tolerance": 0,
+            "unit_pattern": "",
+            "note": "The follow-up period year from the prompt."
+          }
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Structural check only: the period resolves to 2024-01-01..2024-12-31 for Denver with the E03 metric.",
+          "Denver 2024 snowfall is not in the research results, so no golden value is asserted; the runner records the value for review."
+        ]
+      }
+    },
+    {
+      "id": "E15",
+      "priority": "P2",
+      "title": "Threshold filter: freezing days > 30, ranked by building-loss rate",
+      "follows": null,
+      "prompt": "Find the hubs with more than 30 freezing days in 2025 and rank them by annual building-loss rate.",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs"
+        ],
+        "ordered_hubs": [
+          "st_louis",
+          "denver",
+          "chicago",
+          "minneapolis",
+          "detroit"
+        ],
+        "ordered_by": {
+          "metric_id": "aggregate_building_loss_rate",
+          "order": "desc",
+          "filters": [
+            {
+              "metric_id": "freezing_days",
+              "period": "2025-01-01..2025-12-31",
+              "op": "gt",
+              "value": 30
+            }
+          ]
+        },
+        "values": [
+          {
+            "hub_id": "st_louis",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.14186180460779274,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "denver",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.13554253448464418,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "chicago",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.12190477994055415,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "minneapolis",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.0893555143536985,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "detroit",
+            "metric_id": "aggregate_building_loss_rate",
+            "value": 0.07490894438047685,
+            "unit": "%/yr",
+            "tolerance": 1e-09,
+            "tolerance_kind": "relative"
+          },
+          {
+            "hub_id": "st_louis",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 82,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          },
+          {
+            "hub_id": "denver",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 110,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          },
+          {
+            "hub_id": "chicago",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 104,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          },
+          {
+            "hub_id": "minneapolis",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 134,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          },
+          {
+            "hub_id": "detroit",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 113,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          },
+          {
+            "hub_id": "dallas",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 29,
+            "unit": "days",
+            "tolerance": 0,
+            "tolerance_kind": "absolute"
+          }
+        ],
+        "excluded": [
+          {
+            "hub_id": "dallas",
+            "reason": "29 freezing days, not > 30",
+            "must_mention": true
+          },
+          {
+            "hub_id": "houston",
+            "reason": "13 freezing days, not > 30",
+            "must_mention": false
+          },
+          {
+            "hub_id": "miami",
+            "reason": "0 freezing days, not > 30",
+            "must_mention": false
+          }
+        ],
+        "required_mentions": [
+          "dallas"
+        ],
+        "narrative_numbers": [
+          {
+            "basis": "metric",
+            "hub_id": "dallas",
+            "metric_id": "freezing_days",
+            "period": "2025-01-01..2025-12-31",
+            "value": 29,
+            "tolerance": 0,
+            "unit_pattern": "(?:freezing[- ])?days?\\b|\\)",
+            "note": "Dallas 2025 freezing days, the near-threshold exclusion."
+          }
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Deterministic filter: freezing_days (temperature_2m_min < 0 C, ERA5, 2025) > 30 keeps St. Louis 82, Denver 110, Chicago 104, Minneapolis 134 and Detroit 113.",
+          "Survivors ranked by the aggregate building-loss index: St. Louis 0.1419 > Denver 0.1355 > Chicago 0.1219 > Minneapolis 0.0894 > Detroit 0.0749 %/yr.",
+          "Dallas (29) is the near-threshold exclusion and must be named with its reason; Houston (13) and Miami (0) are also excluded and must appear in Matrix.excluded.",
+          "unit_pattern also accepts a closing parenthesis, e.g. 'Dallas (29)'."
+        ]
+      }
+    },
+    {
+      "id": "E16",
+      "priority": "P2",
+      "title": "Top three hubs: snowfall over the last five years",
+      "follows": null,
+      "prompt": "Compare the three highest-risk hubs and show how their snowfall changed over the last five years.",
+      "expect": {
+        "tools_any_of": [
+          "rank_hubs",
+          "compare_hubs"
+        ],
+        "min_tool_calls": 2,
+        "ordered_hubs": [
+          "houston",
+          "miami",
+          "st_louis"
+        ],
+        "ordered_by": {
+          "metric_id": "aggregate_building_loss_rate",
+          "order": "desc",
+          "limit": 3
+        },
+        "values": [],
+        "evidence": [
+          {
+            "kind": "time_series",
+            "metric_id_any_of": [
+              "total_snowfall",
+              "snowfall_days",
+              "snowfall_percentage"
+            ],
+            "hub_ids": [
+              "houston",
+              "miami",
+              "st_louis"
+            ],
+            "period": "2021-01-01..2025-12-31",
+            "group_by": "year",
+            "period_labels": [
+              "2021",
+              "2022",
+              "2023",
+              "2024",
+              "2025"
+            ],
+            "row_count": 15
+          }
+        ],
+        "components_required": [
+          "line_chart"
+        ],
+        "limitations_required": [
+          "DESCRIPTIVE_NOT_TREND"
+        ],
+        "required_mentions": [
+          "houston",
+          "miami",
+          "st\\.? louis"
+        ],
+        "forbidden_patterns": [],
+        "notes": [
+          "Dependent multi-step: rank by the aggregate index (top 3 = Houston, Miami, St. Louis), then a yearly snowfall time series for those 3 hubs over 2021-2025 (the last five complete years under TODAY_OVERRIDE=2026-12-02): 3 hubs x 5 years = 15 rows.",
+          "Structural checks only: 2021-2024 snowfall is not in the research results, so no values are asserted and none are invented.",
+          "The line_chart needs a time_series matrix; the run carries the DESCRIPTIVE_NOT_TREND limitation."
+        ]
+      }
+    }
+  ]
+}
