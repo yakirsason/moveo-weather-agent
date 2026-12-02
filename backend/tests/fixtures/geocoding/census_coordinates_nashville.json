@@ -1,0 +1,96 @@
+{
+ "result": {
+  "geographies": {
+   "Counties": [
+    {
+     "AREALAND": 1304102386,
+     "AREAWATER": 56341206,
+     "BASENAME": "Davidson",
+     "CENTLAT": "+36.1694685",
+     "CENTLON": "-086.7848219",
+     "COUNTY": "037",
+     "COUNTYCC": "H6",
+     "COUNTYNS": "01639737",
+     "FUNCSTAT": "C",
+     "GEOID": "47037",
+     "INTPTLAT": "+36.1691287",
+     "INTPTLON": "-086.7847898",
+     "LSADC": "06",
+     "MTFCC": "G4020",
+     "NAME": "Davidson County",
+     "OBJECTID": 1837,
+     "OID": "27590134377631",
+     "STATE": "47"
+    }
+   ],
+   "Incorporated Places": [
+    {
+     "AREALAND": 1231813507,
+     "AREAWATER": 55882420,
+     "BASENAME": "Nashville-Davidson metropolitan government (balance)",
+     "CBSAPCI": "Y",
+     "CENTLAT": "+36.1714050",
+     "CENTLON": "-086.7842850",
+     "DISP_CLR": 4,
+     "FUNCSTAT": "F",
+     "GEOID": "4752006",
+     "INTPTLAT": "+36.1721781",
+     "INTPTLON": "-086.7846022",
+     "LSADC": "00",
+     "MTFCC": "G4110",
+     "NAME": "Nashville-Davidson metropolitan government (balance)",
+     "NECTAPCI": "N",
+     "OBJECTID": 31973,
+     "OID": "27890134387655",
+     "PLACE": "52006",
+     "PLACECC": "C8",
+     "PLACENS": "02405092",
+     "STATE": "47",
+     "STGEOMETRY_Area": 1980084064.4448311,
+     "STGEOMETRY_Length": 360263.1860159269
+    }
+   ],
+   "States": [
+    {
+     "AREALAND": 106771882230,
+     "AREAWATER": 2344021339,
+     "BASENAME": "Tennessee",
+     "CENTLAT": "+35.8582468",
+     "CENTLON": "-086.3491254",
+     "DIVISION": "6",
+     "FUNCSTAT": "A",
+     "GEOID": "47",
+     "INTPTLAT": "+35.8584393",
+     "INTPTLON": "-086.3496332",
+     "LSADC": "00",
+     "MTFCC": "G4000",
+     "NAME": "Tennessee",
+     "OBJECTID": 42,
+     "OID": "2749051118086",
+     "REGION": "3",
+     "STATE": "47",
+     "STATENS": "01325873",
+     "STUSAB": "TN"
+    }
+   ]
+  },
+  "input": {
+   "benchmark": {
+    "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+    "benchmarkName": "Public_AR_Current",
+    "id": "4",
+    "isDefault": true
+   },
+   "location": {
+    "x": -86.7816,
+    "y": 36.1627
+   },
+   "vintage": {
+    "id": "4",
+    "isDefault": true,
+    "vintageDescription": "Current Vintage - Current Benchmark",
+    "vintageName": "Current_Current"
+   }
+  }
+ }
+}

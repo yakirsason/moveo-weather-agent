@@ -15,6 +15,8 @@ import pytest
 
 from app import metrics, presentation
 from app.contracts import (
+    AgentAnswer,
+    Category,
     Cell,
     CellStatus,
     Column,
@@ -228,7 +230,7 @@ def test_table_view_copies_evidence_and_keeps_exclusions():
     assert t.excluded == m.excluded
     assert t.hub_names["houston"] == "Houston, TX"
     assert t.matrix_kind == MatrixKind.RANKING
-    assert t.subtitle == "%/yr | FEMA NRI December 2025"
+    assert t.subtitle == "%/yr | FEMA NRI December 2025 (long-term estimate, not a specific year)"
     assert t.csv_url is not None and t.csv_url.startswith("/api/conversations/c1/evidence/E1.csv?view=")
 
 
@@ -514,3 +516,202 @@ def test_real_m3_time_series_resolves_to_a_line_chart():
     assert chart.subtitle and "2021-01-01 to 2025-12-31" in chart.subtitle and "by year" in chart.subtitle
     rows = _csv_rows(presentation.matrix_csv(m, comp("line_chart", "E2")))
     assert len(rows) == 15 and rows[0]["period"] == "2021"
+
+
+# --------------------------------------------------------------------------- M12 (D73): charts and labels
+
+
+def _two_metric_ranking() -> Matrix:
+    """The UI review M3 case: a ranking by the index with the freezing-days filter column."""
+    index = _col("aggregate_building_loss_rate", "Building-loss index")
+    freezing = _col(
+        "freezing_days:2025",
+        "Freezing days — 2025",
+        unit="days",
+        decimals=0,
+        dimension=Dimension.DISRUPTION_EXPOSURE,
+        source="Open-Meteo ERA5",
+        dataset_version="ERA5",
+    )
+    rows = [
+        Row(hub_id=h, hub_name=n, rank=i + 1, cells={index.key: _v(v), freezing.key: _v(f)})
+        for i, (h, n, v, f) in enumerate(
+            [("st_louis", "St. Louis, MO", 0.1419, 82.0), ("denver", "Denver, CO", 0.1355, 131.0)]
+        )
+    ]
+    return Matrix(
+        evidence_id="E5",
+        kind=MatrixKind.RANKING,
+        columns=[index, freezing],
+        rows=rows,
+        context=RankingContext(sort_column=index.key),
+        generated_at=GENERATED,
+    )
+
+
+def test_m12_chart_title_names_only_the_plotted_columns():
+    """UI review M3: the bar chart was titled "Building-loss index, Freezing days, 2025" but plotted only the
+    index; the breakdown chart named "Building expected annual loss", which it does not plot."""
+    m = _two_metric_ranking()
+    chart = presentation.resolve_component(m, comp("bar_chart", "E5"))
+    assert chart.title == "Building-loss index"
+    assert [s.column_key for s in chart.series] == ["aggregate_building_loss_rate"]
+    named = presentation.resolve_component(
+        m, comp("bar_chart", "E5", title="Hubs above 30 freezing days, by building-loss index")
+    )
+    assert named.title == "Building-loss index"  # the model's title named the unplotted column
+    kept = presentation.resolve_component(m, comp("bar_chart", "E5", title="Top hubs by building-loss index"))
+    assert kept.title == "Top hubs by building-loss index"
+    table = presentation.resolve_component(m, comp("table", "E5"))
+    assert table.title == "Building-loss index, Freezing days — 2025"  # a table shows both columns
+    breakdown_eal = breakdown().model_copy(
+        update={
+            "columns": [
+                *breakdown().columns,
+                _col(
+                    "building_expected_annual_loss",
+                    "Building expected annual loss",
+                    unit="USD/yr",
+                    decimals=0,
+                ),
+            ]
+        }
+    )
+    assert (
+        presentation.resolve_component(breakdown_eal, comp("breakdown", "E4")).title == "Building loss rate"
+    )
+
+
+def test_m12_notes_point_to_the_table_when_one_is_shown_otherwise_to_the_csv():
+    m = _two_metric_ranking()
+    alone = presentation.resolve_component(m, comp("bar_chart", "E5"))
+    assert alone.notes == [
+        "Not plotted (different unit or measure): Freezing days — 2025. Their values are in the CSV export."
+    ]
+    beside = presentation.resolve_component(
+        m, comp("bar_chart", "E5"), in_table=frozenset({"aggregate_building_loss_rate", "freezing_days:2025"})
+    )
+    assert beside.notes == [
+        "Not plotted (different unit or measure): Freezing days — 2025. Their values are in the table."
+    ]
+    assert not any("see the CSV" in n for n in alone.notes + beside.notes)
+
+
+class _OneRun:
+    """A RunReader holding one finished run and its evidence (no database)."""
+
+    def __init__(self, answer: AgentAnswer, matrices: list[Matrix]) -> None:
+        self.run = {
+            "id": "r1",
+            "conversation_id": "c1",
+            "seq": 1,
+            "user_text": "q",
+            "status": "complete",
+            "answer_json": answer.model_dump_json(),
+            "usage_json": None,
+            "error_json": None,
+            "started_at": "2026-12-02T00:00:00+00:00",
+            "finished_at": "2026-12-02T00:00:01+00:00",
+        }
+        self.evidence = {m.evidence_id: m.model_dump_json() for m in matrices}
+
+    def get_run(self, db_path, run_id):
+        return self.run
+
+    def get_evidence(self, db_path, conversation_id, evidence_ids):
+        return {i: self.evidence[i] for i in evidence_ids if i in self.evidence}
+
+    def run_evidence_ids(self, db_path, run_id):
+        return list(self.evidence)
+
+    def list_events(self, db_path, run_id):
+        return []
+
+
+def test_m12_run_view_knows_which_columns_a_table_of_the_answer_shows():
+    m = _two_metric_ranking()
+    beside = AgentAnswer(
+        answer="x",
+        evidence_ids=["E5"],
+        components=[comp("bar_chart", "E5"), comp("table", "E5", columns=["freezing_days:2025"])],
+    )
+    view = presentation.build_run_view(Path("unused.db"), "r1", reader=_OneRun(beside, [m]))
+    assert view.components[0].notes[0].endswith("Their values are in the table.")
+    alone = AgentAnswer(answer="x", evidence_ids=["E5"], components=[comp("bar_chart", "E5")])
+    view = presentation.build_run_view(Path("unused.db"), "r1", reader=_OneRun(alone, [m]))
+    assert view.components[0].notes[0].endswith("Their values are in the CSV export.")
+
+
+def test_m12_chart_axes_never_mix_scales_or_hazard_frequencies():
+    """One value axis: a column whose values are far smaller (or larger) than the first column's would be
+    flattened, and FEMA frequencies of different hazards are never compared on one axis (FREQUENCY_BASIS)."""
+    agg = _col("aggregate_building_loss_rate", "Building-loss index")
+    heat = _col("building_loss_rate:HWAV", "Building loss rate - Heat Wave", decimals=6, hazard="HWAV")
+    flood = _col("building_loss_rate:IFLD", "Building loss rate - Inland Flooding", decimals=6, hazard="IFLD")
+    cells = {agg.key: _v(0.12), heat.key: _v(0.0000004), flood.key: _v(0.07)}
+    m = Matrix(
+        evidence_id="E6",
+        kind=MatrixKind.COMPARISON,
+        columns=[agg, heat, flood],
+        rows=[Row(hub_id="dallas", hub_name="Dallas, TX", cells=cells)],
+        context=ComparisonContext(),
+        generated_at=GENERATED,
+    )
+    chart = presentation.resolve_component(m, comp("bar_chart", "E6"))
+    assert [s.column_key for s in chart.series] == [agg.key, flood.key]
+    assert chart.notes == [
+        "Not plotted (values on a very different scale, unreadable on one axis): Building loss rate - Heat "
+        "Wave. Their values are in the CSV export."
+    ]
+    freq = [
+        _col(f"hazard_frequency:{h}", f"FEMA annualized frequency - {h}", unit="events/yr", hazard=h)
+        for h in ("TRND", "HAIL")
+    ]
+    fm = Matrix(
+        evidence_id="E7",
+        kind=MatrixKind.COMPARISON,
+        columns=freq,
+        rows=[Row(hub_id="dallas", hub_name="Dallas, TX", cells={c.key: _v(1.5) for c in freq})],
+        context=ComparisonContext(),
+        generated_at=GENERATED,
+    )
+    fchart = presentation.resolve_component(fm, comp("bar_chart", "E7"))
+    assert [s.column_key for s in fchart.series] == ["hazard_frequency:TRND"]
+    assert "FEMA frequencies are compared within one hazard only" in fchart.notes[0]
+    assert fchart.title == "FEMA annualized frequency - TRND"
+
+
+def test_m12_subtitles_say_long_run_fema_estimate_or_era5_history_for_the_period():
+    fema = presentation.resolve_component(ranking(), comp("table", "E1"))
+    assert fema.subtitle == "%/yr | FEMA NRI December 2025 (long-term estimate, not a specific year)"
+    freq = presentation.resolve_component(
+        comparison(), comp("table", "E2", columns=["hazard_frequency:HRCN"])
+    )
+    assert "long-run annualized frequency over each hazard's record period" in (freq.subtitle or "")
+    weather = presentation.resolve_component(_two_metric_ranking(), comp("table", "E5"))
+    assert "Open-Meteo ERA5 (modelled reanalysis history for this period)" in (weather.subtitle or "")
+
+
+def test_m12_breakdown_csv_lists_the_category_totals_it_shows():
+    m = breakdown()
+    ctx = m.context.model_copy(update={"category_totals": {"Severe Storm": _v(0.0493), "Winter": _v(0.0007)}})
+    m = m.model_copy(update={"context": ctx})
+    resolved = presentation.resolve_component(m, comp("breakdown", "E4"))
+    assert resolved.breakdown is not None
+    assert resolved.breakdown.category_totals[Category.SEVERE_STORM].value == 0.0493
+    text = presentation.matrix_csv(m, comp("breakdown", "E4"))
+    assert "# Severe Storm building-loss index (Tornado + Hail + Strong Wind): 0.0493 %/yr\n" in text
+    assert "# Winter building-loss index (Winter Weather + Cold Wave + Ice Storm): 0.0007 %/yr\n" in text
+
+
+def test_m12_p6_display_keys_are_dropped_from_columns_and_sort():
+    c = comp(
+        "table", "E1", columns=["hub_name", "rank", "aggregate_building_loss_rate"], sort={"column": "rank"}
+    )
+    clean = presentation.without_display_keys(c)
+    assert clean.columns == ["aggregate_building_loss_rate"] and clean.sort is None
+    only = presentation.without_display_keys(comp("table", "E1", columns=["hub_name", "period_label"]))
+    assert only.columns is None  # every metric column
+    unknown = comp("table", "E1", columns=["loss_index"], sort={"column": "aggregate_building_loss_rate"})
+    assert presentation.without_display_keys(unknown) is unknown  # left for the validator to reject
+    assert not presentation.DISPLAY_KEYS & set(metrics.REGISTRY)  # never a metric column key

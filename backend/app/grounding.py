@@ -10,6 +10,16 @@ Every number and every rank claim in the answer text must be derivable from the 
 - rank claims ("3rd of 8", "#2", "ranked 4", "second-highest"): the rank (and the "of" total) must exist
   in the evidence: ranking rows (rank of `ranked_count`), analyze_hub `index_rank` / `hazard_ranks`, or a
   comparison's `highest` (rank 1). When the sentence names hubs, the rank must belong to one of them.
+- [M12, D73] arithmetic claims: a number written as a sum ("combined", "together", "a total of"), a difference
+  ("21 more days than", "higher by", "a gap of") or a ratio ("1.5 times", "twice as", "20% higher") must be a
+  value the evidence holds as such (aggregate and category totals, weather totals and counts, series changes,
+  shares, coverage), never one the model computed, even when it happens to equal another evidence value.
+- [M12, D73] category totals (`HubBreakdownContext.category_totals`) are context-only values: one cited
+  without a component of its evidence, or attributed to anything but its category (or to only some of the
+  category's hazards), is unsupported.
+- [M12, D73, P5] a rank claim whose subject is a pronoun or implicit ("Its index ranks 5th of 8, and Houston
+  ... have higher") may also belong to the hub of the previous hub-naming sentence or the answer's focus hub
+  (the hub of a cited breakdown). The hint quotes the failing sentence.
 A claim that fails is returned with its text so the validator can ask the model for a correction.
 """
 
@@ -21,7 +31,9 @@ from dataclasses import dataclass, field
 
 from app import metrics
 from app.contracts import (
+    Category,
     Cell,
+    Column,
     ComparisonContext,
     HubBreakdownContext,
     Matrix,
@@ -95,17 +107,40 @@ DAY_IN_DATE_RE = re.compile(
 ENUMERATION_RE = re.compile(r"(?m)^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?\d+[.)]\s")
 
 
+@dataclass(frozen=True)
+class CategoryTotal:
+    """[M12] A category building-loss index held only in a breakdown's context (not a cell)."""
+
+    value: float
+    category: Category
+    evidence_id: str | None
+
+
 @dataclass
 class Allowed:
     values: set[float] = field(default_factory=set)
     ranks: dict[str, set[tuple[int, int | None]]] = field(default_factory=dict)  # hub_id -> (rank, of)
     hub_names: dict[str, list[str]] = field(default_factory=dict)  # hub_id -> lowercase names
+    # [M12] values the evidence holds as results of arithmetic, per kind of arithmetic claim: "sum" (aggregate
+    # and category totals, weather totals and counts over a period), "difference" (series changes, missing
+    # days), "ratio" (shares, coverage %). Numbers from the user's question count for every kind.
+    derived: dict[str, set[float]] = field(
+        default_factory=lambda: {"sum": set(), "difference": set(), "ratio": set()}
+    )
+    category_totals: list[CategoryTotal] = field(default_factory=list)
+    focus_hubs: list[str] = field(default_factory=list)  # hubs of cited breakdowns (P5 antecedent)
 
     def add(self, *values: float | None) -> None:
         for v in values:
             if v is not None:
                 self.values.add(float(v))
                 self.values.add(abs(float(v)))
+
+    def add_derived(self, kind: str, *values: float | None) -> None:
+        for v in values:
+            if v is not None:
+                self.derived[kind].add(float(v))
+                self.derived[kind].add(abs(float(v)))
 
     def add_rank(self, hub_id: str, rank: int | None, of: int | None) -> None:
         if rank is not None:
@@ -122,8 +157,11 @@ def _add_cell(allowed: Allowed, cell: Cell) -> None:
     if cell.coverage is not None:
         cov = cell.coverage
         allowed.add(cov.valid_days, cov.expected_days, cov.expected_days - cov.valid_days)
+        allowed.add_derived("sum", cov.valid_days, cov.expected_days)
+        allowed.add_derived("difference", cov.expected_days - cov.valid_days)
         if cov.expected_days:
             allowed.add(cov.valid_days / cov.expected_days * 100)
+            allowed.add_derived("ratio", cov.valid_days / cov.expected_days * 100)
 
 
 def allowed_from(
@@ -131,14 +169,19 @@ def allowed_from(
 ) -> Allowed:
     allowed = Allowed()
     allowed.add(0, *extra_values)
+    allowed.add_derived("sum", *extra_values)  # counts: "a total of 8 hubs", "all 10 hazards together"
     for text in extra_text:
-        allowed.add(*_numbers_in(DATE_RE.sub(" ", text)))
+        numbers = _numbers_in(DATE_RE.sub(" ", text))
+        allowed.add(*numbers)
+        for kind in allowed.derived:  # the user's own numbers ("30 more days than ...") are not computed
+            allowed.add_derived(kind, *numbers)
     for m in matrices:
         for snap in m.hub_snapshots:
             names = {snap.name.lower(), snap.name.split(",")[0].lower(), snap.hub_id.replace("_", " ")}
             allowed.hub_names.setdefault(snap.hub_id, sorted(names))
         hubs = {r.hub_id for r in m.rows}
         allowed.add(len(m.rows), len(hubs), len(m.excluded), len(hubs) + len(m.excluded), len(m.columns))
+        allowed.add_derived("sum", len(m.rows), len(hubs), len(hubs) + len(m.excluded))
         for column in m.columns:
             allowed.add(*_numbers_in(DATE_RE.sub(" ", f"{column.label} {column.unit}")))
             if column.period is not None:
@@ -146,15 +189,20 @@ def allowed_from(
             for rng in (column.period, column.requested_period):  # D51: "1 Jan – 1 Dec 2026" in prose
                 if rng is not None:
                     allowed.add(rng.start.day, rng.end.day, rng.start.year, rng.end.year)
+        totals = {c.key for c in m.columns if _is_total(c)}
         for row in m.rows:
-            for cell in row.cells.values():
+            for key, cell in row.cells.items():
                 _add_cell(allowed, cell)
+                if key in totals:
+                    allowed.add_derived("sum", cell.value)
             if row.rank is not None:
                 of = m.context.ranked_count if isinstance(m.context, RankingContext) else None
                 allowed.add_rank(row.hub_id, row.rank, of or len(m.rows))
         for exclusion in m.excluded:
-            for cell in exclusion.cells.values():
+            for key, cell in exclusion.cells.items():
                 _add_cell(allowed, cell)
+                if key in totals:
+                    allowed.add_derived("sum", cell.value)
             allowed.add(*_numbers_in(DATE_RE.sub(" ", exclusion.reason)))
         for code in m.limitation_codes:
             allowed.add(*_numbers_in(metrics.LIMITATION_TEXT[code]))
@@ -166,6 +214,7 @@ def allowed_from(
             allowed.add(ctx.limit, ctx.ranked_count)
             for d in ctx.dominant.values():
                 allowed.add(d.share * 100, d.share)
+                allowed.add_derived("ratio", d.share * 100, d.share)
         if isinstance(ctx, ComparisonContext):
             for key, leaders in ctx.highest.items():
                 comparable = [r for r in m.rows if r.cells[key].value is not None]
@@ -175,39 +224,74 @@ def allowed_from(
             for per_hub in ctx.dominant.values():
                 for d in per_hub.values():
                     allowed.add(d.share * 100, d.share)
+                    allowed.add_derived("ratio", d.share * 100, d.share)
         if isinstance(ctx, HubBreakdownContext):
+            if ctx.hub_id not in allowed.focus_hubs:
+                allowed.focus_hubs.append(ctx.hub_id)
             if ctx.index is not None:
                 _add_cell(allowed, ctx.index)
+                allowed.add_derived("sum", ctx.index.value)
             if ctx.index_rank is not None:
                 allowed.add_rank(ctx.hub_id, ctx.index_rank.rank, ctx.index_rank.of)
             for r in ctx.hazard_ranks.values():
                 allowed.add_rank(ctx.hub_id, r.rank, r.of)
             if ctx.dominant is not None:
                 allowed.add(ctx.dominant.share * 100, ctx.dominant.share)
+                allowed.add_derived("ratio", ctx.dominant.share * 100, ctx.dominant.share)
             for share in ctx.shares.values():
                 allowed.add(share * 100, share)
-            for cell in ctx.category_totals.values():
-                _add_cell(allowed, cell)
+                allowed.add_derived("ratio", share * 100, share)
+            for category, cell in ctx.category_totals.items():
+                # [M12] context-only: checked by `_category_problem`, never added to `values`
+                if cell.value is not None:
+                    allowed.category_totals.append(CategoryTotal(cell.value, category, m.evidence_id))
+                    allowed.add_derived("sum", cell.value)
             allowed.add(len(ctx.peer_hub_ids))
         if isinstance(ctx, TimeSeriesContext):
             allowed.add(len(ctx.period_labels))
             for st in ctx.period_stats:
                 allowed.add(st.first, st.last, st.change, st.min, st.max, st.periods_with_value)
+                allowed.add_derived("difference", st.change)
     return allowed
 
 
-def _matches(token: float, decimals: int, scale: float, allowed: Allowed) -> bool:
+def _is_total(column: Column) -> bool:
+    """[M12] A column whose values are engine-computed totals: the building-loss index (a sum of hazards), an
+    expected annual loss over a category or all hazards, and every weather metric (a count, sum, share or
+    extreme over the period's days). Single-hazard FEMA values are not totals."""
+    if column.metric_id == "aggregate_building_loss_rate":
+        return True
+    if column.metric_id == "building_expected_annual_loss":
+        return column.hazard is None
+    return metrics.is_weather(column.metric_id)
+
+
+def _matches_in(token: float, decimals: int, scale: float, pool: Iterable[float]) -> bool:
     shown = token * scale
     tolerance = 0.5 * 10 ** (-decimals) * scale
-    return any(abs(v - shown) <= tolerance + 1e-9 * max(abs(v), 1.0) for v in allowed.values)
+    return any(abs(v - shown) <= tolerance + 1e-9 * max(abs(v), 1.0) for v in pool)
+
+
+def _matches(token: float, decimals: int, scale: float, allowed: Allowed) -> bool:
+    return _matches_in(token, decimals, scale, allowed.values)
+
+
+def _hub_positions(sentence: str, allowed: Allowed) -> dict[str, int]:
+    """Hubs named in the sentence, with the position of their first mention."""
+    low = sentence.lower()
+    found: dict[str, int] = {}
+    for hub_id, names in allowed.hub_names.items():
+        spots = [low.find(n) for n in names if n and n in low]
+        if spots:
+            found[hub_id] = min(spots)
+    return found
 
 
 def _hubs_in(sentence: str, allowed: Allowed) -> list[str]:
-    low = sentence.lower()
-    return [h for h, names in allowed.hub_names.items() if any(n and n in low for n in names)]
+    return list(_hub_positions(sentence, allowed))
 
 
-def _rank_ok(rank: int, of: int | None, hubs: list[str], allowed: Allowed) -> bool:
+def _rank_ok(rank: int, of: int | None, hubs: Sequence[str], allowed: Allowed) -> bool:
     pools = [allowed.ranks.get(h, set()) for h in hubs] if hubs else list(allowed.ranks.values())
     pairs = set().union(*pools) if pools else set()
     if of is None:
@@ -237,7 +321,7 @@ def sentences(text: str, allowed: Allowed | None = None) -> list[str]:
     )
     for name in names:
         masked = re.sub(
-            re.escape(name).replace("\\.", "[.\u2024]"),
+            re.escape(name).replace("\\.", "[.․]"),
             lambda m: m.group(0).replace(".", _DOT),
             masked,
             flags=re.IGNORECASE,
@@ -245,24 +329,166 @@ def sentences(text: str, allowed: Allowed | None = None) -> list[str]:
     return [m.group(0).replace(_DOT, ".") for m in SENTENCE_RE.finditer(masked)]
 
 
-def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
-    """Number and rank claims in `text` that the evidence does not support (empty list = grounded)."""
+# [M12, P5] A rank claim whose subject is a pronoun ("Its index ranks 5th of 8, and Houston ... have higher")
+# refers to the hub of an earlier sentence, not to the hubs the sentence names after it.
+PRONOUN_RE = re.compile(
+    r"\b(?:it|its|it['’]s|this hub|that hub|the hub|this location|that location|the location|this site"
+    r"|the site|this county|the county)\b",
+    re.IGNORECASE,
+)
+
+# [M12, D73] Arithmetic claims: the number right after a sum phrase, after "<comparative> ... by" or
+# "difference of", or right before "more/fewer", "<comparative> ... than", "times", "x", "-fold" or
+# "% higher".
+_APPROX = r"(?:(?:about|around|roughly|nearly|almost|approximately|some|just|only|over|under|a|an)\s+)*"
+_UNIT = (
+    r"(?:%/yr|percent(?:age)?\s+points?|points?|pp|days?|cm|mm|km/h|USD(?:/yr)?|events?(?:/yr)?"
+    r"|event-days(?:/yr)?)"
+)
+_COMPARATIVE = r"(?:higher|lower|greater|larger|smaller|less|more|fewer)"
+SUM_BEFORE_RE = re.compile(
+    r"\b(?:combined|together|in\s+total|totall?ing|altogether|add(?:s|ed|ing)?\s+up\s+to"
+    r"|sum(?:s|med)?\s+(?:up\s+)?to|(?:a|the)\s+(?:combined\s+)?(?:total|sum)\s+of)\b[^.;:,()\d\n]{0,40}$",
+    re.IGNORECASE,
+)
+DIFF_BEFORE_RE = re.compile(
+    r"\b(?:higher|lower|more|less|greater|larger|smaller|exceed(?:s|ed|ing)?|outpac\w*|surpass\w*|trail\w*"
+    r"|leads?|ahead|behind|rose|fell|grew|increased|decreased|dropped|declined)\b"
+    rf"(?:\s+[^\s.;:,()\d]+){{0,3}}?\s+by\s+{_APPROX}$"
+    rf"|\b(?:difference|gap|spread|margin|increase|decrease|rise|drop|decline|change|lead)\s+of\s+{_APPROX}$",
+    re.IGNORECASE,
+)
+DIFF_AFTER_RE = re.compile(
+    rf"^\s*(?:{_UNIT}\s+)?(?:more|fewer)\b"
+    rf"|^\s*(?:{_UNIT}\s*)?{_COMPARATIVE}\b(?:\s+[^\s.;:,()\d]+){{0,4}}?\s+than\b",
+    re.IGNORECASE,
+)
+RATIO_AFTER_RE = re.compile(
+    r"^\s*(?:x\b|×|-?fold\b)"
+    r"|^\s*times\s+(?:as|higher|more|larger|greater|lower|smaller|less|the|that|than|over)\b"
+    r"|^\s*(?:%|percent)(?!\s*/)\s+(?:higher|lower|more|less|greater|larger|smaller|above|below)\b",
+    re.IGNORECASE,
+)
+WORD_RATIO_RE = re.compile(
+    r"\b(?i:twice|double|triple|treble|quadruple)\s+(?:(?i:as|the|that|than|what)\b|[A-Z]\w*)"
+    r"|\b(?i:half\s+as)\b"
+)
+
+
+def _arithmetic(clean: str, start: int, end: int) -> str | None:
+    """The kind of arithmetic claim a number at clean[start:end] makes ("sum", "difference", "ratio"), or None
+    for a plain value."""
+    before, after = clean[max(0, start - 80) : start], clean[end : end + 60]
+    if RATIO_AFTER_RE.match(after):
+        return "ratio"
+    if DIFF_AFTER_RE.match(after) or DIFF_BEFORE_RE.search(before):
+        return "difference"
+    if SUM_BEFORE_RE.search(before):
+        return "sum"
+    return None
+
+
+def _rank_pool(
+    start: int, clean: str, positions: dict[str, int], previous_hubs: list[str], allowed: Allowed
+) -> list[str]:
+    """Hubs a rank claim at `start` may belong to: those the sentence names (empty: any hub), plus, when no
+    hub is named before the claim or a pronoun is its subject, the hubs of the previous hub-naming sentence
+    and the answer's focus hubs (P5). It only ever widens the sentence's own hubs."""
+    if not positions:
+        return []
+    pool = list(positions)
+    if not any(p < start for p in positions.values()) or PRONOUN_RE.search(clean[:start]):
+        pool += previous_hubs + allowed.focus_hubs
+    return list(dict.fromkeys(pool))
+
+
+def _held(token: float, decimals: int, scale: float, pool: Iterable[float]) -> bool:
+    """The number (read with or without its scale word) is one of `pool` at the written precision."""
+    values = list(pool)
+    return _matches_in(token, decimals, scale, values) or _matches_in(token, decimals, 1.0, values)
+
+
+@dataclass(frozen=True)
+class Claim:
+    """[M12] One unsupported claim: its text, the sentence it was found in (quoted in the repair hint), its
+    kind (number | rank | arithmetic | category), the hubs a rank claim may belong to (empty: any hub) and a
+    detail for the hint."""
+
+    text: str
+    sentence: str
+    kind: str
+    hubs: tuple[str, ...] = ()
+    detail: str = ""
+
+
+def _hazard_names(category: Category) -> list[str]:
+    return [metrics.HAZARD_LABELS[h] for h in metrics.CATEGORY_HAZARDS[category]]
+
+
+def _category_problem(
+    sentence: str, start: int, totals: list[CategoryTotal], shown: set[str] | None
+) -> str | None:
+    """[M12, D73] A number that only a breakdown's category total holds must be attributed to that category
+    by name, not grouped with only some of its hazards ("Severe Storm (Hail and Tornado): 0.0493" omits Strong
+    Wind; two or more of its hazards listed before the number, but not all), and shown by a component of its
+    evidence. Naming one hazard as the leader ("Winter hazards total 0.000695, led by Ice Storm") is fine."""
+    low = sentence.lower().replace("-", " ")
+    before = low[:start]
+    without_hazards = low
+    for label in metrics.HAZARD_LABELS.values():
+        without_hazards = without_hazards.replace(label.lower(), " ")
     problems: list[str] = []
+    for total in totals:
+        names = _hazard_names(total.category)
+        hazards = " + ".join(names)
+        eid = total.evidence_id or "the breakdown"
+        named = [n for n in names if n.lower() in before]
+        if total.category.value.lower() not in without_hazards:
+            problems.append(
+                f"it is the {total.category.value} category total of {eid} ({hazards}); name the category "
+                "and its hazards, or cite the per-hazard values instead"
+            )
+        elif 1 < len(named) < len(names):
+            problems.append(
+                f"the {total.category.value} category total of {eid} sums {hazards}, not only "
+                f"{' + '.join(named)}; group the hazards as the category does"
+            )
+        elif shown is not None and total.evidence_id not in shown:
+            problems.append(
+                f"it is the {total.category.value} category total of {eid}, which no component of this "
+                f"answer shows; add a component of {eid} (the breakdown shows its category totals)"
+            )
+        else:
+            return None
+    return problems[0] if problems else None
+
+
+def check_claims(text: str, allowed: Allowed, shown_evidence: Iterable[str] | None = None) -> list[Claim]:
+    """Number, rank, arithmetic and category-total claims in `text` that the evidence does not support, with
+    the sentence each was found in (empty list = grounded). `shown_evidence`: the evidence ids the answer's
+    components show (a context-only category total must be shown); None skips that check."""
+    shown = set(shown_evidence) if shown_evidence is not None else None
+    problems: list[Claim] = []
     text = ENUMERATION_RE.sub(" ", text)  # "1. Hurricane", "### 2. Flood": list numbering, not claims
+    previous_hubs: list[str] = []  # P5: hubs of the latest sentence that named any
     for sentence in sentences(text, allowed):
+        quoted = " ".join(sentence.split())
         clean = mask_calendar_days(DATE_RE.sub(lambda m: " " * len(m.group(0)), sentence))
-        hubs = _hubs_in(clean, allowed)
+        positions = _hub_positions(clean, allowed)
+        named = list(positions)
+
         consumed: list[tuple[int, int]] = []
         for m in PAIR_RE.finditer(clean):
             rank, of = int(m.group(1)), int(m.group(2))
-            is_rank = _rank_ok(rank, of, hubs, allowed)
+            pool = _rank_pool(m.start(), clean, positions, previous_hubs, allowed)
+            is_rank = _rank_ok(rank, of, pool, allowed)
             is_count = (
                 _matches(rank, 0, 1, allowed)
                 and _matches(of, 0, 1, allowed)
                 and not re.search(r"\d(?:st|nd|rd|th)|#", m.group(0))
             )
             if not (is_rank or is_count):
-                problems.append(m.group(0).strip())
+                problems.append(Claim(m.group(0).strip(), quoted, "rank", tuple(pool)))
             consumed.append(m.span())
         for m in RANK_RE.finditer(clean):
             if any(a <= m.start() < b for a, b in consumed):
@@ -270,15 +496,19 @@ def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
             rank = int(next(g for g in m.groups() if g))
             if 1900 <= rank <= 2100 and "#" not in m.group(0):  # "the 2020s", years
                 continue
-            if not _rank_ok(rank, None, hubs, allowed):
-                problems.append(m.group(0).strip())
+            pool = _rank_pool(m.start(), clean, positions, previous_hubs, allowed)
+            if not _rank_ok(rank, None, pool, allowed):
+                problems.append(Claim(m.group(0).strip(), quoted, "rank", tuple(pool)))
             consumed.append(m.span())
         for m in WORD_RANK_RE.finditer(clean):
             word = (m.group(1) or m.group(2)).lower()
             if word == "first":
                 continue  # "first" is too common in plain prose to police
-            if not _rank_ok(ORDINAL_WORDS[word], None, hubs, allowed):
-                problems.append(m.group(0).strip())
+            pool = _rank_pool(m.start(), clean, positions, previous_hubs, allowed)
+            if not _rank_ok(ORDINAL_WORDS[word], None, pool, allowed):
+                problems.append(Claim(m.group(0).strip(), quoted, "rank", tuple(pool)))
+        for m in WORD_RATIO_RE.finditer(clean):  # "twice as high", "double Chicago's": a computed ratio
+            problems.append(Claim(m.group(0).strip(), quoted, "arithmetic", detail="ratio"))
         for m in NUMBER_RE.finditer(clean):
             if any(a <= m.start() < b for a, b in consumed):
                 continue
@@ -289,27 +519,76 @@ def unsupported_claims(text: str, allowed: Allowed) -> list[str]:
                 continue
             scale_match = SCALE_RE.match(clean, m.end())
             scale = SCALES[scale_match.group(1).lower()] if scale_match else 1.0
-            if not (_matches(token, decimals, scale, allowed) or _matches(token, decimals, 1.0, allowed)):
-                problems.append(m.group(0) + (scale_match.group(0) if scale_match else ""))
-    return list(dict.fromkeys(problems))
+            claim = m.group(0) + (scale_match.group(0) if scale_match else "")
+
+            in_values = _held(token, decimals, scale, allowed.values)
+            totals = [t for t in allowed.category_totals if _held(token, decimals, scale, [t.value])]
+            kind = _arithmetic(clean, m.start(), m.end())
+            if kind is not None and not _held(token, decimals, scale, allowed.derived[kind]):
+                problems.append(Claim(claim, quoted, "arithmetic", detail=kind))
+                continue
+            if kind is None and not in_values and not totals:
+                problems.append(Claim(claim, quoted, "number"))
+                continue
+            if not in_values and totals:
+                detail = _category_problem(clean, m.start(), totals, shown)
+                if detail:
+                    problems.append(Claim(claim, quoted, "category", detail=detail))
+        if named:
+            previous_hubs = named
+    return problems
 
 
-def claim_hints(text: str, claims: list[str], allowed: Allowed, limit: int = 6) -> list[str]:
+def unsupported_claims(text: str, allowed: Allowed, shown_evidence: Iterable[str] | None = None) -> list[str]:
+    """Number and rank claims in `text` that the evidence does not support (empty list = grounded)."""
+    return list(dict.fromkeys(c.text for c in check_claims(text, allowed, shown_evidence)))
+
+
+ARITHMETIC_HINT = {
+    "sum": "a sum",
+    "difference": "a difference",
+    "ratio": "a ratio",
+}
+
+
+def claim_hints(
+    text: str,
+    claims: list[str],
+    allowed: Allowed,
+    limit: int = 6,
+    shown_evidence: Iterable[str] | None = None,
+) -> list[str]:
     """[M4b] What the evidence does support, per rejected claim, so one corrective retry is enough (the output
-    gets a single repair): the ranks of the hubs named in the claim's sentence, or the closest values."""
+    gets a single repair): the ranks of the hubs the claim's sentence refers to, or the closest values.
+    [M12, P5] Each hint quotes the sentence the claim failed in, not the first one with the same text."""
     hints: list[str] = []
-    split = sentences(ENUMERATION_RE.sub(" ", text), allowed)
+    details: dict[str, Claim] = {}
+    for c in check_claims(text, allowed, shown_evidence):
+        details.setdefault(c.text, c)
     for claim in claims[:limit]:
-        if PAIR_RE.search(claim) or RANK_RE.search(claim) or WORD_RANK_RE.search(claim):
-            sentence = next((x for x in split if claim in x), "")
-            hubs = _hubs_in(DATE_RE.sub(" ", sentence), allowed) or sorted(allowed.ranks)
+        detail = details.get(claim)
+        where = f' in "{_cut(detail.sentence)}"' if detail else ""
+        if detail is not None and detail.kind == "arithmetic":
+            what = ARITHMETIC_HINT.get(detail.detail, "a computed value")
+            hints.append(
+                f"'{claim}'{where} is {what} that no evidence holds: state the evidence values themselves "
+                "(or a total the evidence holds) instead"
+            )
+            continue
+        if detail is not None and detail.kind == "category":
+            hints.append(f"'{claim}'{where}: {detail.detail}")
+            continue
+        if (detail is not None and detail.kind == "rank") or (
+            detail is None and (PAIR_RE.search(claim) or RANK_RE.search(claim) or WORD_RANK_RE.search(claim))
+        ):
+            hubs = list(detail.hubs) if detail is not None and detail.hubs else sorted(allowed.ranks)
             ranks = [
                 f"{h} "
                 + ", ".join(f"{r} of {o}" if o else str(r) for r, o in sorted(allowed.ranks.get(h, set())))
                 for h in hubs
                 if allowed.ranks.get(h)
             ]
-            hints.append(f"'{claim}': ranks in the evidence: {'; '.join(ranks) or 'none'}")
+            hints.append(f"'{claim}'{where}: ranks in the evidence: {'; '.join(ranks) or 'none'}")
             continue
         numbers = _numbers_in(claim)
         if not numbers:
@@ -317,8 +596,12 @@ def claim_hints(text: str, claims: list[str], allowed: Allowed, limit: int = 6) 
         token = numbers[0]
         closest = sorted(allowed.values, key=lambda v: abs(v - token) / max(abs(token), 1e-9))[:3]
         shown = ", ".join(f"{v:.6g}" for v in closest)
-        hints.append(f"'{claim}': closest values in the evidence: {shown}")
+        hints.append(f"'{claim}'{where}: closest values in the evidence: {shown}")
     return hints
+
+
+def _cut(sentence: str, limit: int = 200) -> str:
+    return sentence if len(sentence) <= limit else sentence[: limit - 1].rstrip() + "…"
 
 
 # =========================================================================== wording (M4b: QA-10, QA-12)

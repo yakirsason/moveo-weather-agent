@@ -150,7 +150,7 @@
       }
     ],
     "series": [],
-    "subtitle": "%/yr | FEMA NRI December 2025",
+    "subtitle": "%/yr | FEMA NRI December 2025 (long-term estimate, not a specific year)",
     "title": "Building-loss index",
     "type": "table"
   },
@@ -265,7 +265,7 @@
       }
     ],
     "series": [],
-    "subtitle": "%/yr, events/yr | FEMA NRI December 2025",
+    "subtitle": "%/yr, events/yr | FEMA NRI December 2025 (long-term estimate, not a specific year; long-run annualized frequency over each hazard's record period)",
     "title": "Building loss rate - Hurricane, Building loss rate - Inland Flooding, Hurricane frequency",
     "type": "table"
   },
@@ -666,7 +666,7 @@
         ]
       }
     ],
-    "subtitle": "cm | 2021-01-01 to 2025-12-31 | by year | Open-Meteo ERA5",
+    "subtitle": "cm | 2021-01-01 to 2025-12-31 | by year | Open-Meteo ERA5 (modelled reanalysis history for this period)",
     "title": "Total snowfall",
     "type": "line_chart"
   },
@@ -876,7 +876,7 @@
         ]
       }
     ],
-    "subtitle": "%/yr | FEMA NRI December 2025",
+    "subtitle": "%/yr | FEMA NRI December 2025 (long-term estimate, not a specific year)",
     "title": "Building loss rate",
     "type": "breakdown"
   }
