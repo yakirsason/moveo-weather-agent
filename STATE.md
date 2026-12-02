@@ -1,41 +1,39 @@
-# STATE (updated 2026-12-02 UTC, wave 1 merged)
+# STATE (updated 2026-12-02 UTC, wave 2 merged: M2, M3, M4a, M5a, M6, M7)
 
 ## Milestone board
 | Item | Status | Branch | Notes |
 |---|---|---|---|
 | Planning (Phases 1–3) | done | `main` | Decisions D1–D30, A1–A8, P1–P9 |
-| Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
+| Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier); design skills + `ui-design.md` rule added |
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
-| M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Live golden ranking reproduced; 3 Gemini calls ($0.03); 261 tests pass on `main` |
-| M2 FEMA analytics + filters/top-N | todo | — | After M1 |
-| M3 Historical weather + grouping/trends (critical path) | **review** | `m3-weather` | Weather client + year-chunk cache, periods, 6 weather metrics, ranking/comparison/time_series; Denver 2025 = 9.32 % live; compare_hubs wiring after M2 |
-| M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
-| M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
-| M6 Presentation + UX (incl. CSV, suggestions) | **done, awaiting review/merge** | `m6-presentation` | Welcome, charts (Recharts 3.11.3), cards, breakdown, sources, states, copy, CSV + parity test, chips, scripted model; QA-04..07, D34/D35 UI; J1-J3 scripted PASS; live J1 sanity $0.019 |
-| M7 Hub management (UI + shared resolver) | **done** | `main` | Merged 2026-12-02 |
-| M8 Final product evaluation + E2E suite | eval content **merged** (agent B) | `main` | 16 cases in `backend/evals/product_cases.json`, golden values recomputed from research (157 tests); running them waits for M2–M7 |
-| M9 Delivery (README, design doc, session export) | todo | — | Last |
+| M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Owner Product QA PASS 5/5 (QA-01–09) |
+| M2 FEMA analytics + filters/top-N (+ M3 integration) | **done** | `main` | compare_hubs, analyze_hub, get_metrics, FEMA + weather filters (E15), D31–D36 incl. D34 comparability and D36 grounding validator; Gemini $0.34 total |
+| M3 Historical weather + grouping/trends | **done** | `main` | Weather client + year-chunk cache, periods, weather metrics, time series; Denver 2025 = 9.32 % live |
+| M4 Conversations + evidence reuse | **M4a done**; M4b todo | `main` | M4a: list/detail/rename/delete API (fixed query counts). M4b: history replay, evidence index, QA-08, view options, sidebar UI |
+| M5 Reliability + Analysis Trace | **M5a done**; M5b todo | `main` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring, degraded answers, usage/cost in RunView, trace UI |
+| M6 Presentation + UX | **done** | `main` | Welcome, bar/line charts (Recharts 3.11.3), cards, breakdown, sources, states, CSV parity, chips, scripted model (`MODEL_ID=function:scripted`), "New analysis"; QA-04–07 |
+| M7 Hub management | **done** | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
+| M8 Final evaluation + E2E | runner in review | `m8-eval-runner` | 16 cases; `run-evals` + `warm-cache`; live smoke 2/2 ($0.08); finishing merge with main. Playwright + full live run later |
+| M9 Delivery | todo | — | Last |
 
 ## Active work (one row per parallel track)
-- M6 (`m6-presentation` worktree): committed (merged main @ 5704439), full check 8/8 PASS; awaiting orchestrator review. After M2 lands: compare_hubs/analyze_hub drive line_chart/breakdown in scripted mode; Breakdown can use M2's HubBreakdownContext (shares, ranks); M7 adds HubsView to the App.tsx VIEWS slot.
-- M4a (`m4-conversations` worktree): conversation management backend (list, detail/resume, rename, delete + cascade) committed, awaiting orchestrator review. M4b (history replay in agent.py, evidence index, QA-08, view options, frontend sidebar) waits for M2/M6.
-- M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
-- M5a (`m5-source-reliability` worktree): data-layer reliability + cost accounting committed (deadline-aware bounded retries, typed `SourceErrorCode`, per-attempt semaphore, source telemetry, `usage.py`); awaiting review. M5b (Hooks trace, `build_degraded()`, usage/cost in RunView, UI) after M2.
-None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
+- M8a (`m8-eval-runner` worktree): adapting the runner tests to merged M2/M6, then orchestrator merge.
+- Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 
 ## Next 3 actions
-1. Launch wave 2: M2 (FEMA analytics + filters), M3 (weather + periods + grouping; weather cache completeness rule), M6 (presentation + UX), M7 (hub management).
-2. Per agent: review → strict full `check.py` → merge → push (standing approval).
-3. Then M4 → M5; then M8 (run evals + E2E) → M9. Owner QA findings QA-01–09 (impl-plan §6.2) are acceptance checks for M2, M4, M5, M6.
+1. Merge M8a; process the owner QA results on build `e7cbab7`.
+2. M4b (history replay, evidence index, view options, QA-08, QA-10/QA-12 answer rules, conversation sidebar UI with the design skills).
+3. M5b after M4b (shared `agent.py`): trace wiring incl. QA-09/QA-11, degraded answers, usage/cost in RunView, trace UI. Then M8 (Playwright + full live eval) → M9.
 
 ## Blockers / waiting on owner
-- None for merges: standing approval granted 2026-12-02 (orchestrator merges and pushes after review + green checks).
+- Proposed decisions D37–D43 (`decisions.md`, "Proposed").
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** `google:gemini-4-hydrogen` (verified live). Thinking level: model default. Output mode chosen by Pydantic AI: tool output.
+- **Model:** `google:gemini-4-hydrogen` (verified live). Prices centralised in `config.MODEL_PRICES` ($1.50 in / $7.50 out per 1M).
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
-- **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.
-- **Checks:** `python scripts/check.py`: all 6 steps PASS. Pre-commit hook active.
+- **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.
+- **Checks:** `python scripts/check.py`: 8 steps (adds `npm lint`, `npm test`); 582 tests on `main`. Pre-commit hook active.
+- **Skills:** `start-task`, `finish-task`, `frontend-design` (Anthropic, Apache-2.0), `dashboard-design` (MIT, reviewed; promo sign-off removed).
 - **Tools on this machine:** Python 3.13, Node 22, npm 10, Docker 29.8, Git Bash. Not installed: make, uv.

@@ -349,6 +349,17 @@ M1 passed manual Product QA (5/5 scenarios, numbers verified against Phase 1; ar
 | QA-08 | Recognise sufficient existing evidence and prefer it; keep proactive analysis (no rigid tool-call limits) | M4 | Scripted reuse test + eval review |
 | QA-09 | Complete the Analysis Trace: actual tool arguments, cache hits/misses, evidence reuse, tokens and estimated cost, retries/failures, durations. Baseline: about 87% of latency is Gemini; no performance project, model change, routing or reasoning reduction now | M5 | Trace tests; performance re-measured after integration (M8) |
 
+**M3 owner QA (build before the M2 integration, scenarios 1–9 of 12):** 8 PASS, 1 FAIL from an environment error (Open-Meteo `ConnectError` ×3; the period was resolved correctly and no numbers were invented). Numbers matched goldens (Denver 2025 9.32 %, 2024 7.92 %, Minneapolis 14.25 %, freezing-day ranking). New findings:
+
+| ID | Finding | Milestone | Verified when |
+|---|---|---|---|
+| QA-10 | Internal identifiers appear in user-facing answers (`denver`, `snowfall_days`, `last_n_years`); answers use display names and readable labels only | M4b (answer rules, deterministic output check) | Validator test + QA rerun |
+| QA-11 | A failed source fetch was shown as `ok` in Analysis steps; a FEMA limitation appeared on a weather-only question | M5b (trace truthfulness); limitation relevance re-verified after M2 (QA-02) | Trace tests + QA rerun |
+| QA-12 | The answer claimed data "until yesterday", contradicting the ERA5 publication delay (~5 days); effective period and coverage must be stated as computed (D33) | M4b (answer rules) | QA rerun |
+| QA-13 | Repeat question took 29 ms for data but showed no cache indication | M5b (QA-09 cache telemetry in the trace) | Trace tests |
+
+Already addressed in the merged build and re-verified in the rerun: raw Markdown (QA-04, M6), no "new conversation" control (M6 "New analysis"; full sidebar in M4b). Latency of a clarification turn (2,173 tokens, 12.7 s) is QA-09 baseline data; no optimisation now.
+
 ## 7. Testing strategy (risk → test)
 
 **Categories (D28):** unit, integration, AI evaluation (M0 check + M8 product evaluation), and a small browser E2E suite.
