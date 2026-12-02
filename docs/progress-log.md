@@ -376,3 +376,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M3 owner QA** (scenarios 1–9 on the pre-integration build): findings QA-10–QA-13 recorded in `implementation-plan.md` §6.2; rerun of all 12 scenarios on build `e7cbab7`.
 - **Proposed decisions** D38–D43 recorded (awaiting owner).
 - **Gemini spend in wave 2 so far:** M2 $0.34, M3 $0.012, M6 $0.019, M8a $0.080; M4a/M5a/M7 $0.
+
+## 2026-12-02 M8a merged; D37–D43 approved
+- **M8a merged** (`7949e83`, merge `423ba39`): `run-evals` deterministic scorer adapted to M2/M6 contracts (breakdown context, `Exclusion.cells`, `not_comparable`, chart points = evidence) and to the central price table; all 16 cases ready (dry run, ~70 calls ≈ $1.40). Strict full check 8/8, 619 tests.
+- **Owner approved D37–D43**, with conditions: D40 safe in-flight handling (M4b); D42 any tool producing correct, suitable evidence while each case still checks its original intent (M8); D43 95 % is provisional, reviewed against the full live evaluation (M8).

@@ -26,7 +26,7 @@
 3. M5b after M4b (shared `agent.py`): trace wiring incl. QA-09/QA-11, degraded answers, usage/cost in RunView, trace UI. Then M8 (Playwright + full live eval) → M9.
 
 ## Blockers / waiting on owner
-- Proposed decisions D37–D43 (`decisions.md`, "Proposed").
+- None. D37–D43 approved 2026-12-02 (D40 safe in-flight handling → M4b; D42 tools rule → M8; D43 95 % provisional, review in M8).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment

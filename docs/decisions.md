@@ -8,6 +8,7 @@
 | P1–P9: product decisions | **Approved** 2026-12-02. See [product-decisions.md](product-decisions.md) |
 | D22–D30: Phase 3 review owner decisions | **Approved** 2026-12-02 (Gemini, progress policy, unified results, engine capabilities, hub UI, evidence reuse, E2E, roadmap, optional scope) |
 | D31–D36: wave 2 (M2/M3) owner decisions | **Approved** 2026-12-02; D34 approved as revised (comparability policy) |
+| D37–D43: wave 2 implementation decisions | **Approved** 2026-12-02 (D40, D42, D43 with conditions) |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -241,17 +242,19 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D35 | **Structured metric–period identifiers** (`<metric_id>:<period label>`) for multi-period comparisons. Metric IDs and period metadata stay machine-readable internally; the UI shows readable labels (e.g. "Snowfall days — 2025") | Column keys + labels; M6 display |
 | D36 | **Numerical grounding is enforced, not only instructed.** Every number, ranking, aggregation and comparison comes from deterministic code. The agent interprets and explains, but never calculates new rankings or numbers. Enforced through the existing structured-output and evidence validation (no extra LLM judge or infrastructure); the live case where Gemini derived a rank itself is rechecked and covered by a regression test | Output validator + regression test (M2 integration) |
 
-### Proposed (awaiting owner)
+### Wave 2 implementation decisions (D37–D43)
 
-| ID | Proposal | Source |
+**Status:** approved by the owner on 2026-12-02, with the conditions noted in each row.
+
+| ID | Decision | Source and conditions |
 |---|---|---|
-| D37 | **A hub rename also creates revision n+1** (architecture §4.3 said a rename changes only the display name). The evidence reuse key carries `(hub_id, revision)`; without the bump, a renamed hub could reuse evidence that shows its old name. Earlier evidence keeps its own snapshot either way. Implemented; reverting is one line in `HubService.update` | M7 agent |
-| D38 | **Display precision per unit:** 3 significant digits for `%/yr` loss rates (e.g. 0.189, 0.00508), registry decimals otherwise; set by the backend (`ResolvedColumn.significant_digits`); stored evidence and CSV keep full precision | M6 agent (QA-07) |
-| D39 | **CSV in long format:** one line per row × metric, readable labels in rows, machine keys only in `# Column` header lines | M6 agent (J8) |
-| D40 | **Deleting a conversation during an in-flight run:** keep the delete; the agent tolerates the missing run (option b) rather than returning 409, which a crashed `running` run would block forever | M4a agent |
-| D41 | **`ErrorCode.SOURCE`** only if M5b finds a path where a source failure ends a whole run; otherwise source failures stay row-level (§5.6) | M5a agent (conditional) |
-| D42 | **Eval readiness:** a case needing an unmerged tool/metric/component is `not_ready` and not run (no cost) unless `--force`; M8 acceptance needs zero `not_ready`. Plus question: may E03/E06/E14 also accept `rank_hubs` (it already produces the correct Denver evidence)? | M8a agent |
-| D43 | **`snowfall_percentage` minimum coverage = 95 %** under D34 (normalized metric rule; per metric in the registry, not universal). Value chosen by the agent; owner to confirm or set | M2 agent |
+| D37 | **A hub rename also creates revision n+1** (architecture §4.3 said a rename changes only the display name). The evidence reuse key carries `(hub_id, revision)`; without the bump, a renamed hub could reuse evidence that shows its old name. Earlier evidence keeps its own snapshot either way. Implemented; reverting is one line in `HubService.update` | M7 agent. **Approved** |
+| D38 | **Display precision per unit:** 3 significant digits for `%/yr` loss rates (e.g. 0.189, 0.00508), registry decimals otherwise; set by the backend (`ResolvedColumn.significant_digits`); stored evidence and CSV keep full precision | M6 agent (QA-07). **Approved** |
+| D39 | **CSV in long format:** one line per row × metric, readable labels in rows, machine keys only in `# Column` header lines | M6 agent (J8). **Approved** |
+| D40 | **Deleting a conversation during an in-flight run:** keep the delete; the agent tolerates the missing run (option b) rather than returning 409, which a crashed `running` run would block forever | M4a agent. **Approved, with safe handling of the in-flight run** (no 500, no orphaned writes; implemented in M4b) |
+| D41 | **`ErrorCode.SOURCE`** only if M5b finds a path where a source failure ends a whole run; otherwise source failures stay row-level (§5.6) | M5a agent. **Approved** (add the code only if needed) |
+| D42 | **Eval readiness:** a case needing an unmerged tool/metric/component is `not_ready` and not run (no cost) unless `--force`; M8 acceptance needs zero `not_ready`. Plus question: may E03/E06/E14 also accept `rank_hubs` (it already produces the correct Denver evidence)? | M8a agent. **Approved on condition that each case still verifies its original intent:** a case accepts any tool that produces correct, suitable evidence (so E03/E06/E14 may also accept `rank_hubs`), while its evidence rules keep checking the intended metric, hubs, period and values. Applied in M8 |
+| D43 | **`snowfall_percentage` minimum coverage = 95 %** under D34 (normalized metric rule; per metric in the registry, not universal). Value chosen by the agent; owner to confirm or set | M2 agent. **Approved with a reservation:** the 95 % value is provisional. Keep the rationale next to the registry entry, report how many hubs it excludes in the full live evaluation (M8), and revisit it if it excludes hubs whose coverage is analytically adequate |
 
 ## Open owner decisions
 
