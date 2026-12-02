@@ -14,7 +14,7 @@
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | **done; awaiting owner review** | `main` | flash-lite (D65 default) 12/16, $0.16, median 3.4 s; 4 failures are model quality (no product defect); hydrogen 14/16 (both failures fixed by D64); E2E 10/10; 757 tests |
-| M9 Delivery | **deployed for cloud QA; submission needs owner approval** | `main` | Render (Frankfurt, Starter 0.5c-512mb, 1 GB disk, auto-deploy off): https://weather-risk-analyst-hr6l.onrender.com, deploy `dep-dc88jbe7bikc738pnnb0` @ 9e80c6c; access token required; gemini-3.6-flash LOW |
+| M9 Delivery | **deployed for cloud QA; submission needs owner approval** | `main` | Render (Frankfurt, Starter 0.5c-512mb, 1 GB disk, auto-deploy off): https://weather-risk-analyst-hr6l.onrender.com, deploy `dep-dc894i59el5s73fh2f9g` @ 85e1d18 (Voice + Alerts); access token required; gemini-3.6-flash LOW |
 
 ## Active work (one row per parallel track)
 - Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.

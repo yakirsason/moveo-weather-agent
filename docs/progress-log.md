@@ -685,3 +685,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Voice** (`3920347`, `e71a8d5`, merge `aecf1a6`): dictation into the question box, never auto-sends, disclosure visible on first use + accessible description. On merge, J9's second-session check raced the fake recognizer (failed 1 of 3); fixed by waiting for the text before Escape (3/3 stable).
 - **Alerts** (`2bb2484`, `e4ebe70`, `710274a`, merge): deterministic rules, snapshots, single-flight check, CLI + API + view; QA fix shows every alert of the latest check in checker order. On merge: settings/import conflicts with M9c resolved (union); the SPA catch-all stays last (`/api/alerts` JSON, `/alerts` HTML with `STATIC_DIR`). **Deployment bug found and fixed:** `backend/alerts.json` was outside the Docker allow-list, so the container had no rules; now copied, with `test_the_image_includes_the_alert_rules`; a container smoke test shows both rules.
 - **Evidence:** strict full check 8/8 (871 tests); `npm run e2e` 15/15 (J1–J8, J7b, J9 ×4, J10).
+
+## 2026-12-02 Cloud deploy with Voice + Alerts
+- **Manual deploy** `dep-dc894i59el5s73fh2f9g` @ `85e1d18` is live. Startup completed with no errors (the alert rules load; an invalid file would stop startup). Health: `gemini-3.6-flash`, key configured, `access: token_required`; `/` and `POST /api/alerts/check` return 401 without the token.
+- **Note:** with a persistent disk, Render stops the old instance before starting the new one, so each deploy has a short gap (a 502 on health during the switch, about 20 s).
