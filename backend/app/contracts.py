@@ -647,3 +647,115 @@ class CreateConversationRequest(BaseModel):
 class MessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=2000)
+
+
+# --------------------------------------------------------------------------- hub management (M7, D26)
+
+
+class CandidateKind(StrEnum):
+    PLACE = "place"  # Open-Meteo Geocoding (GeoNames)
+    ADDRESS = "address"  # US Census Geocoder onelineaddress
+    COORDINATES = "coordinates"  # typed by the user as "lat, lon"
+
+
+class HubCandidate(BaseModel):
+    """A location the user can select when adding or relocating a hub. Never auto-selected when several
+    match; the server re-validates every field it relies on (county, region, timezone) after selection."""
+
+    kind: CandidateKind
+    label: str = Field(min_length=1, max_length=300, description="Full description shown in the list")
+    name: str = Field(min_length=1, max_length=80, description="Suggested hub display name")
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    country_code: str | None = Field(None, max_length=2)
+    admin1: str | None = Field(None, max_length=100, description="State or province")
+    admin2: str | None = Field(None, max_length=100, description="County (as named by the source)")
+    timezone: str | None = Field(None, max_length=64)
+    population: int | None = Field(None, ge=0)
+    source: str = Field(max_length=100)
+    source_id: str | None = Field(None, max_length=64)
+    eligible: bool = True
+    ineligible_reason: str | None = None
+
+
+class ResolveHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=2, max_length=200, description="Place name, street address or 'lat, lon'")
+
+
+class ResolveHubResponse(BaseModel):
+    query: str
+    kind: CandidateKind
+    candidates: list[HubCandidate]
+    selection_required: bool = Field(description="More than one eligible candidate: the user must choose")
+    attribution: list[SourceRef] = Field(default_factory=list)
+
+
+class HubLocation(BaseModel):
+    """The validated location fields of a hub (what a create or relocate would store)."""
+
+    name: str
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    county_fips: FipsCode
+    county_name: str
+    state: str = Field(pattern=r"^[A-Z]{2}$")
+    census_region: Region
+    census_division: str
+    timezone: str
+
+
+class ValidationCheckName(StrEnum):
+    COUNTRY = "country"
+    COUNTY = "county"
+    REGION = "region"
+    TIMEZONE = "timezone"
+    FEMA_RECORD = "fema_record"
+    WEATHER_AVAILABILITY = "weather_availability"
+    DUPLICATE = "duplicate"
+
+
+class ValidationStatus(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    WARNING = "warning"  # does not block activation
+    SKIPPED = "skipped"  # not run because an earlier check failed
+
+
+class ValidationCheck(BaseModel):
+    check: ValidationCheckName
+    status: ValidationStatus
+    detail: str
+
+
+class HubValidation(BaseModel):
+    ok: bool
+    checks: list[ValidationCheck]
+    proposed: HubLocation | None = None
+    attribution: list[SourceRef] = Field(default_factory=list)
+
+
+class ValidateHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: HubCandidate
+    hub_id: HubId | None = Field(None, description="Set when validating a relocation of this hub")
+
+
+class CreateHubRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: HubCandidate
+    name: str | None = Field(None, min_length=1, max_length=80, description="Display name override")
+
+
+class UpdateHubRequest(BaseModel):
+    """Rename (name only) or relocate (candidate, re-validated). Each change creates a new revision."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(None, min_length=1, max_length=80)
+    candidate: HubCandidate | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> UpdateHubRequest:
+        if self.name is None and self.candidate is None:
+            raise ValueError("provide a new name, a new location candidate, or both")
+        return self

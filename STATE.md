@@ -12,7 +12,7 @@
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
 | M6 Presentation + UX (incl. CSV, suggestions) | **done, awaiting review/merge** | `m6-presentation` | Welcome, charts (Recharts 3.11.3), cards, breakdown, sources, states, copy, CSV + parity test, chips, scripted model; QA-04..07, D34/D35 UI; J1-J3 scripted PASS; live J1 sanity $0.019 |
-| M7 Hub management (UI + shared resolver) | todo | — | After M1 |
+| M7 Hub management (UI + shared resolver) | **done** | `main` | Merged 2026-12-02 |
 | M8 Final product evaluation + E2E suite | eval content **merged** (agent B) | `main` | 16 cases in `backend/evals/product_cases.json`, golden values recomputed from research (157 tests); running them waits for M2–M7 |
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 

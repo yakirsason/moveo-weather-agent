@@ -1,19 +1,17 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { ChatView } from './components/ChatView'
+import { HubsView } from './views/HubsView'
 
-type ViewId = 'analyst'
+type ViewId = 'analyst' | 'hubs'
 
-// Navigation shell. M7 adds the hub management view here, e.g.
-//   { id: 'hubs', label: 'Hubs', render: () => <HubsView /> }   (from './views/HubsView')
-// and widens ViewId to 'analyst' | 'hubs'.
-const VIEWS: { id: ViewId; label: string; render: (key: number) => ReactNode }[] = [
-  { id: 'analyst', label: 'Analyst', render: (key) => <ChatView key={key} /> },
+const VIEWS: { id: ViewId; label: string }[] = [
+  { id: 'analyst', label: 'Analyst' },
+  { id: 'hubs', label: 'Hubs' },
 ]
 
 export default function App() {
   const [view, setView] = useState<ViewId>('analyst')
   const [session, setSession] = useState(0) // bumping it starts a new conversation
-  const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0]
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -53,7 +51,13 @@ export default function App() {
           </nav>
         </div>
       </header>
-      <div className="mx-auto max-w-5xl px-6 py-8">{current.render(session)}</div>
+      <div className="mx-auto max-w-5xl px-6 py-8">
+        {/* The analyst view stays mounted so switching to Hubs keeps the conversation. */}
+        <div hidden={view !== 'analyst'}>
+          <ChatView key={session} />
+        </div>
+        {view === 'hubs' && <HubsView />}
+      </div>
     </main>
   )
 }

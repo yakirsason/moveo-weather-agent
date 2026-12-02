@@ -42,6 +42,22 @@ MIGRATIONS: list[str] = [
       key TEXT PRIMARY KEY, source TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL,
       dataset_version TEXT, fetched_at TEXT NOT NULL, fresh_until TEXT);
     """,
+    # ----- hubs (M7, D26): current hub records + append-only revision history. Independent of other
+    # migrations (IF NOT EXISTS), so its position in this list can change when branches are merged.
+    """
+    CREATE TABLE IF NOT EXISTS hubs (
+      id TEXT PRIMARY KEY, revision INTEGER NOT NULL, name TEXT NOT NULL,
+      lat REAL NOT NULL, lon REAL NOT NULL, county_fips TEXT NOT NULL, county_name TEXT NOT NULL,
+      state TEXT NOT NULL, census_region TEXT NOT NULL, census_division TEXT NOT NULL, timezone TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('active', 'archived')),
+      resolution_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS hub_revisions (
+      hub_id TEXT NOT NULL REFERENCES hubs(id), revision INTEGER NOT NULL, name TEXT NOT NULL,
+      lat REAL NOT NULL, lon REAL NOT NULL, county_fips TEXT NOT NULL, county_name TEXT NOT NULL,
+      state TEXT NOT NULL, census_region TEXT NOT NULL, census_division TEXT NOT NULL, timezone TEXT NOT NULL,
+      resolution_json TEXT, created_at TEXT NOT NULL,
+      PRIMARY KEY (hub_id, revision));
+    """,
 ]
 
 
@@ -344,3 +360,202 @@ def cache_put(
             " fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until",
             (key, source, request_json, payload_json, dataset_version, now_iso(), fresh_until),
         )
+
+
+# --------------------------------------------------------------------------- hubs (M7, D26)
+# Owned by the hub-management track. Every action is a fixed number of statements: the registry is held
+# in memory by `hubs.py` and reloaded with one `list_hubs` query after each change.
+
+_HUB_FIELDS = (
+    "id",
+    "revision",
+    "name",
+    "lat",
+    "lon",
+    "county_fips",
+    "county_name",
+    "state",
+    "census_region",
+    "census_division",
+    "timezone",
+    "status",
+    "resolution_json",
+    "created_at",
+    "updated_at",
+)
+_REVISION_FIELDS = (
+    "hub_id",
+    "revision",
+    "name",
+    "lat",
+    "lon",
+    "county_fips",
+    "county_name",
+    "state",
+    "census_region",
+    "census_division",
+    "timezone",
+    "resolution_json",
+    "created_at",
+)
+
+
+@dataclass(frozen=True)
+class HubRow:
+    id: str
+    revision: int
+    name: str
+    lat: float
+    lon: float
+    county_fips: str
+    county_name: str
+    state: str
+    census_region: str
+    census_division: str
+    timezone: str
+    status: str
+    resolution_json: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class HubRevisionRow:
+    hub_id: str
+    revision: int
+    name: str
+    lat: float
+    lon: float
+    county_fips: str
+    county_name: str
+    state: str
+    census_region: str
+    census_division: str
+    timezone: str
+    resolution_json: str | None
+    created_at: str
+
+
+class HubConflictError(RuntimeError):
+    """The hub changed (or does not exist) since the caller read it: optimistic revision check failed."""
+
+
+def _hub_values(row: HubRow) -> tuple:
+    return tuple(getattr(row, f) for f in _HUB_FIELDS)
+
+
+def _revision_values(row: HubRow) -> tuple:
+    return (
+        row.id,
+        row.revision,
+        row.name,
+        row.lat,
+        row.lon,
+        row.county_fips,
+        row.county_name,
+        row.state,
+        row.census_region,
+        row.census_division,
+        row.timezone,
+        row.resolution_json,
+        row.updated_at,
+    )
+
+
+_INSERT_HUB = f"INSERT INTO hubs ({', '.join(_HUB_FIELDS)}) VALUES ({', '.join('?' for _ in _HUB_FIELDS)})"
+_INSERT_REVISION = (
+    f"INSERT INTO hub_revisions ({', '.join(_REVISION_FIELDS)})"
+    f" VALUES ({', '.join('?' for _ in _REVISION_FIELDS)})"
+)
+
+
+def seed_hubs(db_path: Path, rows: list[HubRow]) -> int:
+    """Insert the seed hubs only when the table is empty (first start). Returns the number inserted.
+    Statements: 1 count + 2 batched inserts, in one transaction."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if conn.execute("SELECT COUNT(*) FROM hubs").fetchone()[0]:
+                conn.execute("COMMIT")
+                return 0
+            conn.executemany(_INSERT_HUB, [_hub_values(r) for r in rows])
+            conn.executemany(_INSERT_REVISION, [_revision_values(r) for r in rows])
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    return len(rows)
+
+
+def list_hubs(db_path: Path) -> list[HubRow]:
+    """Every hub (active and archived), one query."""
+    with connect(db_path) as conn:
+        rows = conn.execute(f"SELECT {', '.join(_HUB_FIELDS)} FROM hubs ORDER BY id").fetchall()
+    return [HubRow(**dict(r)) for r in rows]
+
+
+def insert_hub(db_path: Path, row: HubRow) -> None:
+    """Create a hub at its first revision (hub + revision history, one transaction)."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(_INSERT_HUB, _hub_values(row))
+            conn.execute(_INSERT_REVISION, _revision_values(row))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def update_hub(db_path: Path, row: HubRow, *, expected_revision: int) -> None:
+    """Store `row` as the hub's new revision if it is still at `expected_revision` and active."""
+    with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = conn.execute(
+                "UPDATE hubs SET revision = ?, name = ?, lat = ?, lon = ?, county_fips = ?, county_name = ?,"
+                " state = ?, census_region = ?, census_division = ?, timezone = ?, resolution_json = ?,"
+                " updated_at = ? WHERE id = ? AND revision = ? AND status = 'active'",
+                (
+                    row.revision,
+                    row.name,
+                    row.lat,
+                    row.lon,
+                    row.county_fips,
+                    row.county_name,
+                    row.state,
+                    row.census_region,
+                    row.census_division,
+                    row.timezone,
+                    row.resolution_json,
+                    row.updated_at,
+                    row.id,
+                    expected_revision,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise HubConflictError(f"hub {row.id!r} is not active at revision {expected_revision}")
+            conn.execute(_INSERT_REVISION, _revision_values(row))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def archive_hub(db_path: Path, hub_id: str) -> bool:
+    """Mark a hub archived (its revisions and all evidence are untouched). False if it is not active."""
+    with connect(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE hubs SET status = 'archived', updated_at = ? WHERE id = ? AND status = 'active'",
+            (now_iso(), hub_id),
+        )
+        return cursor.rowcount == 1
+
+
+def list_hub_revisions(db_path: Path, hub_id: str) -> list[HubRevisionRow]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"SELECT {', '.join(_REVISION_FIELDS)} FROM hub_revisions WHERE hub_id = ? ORDER BY revision",
+            (hub_id,),
+        ).fetchall()
+    return [HubRevisionRow(**dict(r)) for r in rows]

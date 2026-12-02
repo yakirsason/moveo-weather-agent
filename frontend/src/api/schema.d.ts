@@ -89,17 +89,90 @@ export interface paths {
         /** List Hubs */
         get: operations["list_hubs_api_hubs_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Hub
+         * @description Re-validate the selected candidate on the server, then activate it as revision 1.
+         */
+        post: operations["create_hub_api_hubs_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
+    "/api/hubs/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Hub
+         * @description Location candidates for a place, street address or 'lat, lon'. Never auto-selects.
+         */
+        post: operations["resolve_hub_api_hubs_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hubs/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Hub
+         * @description Run every validation check for a selected candidate; stores nothing.
+         */
+        post: operations["validate_hub_api_hubs_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hubs/{hub_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Archive Hub
+         * @description Archive the hub (never deleted): earlier evidence and revisions are unchanged.
+         */
+        delete: operations["archive_hub_api_hubs__hub_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Hub
+         * @description Rename and/or relocate (re-validated). Each change creates a new revision.
+         */
+        patch: operations["update_hub_api_hubs__hub_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * CandidateKind
+         * @enum {string}
+         */
+        CandidateKind: "place" | "address" | "coordinates";
         /** Cell */
         Cell: {
             coverage?: components["schemas"]["Coverage"] | null;
@@ -165,6 +238,15 @@ export interface components {
         CreateConversationRequest: {
             /** Title */
             title?: string | null;
+        };
+        /** CreateHubRequest */
+        CreateHubRequest: {
+            candidate: components["schemas"]["HubCandidate"];
+            /**
+             * Name
+             * @description Display name override
+             */
+            name?: string | null;
         };
         /**
          * Dimension
@@ -258,6 +340,92 @@ export interface components {
             timezone: string;
         };
         /**
+         * HubCandidate
+         * @description A location the user can select when adding or relocating a hub. Never auto-selected when several
+         *     match; the server re-validates every field it relies on (county, region, timezone) after selection.
+         */
+        HubCandidate: {
+            /**
+             * Admin1
+             * @description State or province
+             */
+            admin1?: string | null;
+            /**
+             * Admin2
+             * @description County (as named by the source)
+             */
+            admin2?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /**
+             * Eligible
+             * @default true
+             */
+            eligible: boolean;
+            /** Ineligible Reason */
+            ineligible_reason?: string | null;
+            kind: components["schemas"]["CandidateKind"];
+            /**
+             * Label
+             * @description Full description shown in the list
+             */
+            label: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /**
+             * Name
+             * @description Suggested hub display name
+             */
+            name: string;
+            /** Population */
+            population?: number | null;
+            /** Source */
+            source: string;
+            /** Source Id */
+            source_id?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /**
+         * HubLocation
+         * @description The validated location fields of a hub (what a create or relocate would store).
+         */
+        HubLocation: {
+            /** Census Division */
+            census_division: string;
+            /**
+             * Census Region
+             * @enum {string}
+             */
+            census_region: "Northeast" | "Midwest" | "South" | "West";
+            /** County Fips */
+            county_fips: string;
+            /** County Name */
+            county_name: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Name */
+            name: string;
+            /** State */
+            state: string;
+            /** Timezone */
+            timezone: string;
+        };
+        /** HubValidation */
+        HubValidation: {
+            /** Attribution */
+            attribution?: components["schemas"]["SourceRef"][];
+            /** Checks */
+            checks: components["schemas"]["ValidationCheck"][];
+            /** Ok */
+            ok: boolean;
+            proposed?: components["schemas"]["HubLocation"] | null;
+        };
+        /**
          * LimitationCode
          * @description Texts live in the Metric Registry (metrics.LIMITATION_TEXT).
          * @enum {string}
@@ -310,6 +478,29 @@ export interface components {
              * Format: date
              */
             start: string;
+        };
+        /** ResolveHubRequest */
+        ResolveHubRequest: {
+            /**
+             * Query
+             * @description Place name, street address or 'lat, lon'
+             */
+            query: string;
+        };
+        /** ResolveHubResponse */
+        ResolveHubResponse: {
+            /** Attribution */
+            attribution?: components["schemas"]["SourceRef"][];
+            /** Candidates */
+            candidates: components["schemas"]["HubCandidate"][];
+            kind: components["schemas"]["CandidateKind"];
+            /** Query */
+            query: string;
+            /**
+             * Selection Required
+             * @description More than one eligible candidate: the user must choose
+             */
+            selection_required: boolean;
         };
         /** ResolvedColumn */
         ResolvedColumn: {
@@ -472,6 +663,15 @@ export interface components {
             events?: components["schemas"]["TraceEvent"][];
             usage?: components["schemas"]["UsageView"] | null;
         };
+        /**
+         * UpdateHubRequest
+         * @description Rename (name only) or relocate (candidate, re-validated). Each change creates a new revision.
+         */
+        UpdateHubRequest: {
+            candidate?: components["schemas"]["HubCandidate"] | null;
+            /** Name */
+            name?: string | null;
+        };
         /** UsageView */
         UsageView: {
             /** Cost Usd */
@@ -494,6 +694,27 @@ export interface components {
              */
             requests: number;
         };
+        /** ValidateHubRequest */
+        ValidateHubRequest: {
+            candidate: components["schemas"]["HubCandidate"];
+            /**
+             * Hub Id
+             * @description Set when validating a relocation of this hub
+             */
+            hub_id?: string | null;
+        };
+        /** ValidationCheck */
+        ValidationCheck: {
+            check: components["schemas"]["ValidationCheckName"];
+            /** Detail */
+            detail: string;
+            status: components["schemas"]["ValidationStatus"];
+        };
+        /**
+         * ValidationCheckName
+         * @enum {string}
+         */
+        ValidationCheckName: "country" | "county" | "region" | "timezone" | "fema_record" | "weather_availability" | "duplicate";
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -507,6 +728,11 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * ValidationStatus
+         * @enum {string}
+         */
+        ValidationStatus: "passed" | "failed" | "warning" | "skipped";
     };
     responses: never;
     parameters: never;
@@ -640,7 +866,9 @@ export interface operations {
     };
     list_hubs_api_hubs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -654,6 +882,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Hub"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_hub_api_hubs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateHubRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hub"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_hub_api_hubs_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveHubRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveHubResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_hub_api_hubs_validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateHubRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubValidation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_hub_api_hubs__hub_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hub_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hub"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_hub_api_hubs__hub_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hub_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateHubRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hub"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
