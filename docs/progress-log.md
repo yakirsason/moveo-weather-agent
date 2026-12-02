@@ -555,3 +555,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - E13: the forbidden pattern `\d+ (snow)? days` matched the required ERA5 lag disclosure "~5 days" (QA-12/D33); the answer correctly refused 1930 and invented no count.
   - E15: the narrative-number rule wants "29" next to Dallas in the prose, but QA-05 tells the model not to restate an exclusion list that a component already shows; the evidence rule (Dallas excluded, reason containing 29) passed.
 - D64 proposed to fix both rules.
+
+## 2026-12-02 D64 + D65: eval rule fixes and flash-lite as the default model
+- **D64:** E13 still forbids every snow-day count and any other "N days", except the ERA5 publication-lag disclosure; E15's Dallas "29" may be shown as a displayed "Not ranked" entry (reason containing 29) instead of prose. Tests: `test_d64_e13_lag_disclosure_passes_but_any_snow_day_count_still_fails`, `test_d64_e15_29_may_be_shown_in_a_displayed_exclusion_instead_of_prose`.
+- **D65 (owner):** default model `google:gemini-3.5-flash-lite` in `config.py` and `.env.example`; tests updated (757 passed). Hydrogen only with explicit approval.
+- **Finding:** the owner's `backend/.env` sets `MODEL_ID=google:gemini-4-hydrogen`, which overrode the default (`/api/health` showed hydrogen). Claude doesn't edit `.env`; until the owner changes it, the server and evaluation runs get `MODEL_ID=google:gemini-3.5-flash-lite` from the process environment, verified at runtime.
+- **Acknowledged:** the final acceptance run on hydrogen ($1.13) followed the D63 option, but should have been checked against the owner's earlier request to use the cheaper model.

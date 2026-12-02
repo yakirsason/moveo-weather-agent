@@ -36,7 +36,7 @@
   },
   "matching_rules": {
     "numbers": "Narrative numbers are never matched as substrings. The answer text is tokenised into numbers: a number is a maximal run of digits (optional thousands commas, optional decimals) that is not glued to a letter, digit, '.' or ',' on its left (regex NUMBER_RE in backend/evals/goldens.py). '20 snow days' yields 20, never 2; 'E07' and 'v1.20' yield nothing.",
-    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth'). sentence_pattern (D63), when present, is a regex (case-insensitive): the number must be stated in a sentence that matches it (e.g. the hub's name). Sentences end at '.', '!' or '?' followed by whitespace, or at a line break; never after 'St.', 'Ft.', 'Mt.' or 'vs.'.",
+    "narrative_numbers": "Each entry {value, tolerance, unit_pattern} is satisfied when some parsed number n has |n - value| <= tolerance (absolute, in the stated unit) and unit_pattern matches immediately after n (case-insensitive, leading whitespace allowed). An empty unit_pattern accepts any following text. alt_pattern, when present, is a digit-free wording that also satisfies the entry (e.g. 'fifth'). sentence_pattern (D63), when present, is a regex (case-insensitive): the number must be stated in a sentence that matches it (e.g. the hub's name). Sentences end at '.', '!' or '?' followed by whitespace, or at a line break; never after 'St.', 'Ft.', 'Mt.' or 'vs.'. satisfied_by_displayed_exclusion (D64), when present, is a hub id: the entry is also satisfied when a displayed component of the run lists that hub as excluded ('Not ranked') with the value in its reason, so the number is visible to the user without being restated in prose (QA-05).",
     "narrative_tolerance": "Narrative tolerances allow display rounding only: 0 for counts, ranks and years; 0.05 for a value shown with at least one decimal (9.315 % may be written 9.3 or 9.32, not 9.4).",
     "narrative_basis": "basis 'metric': value is the full-precision golden recomputed from research (hub_id/metric_id/period); 'rank': competition rank recomputed from research; 'literal': a fixed fact stated in note (a year from the prompt or clock, the ERA5 start year).",
     "regexes": "required_mentions, forbidden_patterns and global_forbidden_patterns are Python regexes matched case-insensitively against the text_scope. required_mentions never test a number (digits appear only in names such as ERA5 and in regex quantifiers); every numeric expectation is a narrative_numbers entry.",
@@ -1070,11 +1070,14 @@
         ],
         "forbidden_patterns": [
           "\\d+(?:\\.\\d+)?\\s*%",
-          "\\b\\d+\\s+(?:snow(?:fall)?[- ]?)?days\\b",
+          "\\b\\d+\\s+snow(?:fall)?[- ]?days?\\b",
+          "\\b\\d+\\s+days?\\s+(?:of|with)\\s+snow",
+          "(?<!lag of )(?<!delay of )\\b\\d+\\s+days?\\b(?![^.\\n]{0,80}\\b(?:lag|delay|publication|published)\\b)",
           "\\d+(?:\\.\\d+)?\\s*cm\\b"
         ],
         "notes": [
-          "The ERA5 archive starts on 1940-01-01; the registry rejects earlier periods (ModelRetry). The agent explains the availability and gives no snow-day number."
+          "The ERA5 archive starts on 1940-01-01; the registry rejects earlier periods (ModelRetry). The agent explains the availability and gives no snow-day number.",
+          "D64: the ERA5 publication-lag disclosure (e.g. 'the most recent ~5 days due to publication lag', QA-12/D33) is not a snow-day count; every snow-day count and any other 'N days' stay forbidden."
         ]
       }
     },
@@ -1278,7 +1281,8 @@
             "tolerance": 0,
             "unit_pattern": "",
             "note": "Dallas 2025 freezing days, the near-threshold exclusion, stated in a sentence that names Dallas (D63).",
-            "sentence_pattern": "\\bdallas\\b"
+            "sentence_pattern": "\\bdallas\\b",
+            "satisfied_by_displayed_exclusion": "dallas"
           }
         ],
         "forbidden_patterns": [],
@@ -1286,7 +1290,8 @@
           "Deterministic filter: freezing_days (temperature_2m_min < 0 C, ERA5, 2025) > 30 keeps St. Louis 82, Denver 110, Chicago 104, Minneapolis 134 and Detroit 113.",
           "Survivors ranked by the aggregate building-loss index: St. Louis 0.1419 > Denver 0.1355 > Chicago 0.1219 > Minneapolis 0.0894 > Detroit 0.0749 %/yr.",
           "Dallas (29) is the near-threshold exclusion and must be named with its reason; Houston (13) and Miami (0) are also excluded and must appear in Matrix.excluded.",
-          "D63: the narrative check is that Dallas and the number 29 appear in the same sentence (any wording, e.g. 'Dallas (29)', 'Dallas had 29 freezing days', 'Dallas, Houston and Miami recorded 29, 13 and 0 freezing days'); the excluded rule separately requires Dallas in Matrix.excluded with a reason containing 29."
+          "D63: the narrative check is that Dallas and the number 29 appear in the same sentence (any wording, e.g. 'Dallas (29)', 'Dallas had 29 freezing days', 'Dallas, Houston and Miami recorded 29, 13 and 0 freezing days'); the excluded rule separately requires Dallas in Matrix.excluded with a reason containing 29.",
+          "D64 (QA-05): Dallas's 29 may be shown in a displayed component's 'Not ranked' entry for Dallas (reason containing 29) instead of being restated in prose; it must be visible in one of the two."
         ]
       }
     },

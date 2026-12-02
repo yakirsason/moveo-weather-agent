@@ -25,11 +25,11 @@
 3. Owner review. M9 on hold until the owner's full approval.
 
 ## Blockers / waiting on owner
-- None. Spending cap raised by the owner; D61 approved (2026-12-02).
+- Owner: change `MODEL_ID` in `backend/.env` to `google:gemini-3.5-flash-lite` (or delete the line) so the default applies without a process override.
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** product `google:gemini-4-hydrogen` (verified live); development/evaluation `google:gemini-3.5-flash-lite` via `MODEL_ID` (D62; compat 4/4, $0.003). Prices centralised in `config.MODEL_PRICES` ($1.50 in / $7.50 out per 1M).
+- **Model:** default `google:gemini-3.5-flash-lite` (D65). Hydrogen only with the owner's explicit approval. The owner's `backend/.env` still sets `MODEL_ID=google:gemini-4-hydrogen` (owner to change); until then servers and runs pass `MODEL_ID=google:gemini-3.5-flash-lite` in the process environment.
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
 - **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.

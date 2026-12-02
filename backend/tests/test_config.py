@@ -34,7 +34,7 @@ def test_process_env_overrides_file_and_defaults(tmp_path):
 
 def test_defaults_without_env_file(tmp_path):
     s = load_settings({}, env_file=tmp_path / "missing.env")
-    assert s.model_id == "google:gemini-4-hydrogen"
+    assert s.model_id == "google:gemini-3.5-flash-lite"
     assert not s.api_key_configured
     assert s.thinking_level is None
 

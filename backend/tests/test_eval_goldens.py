@@ -58,7 +58,8 @@ COUNT_METRICS = {"snowfall_days", "freezing_days"}
 EXPECTED_FOLLOWS = {"E05": "E04", "E06": "E03", "E08": "E07", "E14": "E03"}
 COMPONENT_TYPES = {"table", "bar_chart", "line_chart", "metric_cards", "breakdown"}
 NARRATIVE_KEYS = {"basis", "hub_id", "metric_id", "hazard", "category", "period", "value", "tolerance",
-                  "unit_pattern", "alt_pattern", "sentence_pattern", "note"}  # fmt: skip
+                  "unit_pattern", "alt_pattern", "sentence_pattern", "satisfied_by_displayed_exclusion",
+                  "note"}  # fmt: skip
 VALUE_SPECS = [(c["id"], i, v) for c in CASES for i, v in enumerate(goldens.iter_value_specs(c["expect"]))]
 # (case id, ordered_hubs, ordered_by): the single ordering and every metric-dependent one.
 ORDERED = [(c["id"], c["expect"]["ordered_hubs"], c["expect"]["ordered_by"]) for c in CASES

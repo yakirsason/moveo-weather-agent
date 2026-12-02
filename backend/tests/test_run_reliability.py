@@ -278,14 +278,14 @@ def test_trace_shows_arguments_tokens_durations_and_usage(tmp_path):
 def test_usage_cost_comes_from_the_price_table(tmp_path, monkeypatch):
     """A priced model id gets an estimated cost (usage.py); kept in the trace only (D44)."""
     monkeypatch.setattr(agent, "build_model", lambda settings: model_from(rank_then_answer))
-    settings = Settings(db_path=tmp_path / "app.db", today_override=TODAY)  # google:gemini-4-hydrogen
+    settings = Settings(db_path=tmp_path / "app.db", today_override=TODAY)  # D65 default model
     with TestClient(create_app(settings, transport=httpx.MockTransport(sources()))) as client:
         monkeypatch.setattr(agent, "build_model_settings", lambda s: None)
         view = ask(client, new_conversation(client), "Which hubs are most at risk?")
     usage = view["trace"]["usage"]
-    assert usage["model_id"] == "google:gemini-4-hydrogen"
+    assert usage["model_id"] == "google:gemini-3.5-flash-lite"
     assert usage["cost_usd"] == pytest.approx(
-        (usage["input_tokens"] * 1.5 + usage["output_tokens"] * 7.5) / 1_000_000
+        (usage["input_tokens"] * 0.3 + usage["output_tokens"] * 2.5) / 1_000_000
     )
 
 

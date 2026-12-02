@@ -24,7 +24,7 @@ ThinkingLevel = Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"]
 class Settings(BaseModel):
     """All runtime configuration. Every limit is configurable (D21, A6)."""
 
-    model_id: str = "google:gemini-4-hydrogen"
+    model_id: str = "google:gemini-3.5-flash-lite"  # D65: owner default (cost)
     google_api_key: SecretStr | None = None
     thinking_level: ThinkingLevel | None = None  # None = model default
     model_max_retries: int = Field(2, ge=0)
@@ -72,7 +72,7 @@ MODEL_PRICES: Mapping[str, ModelPrice] = {
     "gemini-4-hydrogen": ModelPrice(
         input_per_mtok=Decimal("1.5"), output_per_mtok=Decimal("7.5"), cache_read_per_mtok=Decimal("0.075")
     ),
-    # D62: development and evaluation model (the product default stays gemini-4-hydrogen)
+    # D65: the application default model
     "gemini-3.5-flash-lite": ModelPrice(
         input_per_mtok=Decimal("0.3"), output_per_mtok=Decimal("2.5"), cache_read_per_mtok=Decimal("0.03")
     ),

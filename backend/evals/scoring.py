@@ -846,11 +846,29 @@ def _rule_text(expect: Spec, ctx: ScoreContext, obs: TurnObservation) -> list[Ru
     for spec in expect.get("narrative_numbers", []):
         name = f"narrative number {_fmt(spec['value'])} /{spec['unit_pattern']}/"
         ok = narrative_number_satisfied(dict(spec), text)
-        numbers = [_fmt(n) for n, _ in parse_numbers(text)]
-        results.append(
-            RuleResult(name, PASS if ok else FAIL, "" if ok else f"numbers in text: {numbers[:20]}")
-        )
+        detail = ""
+        if not ok and spec.get("satisfied_by_displayed_exclusion"):
+            # D64 (QA-05): the number may be shown in a displayed component instead of being restated in
+            # prose, but only as a visible "not ranked" entry for that hub whose reason carries the value.
+            shown = _displayed_exclusion_with_value(
+                obs, spec["satisfied_by_displayed_exclusion"], spec["value"]
+            )
+            ok, detail = shown is not None, f"shown in component {shown}" if shown else ""
+        if not ok:
+            detail = f"numbers in text: {[_fmt(n) for n, _ in parse_numbers(text)][:20]}"
+        results.append(RuleResult(name, PASS if ok else FAIL, detail))
     return results
+
+
+def _displayed_exclusion_with_value(obs: TurnObservation, hub_id: str, value: float) -> str | None:
+    """The evidence id of a displayed component that lists `hub_id` as excluded with `value` in its reason."""
+    if obs.run_view is None:
+        return None
+    for component in obs.run_view.components:
+        for exclusion in component.excluded:
+            if exclusion.hub_id == hub_id and any(n == value for n, _ in parse_numbers(exclusion.reason)):
+                return component.evidence_id
+    return None
 
 
 def _rule_forbidden_hubs(expect: Spec, obs: TurnObservation) -> list[RuleResult]:

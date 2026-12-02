@@ -15,7 +15,9 @@
 | D57–D60: M5b implementation decisions | **Approved** 2026-12-02 |
 | D61: D43 revision (≥95 % or identical observed days) | **Approved** 2026-12-02 |
 | D62: development/evaluation model gemini-3.5-flash-lite; product stays hydrogen | **Approved** 2026-12-02 |
-| D63: eval rules aligned to D42/D50; final acceptance 16 cases × 1 on hydrogen | **Approved** 2026-12-02 |
+| D63: eval rules aligned to D42/D50; final acceptance 16 cases × 1 on hydrogen | **Approved** 2026-12-02 (hydrogen part superseded by D65) |
+| D64: E13/E15 rules aligned to QA-12/QA-05 | **Approved** 2026-12-02 |
+| D65: default model gemini-3.5-flash-lite; no hydrogen without explicit approval | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -334,11 +336,14 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 |---|---|---|
 | D63 | **Eval matching rules follow the decisions approved after they were written:** E11 allows hazard shares that are present in the evidence (D50); E03/E06 require the percentage, while the snow-day count is checked only when it appears (D42 intent); E15 checks that Dallas and 29 appear together, not a fixed phrase. Prompts and golden values are unchanged. **The final acceptance evaluation runs all 16 cases once on `gemini-4-hydrogen`** (the product model; amends D62's "5–6 key cases"); development and regression runs stay on flash-lite | `backend/evals/product_cases.json` rules; final run with `--repeats 1` on hydrogen |
 
-### Proposed (awaiting owner)
+### D64 and D65: final evaluation rules and the default model
 
-| ID | Proposal | Source |
+**Approved** by the owner on 2026-12-02.
+
+| ID | Decision | Source |
 |---|---|---|
 | D64 | **Two eval rules conflict with approved behaviour; align them:** E13's forbidden "N days" pattern must not match the ERA5 publication-lag disclosure (forbid only a snow-day count for the requested 1930 period); E15's "29 next to Dallas" narrative check becomes optional when a component shows Dallas as not ranked with a reason containing 29 (QA-05: no restating component content). Then rerun only E13 and E15 on hydrogen (about $0.10) | Orchestrator (final acceptance) |
+| D65 | **The application default model is `google:gemini-3.5-flash-lite`** (owner, cost). It supersedes D22's model choice and the hydrogen parts of D62/D63: development, QA, evaluation and the product all use flash-lite. **No switch back to `gemini-4-hydrogen` without the owner's explicit approval.** Before any live call, the runtime model id is verified (`/api/health` and the model name in model_request events). M9 stays on hold | Owner |
 
 ## Open owner decisions
 

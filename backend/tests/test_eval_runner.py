@@ -1065,3 +1065,55 @@ def test_d63_e15_needs_dallas_and_29_in_one_sentence(text: str) -> None:
     assert statuses(score_turn(e15, observe({}, text=split), ctx()), "narrative number 29") == {FAIL}
     absent = "Dallas, Houston and Miami are excluded."
     assert statuses(score_turn(e15, observe({}, text=absent), ctx()), "narrative number 29") == {FAIL}
+
+
+# ------------------------------------------------------------------------------------------ D64 rule fixes
+
+
+E13_LIVE_HYDROGEN = (
+    "Snow days for Denver are unavailable for 1930 because the historical weather dataset begins on "
+    "January 1, 1940. If you would like to analyze Denver's snow days, you can request any period from "
+    "January 1, 1940 onward (excluding the most recent ~5 days due to publication lag)."
+)
+
+
+def test_d64_e13_lag_disclosure_passes_but_any_snow_day_count_still_fails() -> None:
+    """D64: the live hydrogen E13 answer (ERA5 lag disclosure, QA-12) passes; snow-day counts still fail."""
+    e13 = CASES["E13"]
+    assert statuses(score_turn(e13, observe({}, text=E13_LIVE_HYDROGEN), ctx()), "forbidden") == {PASS}
+    for bad in (
+        "Denver had 45 snow days in 1930.",
+        "Denver had 45 snowfall days in 1930.",
+        "In 1930 Denver recorded 45 days of snow.",
+        "There were 45 days with snow in Denver that year.",
+        "Denver had 45 days in 1930 with measurable snowfall.",
+    ):
+        assert FAIL in statuses(score_turn(e13, observe({}, text=bad), ctx()), "forbidden"), bad
+    lag_variants = (
+        "Data lags by about 5 days because of publication delay.",
+        "The last 5 days are not yet published.",
+        "ERA5 has a publication lag of 5 days.",
+    )
+    for ok in lag_variants:
+        assert statuses(score_turn(e13, observe({}, text=ok), ctx()), "forbidden") == {PASS}, ok
+
+
+def test_d64_e15_29_may_be_shown_in_a_displayed_exclusion_instead_of_prose() -> None:
+    """D64 (QA-05): Dallas's 29 shown as a visible 'Not ranked' entry satisfies the narrative number;
+    evidence that is not displayed, or a displayed reason with another value, still fails."""
+    e15 = CASES["E15"]
+    survivors = {h: v for h, v in golden_values("E15").items() if h in e15["expect"]["ordered_hubs"]}
+    reasons = {
+        "dallas": "29 freezing days, not > 30",
+        "houston": "13 freezing days, not > 30",
+        "miami": "0 freezing days, not > 30",
+    }
+    filtered = ranking(survivors, excluded=reasons)
+    text = "Dallas, Houston and Miami missed the freezing-days threshold and are excluded from the ranking."
+    shown = observe({"E1": filtered}, text=text, components=[TableComponent(evidence_id="E1")])
+    assert statuses(score_turn(e15, shown, ctx()), "narrative number 29") == {PASS}
+    not_displayed = observe({"E1": filtered}, text=text, components=[])
+    assert statuses(score_turn(e15, not_displayed, ctx()), "narrative number 29") == {FAIL}
+    wrong = ranking(survivors, excluded={**reasons, "dallas": "28 freezing days, not > 30"})
+    wrong_shown = observe({"E1": wrong}, text=text, components=[TableComponent(evidence_id="E1")])
+    assert statuses(score_turn(e15, wrong_shown, ctx()), "narrative number 29") == {FAIL}
