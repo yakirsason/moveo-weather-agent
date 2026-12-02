@@ -10,11 +10,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useEffect, useRef, useState } from 'react'
 import type { Cell, ResolvedColumn, ResolvedTable } from '../api/client'
 import { columnText, componentTitle, isTimeSeries, labelsNeedPeriod, niceTicks } from '../display'
 import { formatCell, formatCoverage, formatTick, isIncompleteCoverage, plotValue } from '../format'
 
 type Datum = { label: string; [seriesKey: string]: number | string | null }
+
+/** Below this chart width the tooltip is pinned to the chart's left edge (phones). */
+const NARROW_CHART_PX = 480
+const TIP_INSET = 4
 
 // Design tokens (index.css). One series is drawn in the accent; several use the categorical slots, which
 // contain no warm hue because warm means risk or a problem.
@@ -27,6 +32,28 @@ const BASELINE = 'var(--color-line-strong)'
  * (never 0), and labels/tooltips use the shared formatter. One axis: the backend only puts columns with
  * the same unit and dimension into one chart. Axis ticks are round scale marks, not evidence values. */
 export function MatrixChart({ component }: { component: ResolvedTable }) {
+  // Tooltip on small screens (M12, D74): it must stay inside the chart. Narrow charts pin it to the chart's
+  // left edge with the chart's width as its limit (long series names wrap; values never break); a tap
+  // outside the chart dismisses it (touch has no mouse-leave).
+  const box = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const [dismissed, setDismissed] = useState(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setDismissed(true)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [])
+  const narrow = width > 0 && width < NARROW_CHART_PX
+
   const series = (component.series ?? []).slice(0, SERIES.length)
   const columns = new Map(component.columns.map((c) => [c.key, c]))
   const first = series[0] ? columns.get(series[0].column_key) : undefined
@@ -127,10 +154,14 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
           : { fill: 'var(--color-subtle)', fillOpacity: 0.8, stroke: 'none' }
       }
       isAnimationActive={false}
+      active={dismissed ? false : undefined}
+      allowEscapeViewBox={{ x: false, y: false }}
+      position={narrow ? { x: TIP_INSET } : undefined}
+      wrapperStyle={{ maxWidth: `calc(100% - ${2 * TIP_INSET}px)`, zIndex: 10 }}
       content={({ active, label }) => {
         if (!active || label == null) return null
         return (
-          <div className="min-w-40 rounded-control bg-tip px-3 py-2 text-caption text-white shadow-pop">
+          <div className="max-w-full min-w-40 rounded-control bg-tip px-3 py-2 text-caption text-white shadow-pop">
             <p className="mb-1 text-white/70">{String(label)}</p>
             {series.map((s, i) => {
               const cell = cells.get(`${s.key}\u0000${String(label)}`)
@@ -146,9 +177,11 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
                     />
                   )}
                   {series.length > 1 && (
-                    <span className="text-white/80">{seriesLabel(s.key, s.label)}</span>
+                    <span className="min-w-0 break-words text-white/80">
+                      {seriesLabel(s.key, s.label)}
+                    </span>
                   )}
-                  <span className="ml-auto text-meta font-medium tabular-nums">
+                  <span className="ml-auto shrink-0 text-meta font-medium whitespace-nowrap tabular-nums">
                     {formatCell(cell, col)} {cell.value != null ? col.unit : ''}
                   </span>
                   {coverage && (
@@ -232,10 +265,17 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
   const height = horizontal ? labels.length * rowHeight + 40 : manyLabels ? 320 : 256
 
   return (
-    <div className="px-2 pt-1 pb-3">
+    <div
+      ref={box}
+      className="px-2 pt-1 pb-3"
+      onPointerDown={() => setDismissed(false)}
+      onPointerMove={() => setDismissed(false)}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-2 pb-1">
         <span className="text-caption text-muted">{first.unit}</span>
-        {series.length > 1 && (
+        {/* A single-hub line chart names its hub here too (time series are one series per hub, labelled with
+            the hub's name); otherwise only a table, if any, would say which hub the line is. */}
+        {(series.length > 1 || component.type === 'line_chart') && (
           <ul
             className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-ink-2"
             aria-label="Legend"

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Equal } from 'lucide-react'
 import { api, isNetworkError } from './api/client'
 import { ChatView } from './components/ChatView'
+import { Icon } from './components/Icon'
 import {
   ConversationSidebar,
   type ConversationList,
@@ -9,12 +11,13 @@ import {
 import { AlertsView } from './views/AlertsView'
 import { HubsView } from './views/HubsView'
 
-// Layout (M4b, ui-design.md): a Linear-style navigation column (product, "New analysis", views, conversations)
-// beside one workspace. Below `md` the column becomes a drawer opened from a slim top bar.
+// Layout (M4b, ui-design.md; M12 D74): a navigation column (product, views, recents, "New analysis") beside one
+// workspace. Below `md` the column becomes a push drawer opened from a floating menu button.
 
 /** `key` remounts the chat workspace (new analysis or a resumed conversation); a conversation created by the
- * first question only updates `id`, so the pending answer stays on screen. */
-type Session = { key: number; id: string | null; resume: string | null }
+ * first question only updates `id`, so the pending answer stays on screen. `focus`: "New analysis" puts the
+ * cursor in the question box (keyboard users do not have to tab past the conversation list). */
+type Session = { key: number; id: string | null; resume: string | null; focus?: boolean }
 
 // The open conversation survives a reload (per-browser convenience; the conversations themselves live on the
 // server). Storage can be unavailable (private mode): then a reload starts a new analysis.
@@ -47,6 +50,31 @@ export default function App() {
   const [session, setSession] = useState<Session>(initialSession)
   const [list, setList] = useState<ConversationList>({ state: 'loading' })
   const [drawer, setDrawer] = useState(false)
+  const drawerRef = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+
+  // While the drawer is open: the page behind does not scroll, Escape closes it, focus moves into it and
+  // returns to the menu button when it closes.
+  useEffect(() => {
+    if (!drawer) {
+      if (wasOpen.current) menuButton.current?.focus()
+      wasOpen.current = false
+      return
+    }
+    wasOpen.current = true
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    drawerRef.current?.querySelector<HTMLElement>('button')?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawer(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = overflow
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [drawer])
 
   const refresh = useCallback(() => {
     api
@@ -71,8 +99,8 @@ export default function App() {
     [],
   )
 
-  function open(id: string | null) {
-    setSession((s) => ({ key: s.key + 1, id, resume: id }))
+  function open(id: string | null, focus = false) {
+    setSession((s) => ({ key: s.key + 1, id, resume: id, focus }))
     setView('analyst')
     setDrawer(false)
   }
@@ -100,7 +128,7 @@ export default function App() {
       list={list}
       activeId={session.id}
       onSelect={(id) => (id === session.id ? show('analyst') : open(id))}
-      onNew={() => open(null)}
+      onNew={() => open(null, true)}
       onRename={rename}
       onDelete={remove}
       onRetry={() => {
@@ -110,57 +138,108 @@ export default function App() {
     />
   )
 
+  // Floating header subtitle (phones): the open conversation's title, else what the view shows.
+  const current = list.state === 'ready' ? list.items.find((c) => c.id === session.id) : undefined
+  const subtitle =
+    view === 'hubs'
+      ? 'Distribution hubs'
+      : view === 'alerts'
+        ? 'Alerts'
+        : (current?.title ?? 'Distribution network risk')
+  // Phones: the push drawer moves the workspace (and its floating header) right by the drawer's width.
+  const pushed = drawer ? 'max-md:translate-x-[min(82vw,20rem)]' : ''
+
   return (
-    <div className="min-h-screen bg-page text-ink md:flex">
+    // Full-height column (dynamic viewport height, so the iOS address bar never hides the bottom), so the
+    // Analyst composer can sit at the bottom even when the conversation is short (M12, D74). Side insets keep
+    // content clear of the notch in landscape.
+    <div className="flex min-h-dvh flex-col overflow-x-clip bg-subtle pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-ink md:flex-row md:bg-page">
       <aside className="hidden w-64 shrink-0 border-r border-line bg-subtle md:block">
-        <div className="sticky top-0 h-screen">{sidebar}</div>
+        <div className="sticky top-0 h-dvh">{sidebar}</div>
       </aside>
-      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5 md:hidden">
+
+      {/* Phones (M12, D74): a push drawer. It lies under the workspace, which slides right as a rounded card
+          that stays partly visible; tapping that edge (or Escape) closes it. Closed, it is inert and hidden
+          from assistive technology. Transform-only animation; instant with reduced motion. */}
+      <div
+        ref={drawerRef}
+        role={drawer ? 'dialog' : undefined}
+        aria-modal={drawer ? true : undefined}
+        aria-label="Navigation"
+        aria-hidden={drawer ? undefined : true}
+        inert={!drawer}
+        className={`fixed inset-y-0 left-0 z-0 w-[min(82vw,20rem)] bg-subtle transition-[visibility] duration-300 md:hidden ${
+          drawer ? 'visible' : 'invisible'
+        }`}
+      >
+        {sidebar}
+      </div>
+
+      {/* Floating header (phones): a round menu button and a title pill over the content. */}
+      <div
+        className={`fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-30 flex items-center gap-2 transition-transform duration-300 ease-out md:hidden ${pushed}`}
+      >
         <button
+          ref={menuButton}
           type="button"
           onClick={() => setDrawer(true)}
-          aria-label="Open navigation and conversations"
+          aria-label="Open navigation"
           aria-expanded={drawer}
-          className="rounded-control border border-line-strong px-2 py-1 text-body text-ink-2 hover:bg-subtle"
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${FLOAT} text-ink-2`}
         >
-          Menu
+          <Icon icon={Equal} />
         </button>
-        <p className="text-body font-semibold tracking-tight text-ink">AI Weather Risk Analyst</p>
-      </header>
-      {drawer && (
-        <div
-          className="fixed inset-0 z-30 md:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation"
-        >
-          <button
-            type="button"
-            aria-label="Close navigation"
-            onClick={() => setDrawer(false)}
-            className="absolute inset-0 bg-ink/30"
-          />
-          <div className="absolute inset-y-0 left-0 w-72 max-w-[85%] border-r border-line bg-subtle shadow-pop">
-            {sidebar}
-          </div>
+        <div className={`min-w-0 rounded-full px-4 py-1.5 text-center ${FLOAT}`}>
+          <p className="truncate text-body leading-tight font-semibold text-ink">
+            AI Weather Risk Analyst
+          </p>
+          <p dir="auto" className="truncate text-caption leading-tight text-muted">
+            {subtitle}
+          </p>
         </div>
-      )}
-      <main className="min-w-0 flex-1">
-        <div className="mx-auto max-w-4xl px-4 py-6 md:px-8 md:py-8">
-          {/* The analyst view stays mounted so switching to Hubs keeps the conversation. */}
-          <div hidden={view !== 'analyst'}>
+      </div>
+
+      <main
+        className={`relative z-10 flex min-h-dvh min-w-0 flex-1 flex-col bg-page transition-[transform,border-radius] duration-300 ease-out md:min-h-0 ${pushed} ${
+          drawer ? 'max-md:rounded-[1.75rem] max-md:shadow-pop' : ''
+        }`}
+      >
+        <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-[calc(max(0.75rem,env(safe-area-inset-top))+4rem)] md:px-8 md:pt-8">
+          {/* The analyst view stays mounted so switching to Hubs keeps the conversation. Its composer adds
+              its own bottom space; Hubs and Alerts get bottom padding here. */}
+          <div hidden={view !== 'analyst'} className="flex flex-1 flex-col">
             <ChatView
               key={session.key}
               initialConversationId={session.resume}
+              focusComposer={session.focus}
               onConversationCreated={(id) => setSession((s) => ({ ...s, id }))}
               onActivity={refresh}
               onMissing={startNew}
             />
           </div>
-          {view === 'hubs' && <HubsView />}
-          {view === 'alerts' && <AlertsView />}
+          {view === 'hubs' && (
+            <div className="pb-8">
+              <HubsView />
+            </div>
+          )}
+          {view === 'alerts' && (
+            <div className="pb-8">
+              <AlertsView />
+            </div>
+          )}
         </div>
       </main>
+      {drawer && (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setDrawer(false)}
+          className="fixed inset-y-0 right-0 left-[min(82vw,20rem)] z-40 rounded-l-[1.75rem] md:hidden"
+        />
+      )}
     </div>
   )
 }
+
+/** Floating controls over the content (phones): translucent with blur, a soft border and shadow. */
+const FLOAT = 'border border-line bg-surface/80 shadow-panel backdrop-blur-md'

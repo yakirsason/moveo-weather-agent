@@ -1,4 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { ArrowDown, ArrowUp, LoaderCircle, Mic } from 'lucide-react'
 import { api, ApiError, isNetworkError, type RunView } from '../api/client'
 import {
   createDictation,
@@ -10,6 +19,7 @@ import {
 } from '../speech'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
+import { Icon } from './Icon'
 
 type Turn = {
   id: string
@@ -26,12 +36,58 @@ function Pending({ startedAt }: { startedAt: number }) {
     return () => window.clearInterval(t)
   }, [])
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
+  // The live region announces "Analyzing…" once; the ticking counter is visual only (otherwise a screen
+  // reader would announce every second).
   return (
     <p className="flex items-center gap-2 text-meta text-muted" role="status" aria-live="polite">
-      <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent" />
-      Analyzing… {seconds} s
+      <span
+        aria-hidden="true"
+        className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent"
+      />
+      Analyzing…
+      <span aria-hidden="true" className="tabular-nums">
+        {' '}
+        {seconds} s
+      </span>
     </p>
   )
+}
+
+/** Within this distance of the page end (px) the reader is back to following the conversation. */
+const NEAR_END_PX = 160
+
+/** Round icon buttons inside the composer (a larger hit area on touch screens). */
+const ROUND =
+  'flex h-9 w-9 shrink-0 items-center justify-center rounded-full disabled:opacity-60 pointer-coarse:h-10 pointer-coarse:w-10'
+
+/** Would this one-line text fit in the question box with the buttons beside it (the collapsed layout)?
+ * Measured from the box and the buttons themselves, so the answer is the same in either layout (in the
+ * expanded one the buttons' row is stretched to the full width). */
+function fitsBesideControls(
+  el: HTMLTextAreaElement,
+  text: string,
+  controls: HTMLElement | null,
+): boolean {
+  const box = el.parentElement
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!box || !ctx) return false
+  const style = getComputedStyle(el)
+  const boxStyle = getComputedStyle(box)
+  ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  const buttons = [...(controls?.children ?? [])].filter((b) => b.getClientRects().length > 0)
+  const buttonsWidth = buttons.length
+    ? buttons[buttons.length - 1].getBoundingClientRect().right -
+      buttons[0].getBoundingClientRect().left
+    : 0
+  const room =
+    box.clientWidth -
+    parseFloat(boxStyle.paddingLeft) -
+    parseFloat(boxStyle.paddingRight) -
+    buttonsWidth -
+    parseFloat(style.paddingLeft) -
+    parseFloat(style.paddingRight) -
+    12 // the gap beside the buttons, and a safety margin
+  return ctx.measureText(text).width < room
 }
 
 /** The question box limit (characters); dictated text is capped at it too. */
@@ -39,25 +95,6 @@ const MAX_QUESTION = 2000
 
 /** Mouse tooltip of the mic button; the disclosure is also its accessible description and first status. */
 const VOICE_TIP = `Dictate your question, review it, then press Ask. ${SPEECH_DISCLOSURE}`
-
-function MicIcon() {
-  return (
-    <svg
-      width={16}
-      height={16}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="6" y="1.75" width="4" height="7.5" rx="2" />
-      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25" />
-    </svg>
-  )
-}
 
 type Props = {
   /** Resume this conversation (its RunViews are loaded once on mount); null starts a new one. */
@@ -68,6 +105,8 @@ type Props = {
   onActivity?: () => void
   /** The conversation to resume no longer exists (deleted elsewhere): start a new analysis instead. */
   onMissing?: () => void
+  /** Put the cursor in the question box on mount ("New analysis"). */
+  focusComposer?: boolean
 }
 
 type Loading = { state: 'idle' } | { state: 'loading' } | { state: 'error'; message: string }
@@ -88,6 +127,7 @@ export function ChatView({
   onConversationCreated,
   onActivity,
   onMissing,
+  focusComposer = false,
 }: Props) {
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId)
   const [turns, setTurns] = useState<Turn[]>([])
@@ -96,7 +136,10 @@ export function ChatView({
   )
   const [attempt, setAttempt] = useState(0)
   const [draft, setDraft] = useState('')
-  const latest = useRef<HTMLElement>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const composerBox = useRef<HTMLDivElement>(null)
+  const composerControls = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState(false)
   const pending = turns.some((t) => !t.run && !t.error)
 
   // Voice input (M10, D70 V1): dictation into the question box, never an automatic send. The mic button is
@@ -176,15 +219,92 @@ export function ChatView({
     }
   }, [initialConversationId, attempt, onMissing])
 
-  // Follow the conversation: when a question is added (or a conversation is resumed), bring the latest turn's
-  // start into view, so the question and the "Analyzing" indicator are never hidden behind the sticky input.
-  // The answer then grows below the question; no jump to the end when it arrives.
+  useEffect(() => {
+    if (focusComposer) composer.current?.focus()
+  }, [focusComposer])
+
+  // The question box grows with its text (up to its CSS max-height, then it scrolls) and shrinks after
+  // sending. It switches to the expanded layout (text on top, buttons below) once the text needs a second
+  // line, and back when the text fits one line beside the buttons again. Collapsed, the box is one line and
+  // is not measured (right after a layout switch the row can report a zero-width text area for one frame,
+  // which once left an empty box at its maximum height); expanded, the text area takes its text's height.
+  useLayoutEffect(() => {
+    const el = composer.current
+    if (!el) return
+    const next =
+      draft !== '' &&
+      (draft.includes('\n') || !fitsBesideControls(el, draft, composerControls.current))
+    if (next !== expanded) {
+      setExpanded(next)
+      return
+    }
+    if (!expanded) {
+      el.style.height = ''
+      return
+    }
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [draft, expanded])
+
+  // Follow the conversation (M12). When a question is added (or a conversation is resumed), bring the new
+  // turn's start into view, so the question and the "Analyzing" indicator are never hidden behind the sticky
+  // input. When the answer arrives, the view follows it only if the reader is still following: nothing moved
+  // the page up since the question was sent, or the reader is back near the end. A reader who scrolled up to
+  // read earlier answers is not moved; a "New answer" pill offers the jump instead. Scrolling is instant when
+  // the reader prefers reduced motion. (Direction, not only distance: the smooth scroll to a new question
+  // runs downwards and must not count as "scrolled away" if the answer arrives while it is still moving.)
   const lastId = turns.length ? turns[turns.length - 1].id : null
+  const following = useRef(true)
+  const lastY = useRef(0)
+  const answering = useRef<string | null>(null) // the turn waiting for its answer
+  const [unseen, setUnseen] = useState<string | null>(null) // an answer that arrived out of view
+
+  const reveal = useCallback((id: string) => {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    document
+      .querySelector(`[data-turn="${CSS.escape(id)}"]`)
+      ?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }, [])
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY
+      const doc = document.documentElement
+      if (doc.scrollHeight - (y + window.innerHeight) < NEAR_END_PX) {
+        following.current = true
+        setUnseen(null)
+      } else if (y < lastY.current - 2) {
+        following.current = false
+      }
+      lastY.current = y
+    }
+    lastY.current = window.scrollY
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [])
+
   useEffect(() => {
     if (!lastId) return
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    latest.current?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
-  }, [lastId])
+    following.current = true
+    reveal(lastId)
+  }, [lastId, reveal])
+
+  const waiting = turns.find((t) => !t.run && !t.error)?.id ?? null
+  useEffect(() => {
+    if (waiting) {
+      answering.current = waiting
+      return
+    }
+    const done = answering.current
+    answering.current = null
+    if (!done) return
+    if (following.current) reveal(done)
+    else setUnseen(done)
+  }, [waiting, reveal])
 
   async function run(id: string, question: string) {
     try {
@@ -214,6 +334,7 @@ export function ChatView({
     const id = crypto.randomUUID()
     dictation.current?.cancel() // a late result must not refill the box after sending
     setVoiceError(null)
+    setUnseen(null)
     setTurns((prev) => [...prev, { id, text: question, startedAt: Date.now() }])
     setDraft('')
     void run(id, question)
@@ -221,6 +342,8 @@ export function ChatView({
 
   function retry(turn: Turn) {
     if (pending) return
+    setUnseen(null)
+    following.current = true
     setTurns((prev) =>
       prev.map((t) =>
         t.id === turn.id ? { ...t, run: undefined, error: undefined, startedAt: Date.now() } : t,
@@ -251,7 +374,7 @@ export function ChatView({
             setLoading({ state: 'loading' })
             setAttempt((a) => a + 1)
           }}
-          className="mt-2 rounded-control border border-danger/30 bg-surface px-3 py-1 text-meta hover:bg-danger-soft"
+          className="mt-2 rounded-full border border-danger/30 bg-surface px-3 py-1 text-meta hover:bg-danger-soft"
         >
           Retry
         </button>
@@ -260,15 +383,23 @@ export function ChatView({
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-1 flex-col gap-8">
       {turns.length === 0 && <WelcomeView onAsk={send} disabled={pending} />}
-      {turns.map((t) => (
+      {turns.map((t, i) => (
+        // Each question after the first starts a new block under a hairline.
         <section
           key={t.id}
-          ref={t.id === lastId ? latest : undefined}
-          className="scroll-mt-16 space-y-3 md:scroll-mt-6"
+          data-turn={t.id}
+          className={`scroll-mt-20 space-y-3 md:scroll-mt-6 ${i > 0 ? 'border-t border-line pt-8' : ''}`}
         >
-          <p className="ml-auto w-fit max-w-[80%] rounded-panel bg-subtle px-4 py-2 text-prose text-ink">
+          {/* The question stands out from the answers (M12, D74): a solid accent bubble with white, medium-weight
+              text (6.6:1), one less-rounded corner, on the right. The text keeps its own direction (Hebrew right
+              to left); the bubble stays on the right (physical margin and corner, not logical ones, which would follow
+              the text's direction). Answers stay plain prose on the page. */}
+          <p
+            dir="auto"
+            className="ml-auto w-fit max-w-[85%] rounded-panel rounded-br-md bg-accent px-4 py-2.5 text-start text-prose font-medium break-words whitespace-pre-wrap text-on-accent shadow-panel md:max-w-[75%]"
+          >
             {t.text}
           </p>
           {t.run && t.run.status === 'running' && (
@@ -293,7 +424,7 @@ export function ChatView({
                 type="button"
                 disabled={pending}
                 onClick={() => retry(t)}
-                className="mt-2 rounded-control border border-danger/30 bg-surface px-3 py-1 text-meta hover:bg-danger-soft disabled:opacity-50"
+                className="mt-2 rounded-full border border-danger/30 bg-surface px-3 py-1 text-meta hover:bg-danger-soft disabled:opacity-50"
               >
                 Retry
               </button>
@@ -302,18 +433,58 @@ export function ChatView({
           {!t.run && !t.error && <Pending startedAt={t.startedAt} />}
         </section>
       ))}
+      {/* The composer (M12, D74): pinned to the bottom of the viewport (mt-auto in a full-height column,
+          then sticky while the conversation scrolls above it), clear of the iOS home indicator. One rounded
+          container holds an auto-growing question box and round mic and send buttons: on one line they sit
+          to the right of the text; once the text wraps, it spans the full width and the buttons move to a
+          row below. */}
       <form
         onSubmit={onSubmit}
-        className="sticky bottom-0 -mx-2 space-y-2 bg-page/95 px-2 py-3 backdrop-blur"
+        className="sticky bottom-0 mt-auto -mx-2 space-y-2 bg-page/95 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur"
       >
-        <div className="flex gap-2">
-          <input
+        {/* Announced once when it appears; the answer itself is not moved into view (see above). */}
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-0 -top-11 flex justify-center"
+        >
+          {unseen && (
+            <button
+              type="button"
+              onClick={() => {
+                reveal(unseen)
+                setUnseen(null)
+              }}
+              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-meta font-medium text-ink-2 shadow-pop hover:text-ink"
+            >
+              New answer
+              <Icon icon={ArrowDown} size={14} />
+            </button>
+          )}
+        </div>
+        <div
+          ref={composerBox}
+          data-expanded={expanded ? 'true' : undefined}
+          className={`flex rounded-composer border border-line-strong shadow-panel focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15 ${
+            expanded ? 'flex-col gap-1 p-2' : 'items-center gap-1 p-1.5'
+          } ${pending ? 'bg-subtle' : 'bg-surface'}`}
+        >
+          <textarea
+            ref={composer}
+            rows={1}
             value={draft}
             onChange={(e) => {
               // Typing takes over from dictation: no later result overwrites the edit.
               dictation.current?.cancel()
               setVoiceError(null)
               setDraft(e.target.value)
+            }}
+            onKeyDown={(e) => {
+              // Enter sends and Shift+Enter starts a new line. On touch keyboards return adds a new line;
+              // the send button sends.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+              if (window.matchMedia?.('(pointer: coarse)').matches) return
+              e.preventDefault()
+              send(draft)
             }}
             maxLength={MAX_QUESTION}
             disabled={pending}
@@ -322,45 +493,59 @@ export function ChatView({
                 ? 'Waiting for the analysis…'
                 : listening
                   ? 'Listening…'
-                  : 'Ask about weather risk across your hubs…'
+                  : 'Ask about weather risk…'
             }
             aria-label="Question"
-            className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-4 py-2 text-body text-ink shadow-panel outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:bg-subtle"
+            dir="auto"
+            className={`text-field block max-h-[min(40dvh,10rem)] min-w-0 resize-none overflow-y-auto bg-transparent px-3 py-2 text-ink outline-none placeholder:text-faint disabled:text-muted ${
+              expanded ? 'w-full' : 'flex-1'
+            }`}
           />
-          {speechCtor && (
-            <button
-              type="button"
-              onClick={toggleDictation}
-              disabled={pending}
-              aria-pressed={listening}
-              aria-label="Dictate question"
-              aria-describedby={voiceHintId}
-              title={VOICE_TIP}
-              className={`relative flex w-10 shrink-0 items-center justify-center rounded-control border disabled:opacity-40 ${
-                listening
-                  ? 'border-accent bg-accent-soft text-accent ring-2 ring-accent/20'
-                  : 'border-line-strong bg-surface text-muted shadow-panel enabled:hover:bg-subtle enabled:hover:text-ink'
-              }`}
-            >
-              <MicIcon />
-              {listening && (
-                <span
-                  aria-hidden
-                  className="absolute top-1.5 right-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
-                />
-              )}
-              <span id={voiceHintId} hidden>
-                {SPEECH_DISCLOSURE}
-              </span>
-            </button>
-          )}
-          <button
-            type="submit"
-            disabled={pending || !draft.trim()}
-            className="rounded-control bg-accent px-4 py-2 text-body font-medium text-on-accent enabled:hover:bg-accent-strong disabled:opacity-40"
+          <div
+            ref={composerControls}
+            className={`flex shrink-0 items-center gap-1.5 ${expanded ? 'justify-end' : ''}`}
           >
-            Ask
-          </button>
+            {speechCtor && (
+              <button
+                type="button"
+                onClick={toggleDictation}
+                disabled={pending}
+                aria-pressed={listening}
+                aria-label="Dictate question"
+                aria-describedby={voiceHintId}
+                title={VOICE_TIP}
+                className={`${ROUND} relative ${
+                  listening
+                    ? 'bg-accent-soft text-accent ring-2 ring-accent/25'
+                    : 'bg-subtle text-ink-2 enabled:hover:bg-line enabled:hover:text-ink'
+                }`}
+              >
+                <Icon icon={Mic} />
+                {listening && (
+                  <span
+                    aria-hidden
+                    className="absolute top-1.5 right-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
+                  />
+                )}
+                <span id={voiceHintId} hidden>
+                  {SPEECH_DISCLOSURE}
+                </span>
+              </button>
+            )}
+            {/* No cancel API: while an analysis runs the button shows a spinner and stays disabled. */}
+            <button
+              type="submit"
+              disabled={pending || !draft.trim()}
+              aria-label="Ask"
+              title={pending ? 'Analyzing…' : 'Ask (Enter)'}
+              className={`${ROUND} bg-accent text-on-accent enabled:hover:bg-accent-strong disabled:bg-line disabled:text-muted`}
+            >
+              <Icon
+                icon={pending ? LoaderCircle : ArrowUp}
+                className={pending ? 'animate-spin' : ''}
+              />
+            </button>
+          </div>
         </div>
         {speechCtor && (
           <p

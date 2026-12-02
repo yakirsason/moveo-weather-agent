@@ -72,10 +72,15 @@
   --color-tip: #1e293b; /* tooltip surface */
   --color-warn-on-tip: #fcd34d; /* partial coverage on the dark tooltip */
 
-  /* Radius hierarchy: chips 4 · controls 6 · panels 10 */
-  --radius-chip: 0.25rem;
-  --radius-control: 0.375rem;
-  --radius-panel: 0.625rem;
+  /* Icons (M12, lucide-react through components/Icon.tsx): 16 px in navigation and primary actions, 14 px
+   * in small (caption-size) buttons and trace rows; one 1.5 stroke everywhere, matching the hairline UI. */
+
+  /* Radius hierarchy (M12, D74: rounder, pill-like but calm): chips and small buttons are pills ·
+   * controls 12 · panels and cards 18 · the composer 24 */
+  --radius-chip: 9999px;
+  --radius-control: 0.75rem;
+  --radius-panel: 1.125rem;
+  --radius-composer: 1.5rem;
 
   /* Elevation: panels sit on hairlines; only popovers float. */
   --shadow-panel: 0 1px 2px rgb(15 23 42 / 0.04);
@@ -105,6 +110,18 @@
   }
   details > summary::-webkit-details-marker {
     display: none;
+  }
+}
+
+/* Form fields (M12): 16 px wherever the device may be touch-first, so iOS Safari never zooms the page when a
+ * field takes focus (user zoom stays enabled in the viewport meta). Desktop-class screens with a fine pointer
+ * keep the 14 px body size of the surrounding UI. Applied to every input, textarea and select. */
+@utility text-field {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  @media (width >= 48rem) and (pointer: fine) {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
 }
 

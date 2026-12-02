@@ -201,6 +201,15 @@ def breakdown() -> Matrix:
             index_rank=RankAmongHubs(rank=1, of=8),
             dominant=DominantHazard(hazard=HazardCode.IFLD, share=0.6174),
             shares={HazardCode.IFLD: 0.6174, HazardCode.HRCN: 0.2692, HazardCode.TRND: 0.0211},
+            # [M12b] category totals reach the CSV-parity fixture, so the frontend checks its display of
+            # them against the export (a missing total stays a status, never 0: D10)
+            category_totals={
+                Category.WINTER: _v(None, CellStatus.INSUFFICIENT_DATA),
+                Category.FLOOD: _v(0.1171234),
+                Category.HURRICANE: _v(0.0512345),
+                Category.SEVERE_STORM: _v(0.0043219),
+                Category.HEAT: _v(0.0000123),
+            },
             hazard_ranks={
                 HazardCode.IFLD: RankAmongHubs(rank=1, of=8),
                 HazardCode.HRCN: RankAmongHubs(rank=2, of=8, tied_with=[]),

@@ -5,7 +5,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Cell, ResolvedTable } from '../api/client.ts'
-import { formatCell, formatNumber, formatShare, HAZARD_LABELS } from '../format.ts'
+import {
+  type CategoryTotal,
+  categoryTotals,
+  formatCell,
+  formatNumber,
+  formatShare,
+  HAZARD_LABELS,
+} from '../format.ts'
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf-8'))
@@ -89,6 +96,81 @@ for (const component of components) {
     assert.ok(compared > 0)
   })
 }
+
+// [M12, D73] The breakdown shows each category total with the hazards it covers; the CSV lists the same
+// totals as '#' lines ("# Severe Storm building-loss index (Tornado + Hail + Strong Wind): 0.0043219 %/yr").
+test('CSV parity for breakdown category totals', () => {
+  const withTotals = components.filter(
+    (c) => Object.keys(c.breakdown?.category_totals ?? {}).length,
+  )
+  assert.ok(withTotals.length > 0, 'the fixture has a breakdown with category totals')
+  for (const component of withTotals) {
+    const shown = categoryTotals(component)
+    assert.ok(shown, 'the breakdown shows its category totals')
+    const lines = csvByEvidence[component.evidence_id]
+      .split('\n')
+      .map((l) => /^# (.+) building-loss index \((.+)\): (.+)$/.exec(l))
+      .filter((m) => m != null)
+    assert.deepEqual(
+      lines.map((m) => m![1]),
+      shown.totals.map((t) => t.category),
+      'same categories, same order',
+    )
+    for (const [i, m] of lines.entries()) {
+      const t: CategoryTotal = shown.totals[i]
+      assert.equal(m![2], t.hazards, `${t.category}: same hazards named`)
+      const exported = m![3]
+      const fromCsv: Cell = exported.endsWith(' %/yr')
+        ? { value: Number(exported.slice(0, -' %/yr'.length)), status: 'value' }
+        : { value: null, status: CSV_STATUS[exported.split(':')[0]] }
+      assert.ok(fromCsv.status, `readable CSV status ${exported}`)
+      assert.equal(fromCsv.value, t.cell.value ?? null, 'full precision round-trips exactly')
+      assert.equal(formatCell(fromCsv, shown.column), t.text, `${t.category}: same text`)
+    }
+  }
+})
+
+test('category totals are copied from the evidence, never computed (D73, D10)', () => {
+  const column = {
+    key: 'building_loss_rate',
+    label: 'Building loss rate',
+    unit: '%/yr',
+    decimals: 6,
+    significant_digits: 3,
+  } as ResolvedTable['columns'][number]
+  const component = {
+    columns: [column],
+    breakdown: {
+      hub_id: 'dallas',
+      category_totals: {
+        'Severe Storm': { value: 0.04934567, status: 'value' },
+        Winter: { value: null, status: 'insufficient_data' },
+        Heat: { value: 0, status: 'zero' },
+      },
+    },
+  } satisfies Pick<ResolvedTable, 'columns' | 'breakdown'>
+  const shown = categoryTotals(component)
+  assert.ok(shown)
+  assert.deepEqual(
+    shown.totals.map((t) => [t.category, t.hazards, t.text]),
+    // the fixed category order (as in the CSV), whatever order the JSON object has
+    [
+      ['Winter', 'Winter Weather + Cold Wave + Ice Storm', 'Insufficient data'],
+      ['Severe Storm', 'Tornado + Hail + Strong Wind', '0.0493'],
+      ['Heat', 'Heat Wave', '0'],
+    ],
+  )
+  assert.equal(shown.totals[1].cell, component.breakdown.category_totals['Severe Storm'])
+  // No totals, or a view without the building-loss-rate column: nothing to show.
+  assert.equal(categoryTotals({ columns: [column], breakdown: { hub_id: 'dallas' } }), null)
+  assert.equal(
+    categoryTotals({
+      ...component,
+      columns: [{ ...column, key: 'building_expected_annual_loss' }],
+    }),
+    null,
+  )
+})
 
 test('loss rates keep small differences; other units use fixed decimals (QA-07)', () => {
   const rate = { decimals: 4, significant_digits: 3 }

@@ -6,6 +6,7 @@
 // Numbers: every value is a Cell from the backend snapshot, formatted only by format.ts (CellText); missing
 // data is a status chip, never 0 (D10). Alerts raised by the check just run are highlighted.
 import { useCallback, useEffect, useState } from 'react'
+import { ChevronRight, CircleCheck, RefreshCw, TriangleAlert } from 'lucide-react'
 import {
   api,
   isNetworkError,
@@ -16,15 +17,16 @@ import {
   type AlertRuleStatus,
   type AlertsView as AlertsData,
 } from '../api/client'
+import { Icon } from '../components/Icon'
 import { CellText } from '../components/StatusBadge'
 import { dateRange, metricLabel } from '../display'
 import type { NumberSpec } from '../format'
 import { activityLabel, activityTitle } from '../time'
 
 const PRIMARY =
-  'rounded-control bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
+  'inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
 const BUTTON =
-  'rounded-control border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
+  'rounded-full border border-line-strong bg-surface px-2 py-0.5 text-caption text-ink-2 hover:bg-subtle hover:text-ink disabled:opacity-40'
 
 /** "Freezing days" + "days" reads "Freezing days", not "Freezing days days". */
 function withUnit(label: string, unit: string): string {
@@ -146,6 +148,7 @@ export function AlertsView() {
           onClick={() => void runCheck()}
           disabled={running || !data}
         >
+          <Icon icon={RefreshCw} className={running ? 'animate-spin' : undefined} />
           {running ? 'Checking…' : 'Check now'}
         </button>
       </div>
@@ -159,7 +162,7 @@ export function AlertsView() {
               : 'border-ok/20 bg-ok-soft text-ok'
           }`}
         >
-          <span aria-hidden="true">{check.incomplete ? '!' : '✓'}</span>
+          <Icon icon={check.incomplete ? TriangleAlert : CircleCheck} />
           Checked {check.rules} {check.rules === 1 ? 'rule' : 'rules'}:{' '}
           {check.alerts === 0
             ? 'no new alerts'
@@ -214,7 +217,19 @@ function ErrorNote({ text }: { text: string }) {
 }
 
 // Inside an overflow-hidden card the focus ring is drawn inset, so the card edge never clips it.
-const SUMMARY = 'cursor-pointer px-4 py-2 text-muted hover:text-ink focus-visible:-outline-offset-2'
+const SUMMARY =
+  'group/summary flex cursor-pointer items-center gap-1.5 px-4 py-2 text-muted hover:text-ink focus-visible:-outline-offset-2'
+
+/** The disclosure chevron of a <details> summary (turns when open), as in the answer's Sources. */
+function Chevron() {
+  return (
+    <Icon
+      icon={ChevronRight}
+      size={14}
+      className="transition-transform group-open/details:rotate-90"
+    />
+  )
+}
 
 const EMPTY_TEXT: Record<string, string> = {
   none: 'Not checked yet. The first check stores a baseline; later checks report changes.',
@@ -317,8 +332,9 @@ function RulePanel({
       </div>
 
       {earlier.length > 0 && (
-        <details className="border-t border-line/70 text-meta">
+        <details className="group/details border-t border-line/70 text-meta">
           <summary className={SUMMARY}>
+            <Chevron />
             {earlier.length} earlier {earlier.length === 1 ? 'alert' : 'alerts'}
           </summary>
           <ul aria-label={`Earlier alerts for ${status.rule.label}`}>
@@ -330,8 +346,11 @@ function RulePanel({
       )}
 
       {hubs.length > 0 && status.metric && (
-        <details className="border-t border-line/70 text-meta">
-          <summary className={SUMMARY}>Last good snapshot ({hubs.length} hubs)</summary>
+        <details className="group/details border-t border-line/70 text-meta">
+          <summary className={SUMMARY}>
+            <Chevron />
+            Last good snapshot ({hubs.length} hubs)
+          </summary>
           <SnapshotTable hubs={hubs} metric={status.metric} />
         </details>
       )}

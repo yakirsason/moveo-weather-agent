@@ -673,7 +673,43 @@
   {
     "axis_label": "Hazard",
     "breakdown": {
-      "category_totals": {},
+      "category_totals": {
+        "Flood": {
+          "coverage": null,
+          "source_error": null,
+          "status": "value",
+          "value": 0.1171234,
+          "value_date": null
+        },
+        "Heat": {
+          "coverage": null,
+          "source_error": null,
+          "status": "value",
+          "value": 1.23e-05,
+          "value_date": null
+        },
+        "Hurricane": {
+          "coverage": null,
+          "source_error": null,
+          "status": "value",
+          "value": 0.0512345,
+          "value_date": null
+        },
+        "Severe Storm": {
+          "coverage": null,
+          "source_error": null,
+          "status": "value",
+          "value": 0.0043219,
+          "value_date": null
+        },
+        "Winter": {
+          "coverage": null,
+          "source_error": null,
+          "status": "insufficient_data",
+          "value": null,
+          "value_date": null
+        }
+      },
       "dominant": {
         "hazard": "IFLD",
         "share": 0.6174

@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  Bell,
+  MessageCircle,
+  MessagesSquare,
+  Pencil,
+  Plus,
+  Trash2,
+  Warehouse,
+  type LucideIcon,
+} from 'lucide-react'
 import type { ConversationSummary } from '../api/client'
 import { activityLabel, activityTitle } from '../time'
+import { Icon } from './Icon'
 
 export type ConversationList =
   | { state: 'loading' }
@@ -9,11 +20,18 @@ export type ConversationList =
 
 export type ViewId = 'analyst' | 'hubs' | 'alerts'
 
-const VIEWS: { id: ViewId; label: string }[] = [
-  { id: 'analyst', label: 'Analyst' },
-  { id: 'hubs', label: 'Hubs' },
-  { id: 'alerts', label: 'Alerts' },
+const VIEWS: { id: ViewId; label: string; icon: LucideIcon }[] = [
+  { id: 'analyst', label: 'Analyst', icon: MessagesSquare },
+  { id: 'hubs', label: 'Hubs', icon: Warehouse },
+  { id: 'alerts', label: 'Alerts', icon: Bell },
 ]
+
+// One selected state for the whole column (M12, D74): the current view and the open conversation share a
+// soft filled row and medium-weight ink (owner reference: the Claude app's navigation). The open conversation
+// is marked only while the Analyst view is shown: on Hubs or Alerts only that view is current.
+const SELECTED = 'bg-line/80 font-medium text-ink'
+const UNSELECTED = 'text-ink-2 hover:bg-line/45 hover:text-ink'
+const ROW = 'rounded-control'
 
 type Props = {
   view: ViewId
@@ -27,24 +45,21 @@ type Props = {
   onRetry: () => void
 }
 
-/** Linear-style navigation column: product name, "New analysis", the views (Analyst, Hubs, Alerts), then the conversation list
- * (newest activity first) with resume, rename and delete (with confirmation). */
+/** Navigation column (desktop) and push drawer (phones), one component (M12, D74): product name, the views
+ * (Analyst, Hubs, Alerts), "Recents" (newest activity first, with resume, rename and delete with
+ * confirmation), and "New analysis" as a dark pill pinned at the bottom. */
 export function ConversationSidebar(props: Props) {
   const { view, onView, list, activeId, onSelect, onNew, onRetry } = props
+  const headingId = useId()
   return (
-    <nav aria-label="Main" className="flex h-full flex-col gap-5 px-3 py-4 text-body">
-      <div className="px-2">
-        <p className="font-semibold tracking-tight text-ink">AI Weather Risk Analyst</p>
+    <nav
+      aria-label="Main"
+      className="flex h-full flex-col gap-5 px-3 pt-[max(1rem,env(safe-area-inset-top))] text-body"
+    >
+      <div className="px-2.5 pt-1">
+        <p className="text-title font-semibold text-ink">AI Weather Risk Analyst</p>
         <p className="text-caption text-muted">Distribution network risk</p>
       </div>
-      <button
-        type="button"
-        onClick={onNew}
-        className="flex items-center gap-2 rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-ink shadow-panel hover:border-faint"
-      >
-        <PlusIcon />
-        New analysis
-      </button>
       <ul className="space-y-0.5">
         {VIEWS.map((v) => (
           <li key={v.id}>
@@ -52,23 +67,19 @@ export function ConversationSidebar(props: Props) {
               type="button"
               onClick={() => onView(v.id)}
               aria-current={v.id === view ? 'page' : undefined}
-              className={`w-full rounded-control px-2.5 py-1.5 text-left ${
-                v.id === view
-                  ? 'bg-line/70 font-medium text-ink'
-                  : 'text-ink-2 hover:bg-line/40 hover:text-ink'
+              className={`flex w-full items-center gap-3 ${ROW} px-2.5 py-2 text-left focus-visible:-outline-offset-2 ${
+                v.id === view ? SELECTED : UNSELECTED
               }`}
             >
+              <Icon icon={v.icon} className={v.id === view ? 'text-ink' : 'text-muted'} />
               {v.label}
             </button>
           </li>
         ))}
       </ul>
-      <section aria-labelledby="conversations-heading" className="flex min-h-0 flex-1 flex-col">
-        <h2
-          id="conversations-heading"
-          className="px-2.5 pb-1.5 text-caption font-medium text-muted"
-        >
-          Conversations
+      <section aria-labelledby={headingId} className="flex min-h-0 flex-1 flex-col">
+        <h2 id={headingId} className="px-2.5 pb-1.5 text-caption font-medium text-muted">
+          Recents
         </h2>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {list.state === 'loading' && <LoadingRows />}
@@ -95,7 +106,7 @@ export function ConversationSidebar(props: Props) {
                 <ConversationItem
                   key={c.id}
                   conversation={c}
-                  active={c.id === activeId}
+                  active={view === 'analyst' && c.id === activeId}
                   onSelect={() => onSelect(c.id)}
                   onRename={(title) => props.onRename(c.id, title)}
                   onDelete={() => props.onDelete(c.id)}
@@ -105,6 +116,16 @@ export function ConversationSidebar(props: Props) {
           )}
         </div>
       </section>
+      <div className="flex justify-end border-t border-line/70 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:justify-stretch">
+        <button
+          type="button"
+          onClick={onNew}
+          className="flex items-center justify-center gap-2 rounded-full bg-ink px-4 py-2 font-medium text-surface shadow-panel hover:bg-ink-2 md:w-full"
+        >
+          <Icon icon={Plus} />
+          New analysis
+        </button>
+      </div>
     </nav>
   )
 }
@@ -157,7 +178,7 @@ function ConversationItem({
     void act(() => onRename(title))
   }
 
-  const base = 'rounded-control px-2.5 py-1.5'
+  const base = `${ROW} px-2.5 py-1.5`
   if (mode === 'rename') {
     return (
       <li className={`${base} bg-surface ring-1 ring-accent/30`}>
@@ -166,11 +187,15 @@ function ConversationItem({
             ref={input}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setMode('idle')}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return
+              e.stopPropagation() // cancels the rename only; the mobile drawer stays open
+              setMode('idle')
+            }}
             maxLength={200}
             disabled={busy}
             aria-label="Conversation name"
-            className="min-w-0 flex-1 rounded-chip border border-line-strong px-1.5 py-0.5 text-body text-ink outline-none focus:border-accent"
+            className="text-field min-w-0 flex-1 rounded-chip border border-line-strong px-1.5 py-0.5 text-ink outline-none focus:border-accent"
           />
           <button type="submit" disabled={busy} className="text-caption font-medium text-accent">
             Save
@@ -210,30 +235,35 @@ function ConversationItem({
     )
   }
   return (
-    <li
-      className={`group relative flex items-center rounded-control ${
-        active ? 'bg-accent-soft ring-1 ring-accent/20' : 'hover:bg-line/40'
-      }`}
-    >
+    <li className={`group relative flex items-center ${ROW} ${active ? SELECTED : UNSELECTED}`}>
       <button
         type="button"
         onClick={onSelect}
         aria-current={active ? 'true' : undefined}
         title={conversation.last_question ?? conversation.title}
-        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-control px-2.5 py-1.5 text-left focus-visible:-outline-offset-2"
+        className={`flex min-w-0 flex-1 items-center gap-3 ${ROW} px-2.5 py-2 text-left focus-visible:-outline-offset-2`}
       >
-        <span className={`truncate ${active ? 'font-medium text-ink' : 'text-ink-2'}`}>
+        <Icon icon={MessageCircle} className={active ? 'text-ink' : 'text-muted'} />
+        <span dir="auto" className="min-w-0 flex-1 truncate text-start">
           {conversation.title}
         </span>
         <time
           dateTime={conversation.last_activity_at}
           title={activityTitle(conversation.last_activity_at)}
-          className="ml-auto shrink-0 text-caption tabular-nums text-muted group-focus-within:invisible group-hover:invisible"
+          className={`shrink-0 text-caption font-normal tabular-nums text-muted group-focus-within:invisible group-hover:invisible ${
+            active ? 'pointer-coarse:hidden' : ''
+          }`}
         >
           {activityLabel(conversation.last_activity_at)}
         </time>
       </button>
-      <div className="absolute right-1 hidden items-center group-focus-within:flex group-hover:flex">
+      {/* Rename and delete appear on hover or focus. Touch screens have no hover: there they show on the open
+          conversation's row (in place of its time); the other rows keep their time. */}
+      <div
+        className={`absolute right-1 hidden items-center group-focus-within:flex group-hover:flex ${
+          active ? 'pointer-coarse:static pointer-coarse:flex pointer-coarse:pr-1' : ''
+        }`}
+      >
         <IconButton
           label={`Rename “${conversation.title}”`}
           onClick={() => {
@@ -241,13 +271,13 @@ function ConversationItem({
             setMode('rename')
           }}
         >
-          <PencilIcon />
+          <Icon icon={Pencil} size={14} />
         </IconButton>
         <IconButton
           label={`Delete “${conversation.title}”`}
           onClick={() => setMode('confirm-delete')}
         >
-          <TrashIcon />
+          <Icon icon={Trash2} size={14} />
         </IconButton>
       </div>
     </li>
@@ -269,7 +299,7 @@ function IconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="rounded-chip p-1 text-muted hover:bg-line hover:text-ink focus-visible:-outline-offset-2"
+      className="rounded-chip p-1 text-muted hover:bg-line hover:text-ink focus-visible:-outline-offset-2 pointer-coarse:p-2"
     >
       {children}
     </button>
@@ -283,41 +313,5 @@ function LoadingRows() {
         <li key={i} className="h-4 animate-pulse rounded-chip bg-line/70" />
       ))}
     </ul>
-  )
-}
-
-const iconProps = {
-  width: 14,
-  height: 14,
-  viewBox: '0 0 16 16',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.5,
-  strokeLinecap: 'round' as const,
-  strokeLinejoin: 'round' as const,
-  'aria-hidden': true,
-}
-
-function PlusIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M8 3v10M3 8h10" />
-    </svg>
-  )
-}
-
-function PencilIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M10.5 2.5l3 3L6 13H3v-3z" />
-    </svg>
-  )
-}
-
-function TrashIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5" />
-    </svg>
   )
 }

@@ -26,12 +26,13 @@ const LENSES = [
 
 const REGION_ORDER = ['Northeast', 'Midwest', 'South', 'West'] as const
 // Region columns follow the number of regions so no cell is left empty (literal classes for Tailwind).
-const REGION_GRID = ['', '', 'sm:grid-cols-2', 'md:grid-cols-3', 'sm:grid-cols-2 lg:grid-cols-4']
+// Three columns only from `lg`: at 768–1023 px the sidebar leaves too little room and hub names would truncate.
+const REGION_GRID = ['', '', 'sm:grid-cols-2', 'lg:grid-cols-3', 'sm:grid-cols-2 lg:grid-cols-4']
 const REGION_CELL = [
   '',
   '',
   'sm:border-b-0 sm:border-r sm:last:border-r-0',
-  'md:border-b-0 md:border-r md:last:border-r-0',
+  'lg:border-b-0 lg:border-r lg:last:border-r-0',
   'sm:border-r sm:[&:nth-child(2n)]:border-r-0 sm:[&:nth-child(n+3)]:border-b-0 lg:border-b-0 lg:[&:nth-child(2n)]:border-r lg:last:border-r-0',
 ]
 
@@ -102,7 +103,7 @@ export function WelcomeView({
                     setOverview({ state: 'loading' })
                     setAttempt((a) => a + 1)
                   }}
-                  className="rounded-control border border-danger/30 bg-surface px-2.5 py-0.5 text-meta hover:bg-danger-soft"
+                  className="rounded-full border border-danger/30 bg-surface px-2.5 py-0.5 text-meta hover:bg-danger-soft"
                 >
                   Retry
                 </button>
@@ -191,8 +192,9 @@ function NetworkOverview({ hubs }: { hubs: Hub[] }) {
                   className="mt-1 flex items-baseline justify-between gap-3 text-body text-ink"
                   title={`${h.county_name}, ${h.state}`}
                 >
-                  <span className="truncate">{h.name}</span>
-                  <span className="shrink-0 truncate text-caption text-muted">{h.county_name}</span>
+                  {/* The hub name never gives way; the county (also in the tooltip) truncates instead. */}
+                  <span className="max-w-full shrink-0 break-words">{h.name}</span>
+                  <span className="min-w-0 truncate text-caption text-muted">{h.county_name}</span>
                 </dd>
               ))}
             </div>

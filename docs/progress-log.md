@@ -726,3 +726,28 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Presentation (D73 P1–P2):** chart titles name plotted columns only; one axis per chart (unit, hazard frequency, 50× scale); notes point at the table or the CSV; subtitles and registry text separate FEMA long-run estimates/frequencies from ERA5 history; breakdown CSV lists category totals.
 - **Checks:** `python scripts/check.py` all passed (full mode, 930 tests); `npm run e2e` 15/15.
 - **Status:** committed on `m12-correctness`, not merged. Follow-up for M12b: render `breakdown.category_totals` in the breakdown component.
+
+## 2026-12-03 M12b mobile and UI/UX round (D74) on `m12-mobile-ui`
+- **Scope (frozen, owner-approved):** frontend only, plus one backend test fixture (category totals in the CSV-parity fixture, test code only); one new dependency `lucide-react` 1.86.0 (exact pin); $0 (scripted mode, no model calls).
+- **Mobile:** `text-field` utility makes every input/textarea/select 16 px on touch-first screens (no iOS focus zoom; user zoom kept). Hubs table switches by panel width (container query, 50rem): compact one-column rows with county/region/revision and Rename/Relocate/Archive/Restore under the name; rename field full-width and usable; no sideways scroll at 390/768/1440. Welcome hub names never truncate (3 region columns only from `lg`).
+- **Auto-scroll:** the new question scrolls into view; the answer follows only if the reader stayed at the end, otherwise a "New answer" pill; instant under reduced motion.
+- **Navigation:** one selected state (soft neutral fill, medium weight) for view and open conversation; the conversation is not marked on Hubs/Alerts; conversation actions always visible on touch; "New analysis" focuses the question box.
+- **Icons:** lucide via `components/Icon.tsx` (16/14 px, 1.5 px stroke, `aria-hidden`) for navigation, New analysis, menu, mic, Ask, copy, CSV, hub actions, Check now, chevrons, banner/notice status and trace steps.
+- **Trace:** rejected answer checks / tool arguments that the completed run fixed read "self-correction" (derived in `src/trace.ts`); unfixed rejections, partial/failed runs and errors stay issues.
+- **A11y quick wins:** no per-second "Analyzing" announcements; single-hub line chart legend names the hub; suggestions `role="group"`.
+- **Owner follow-ups after iPhone review (D74 U8–U12):**
+  - composer pinned to the bottom (`100dvh`, safe areas), Claude-app style: auto-growing box, buttons beside or below, Enter / Shift+Enter, round ArrowUp "Ask" with a pending spinner;
+  - push drawer with a floating header (menu button and title pill);
+  - `dir="auto"` on user and answer text, accent question bubbles, turn separators;
+  - rounder radius tokens (pill chips and buttons, control 12, panel 18, composer 24);
+  - chart tooltip contained on phones and dismissed by a tap outside.
+- **Merged main (M12a D73 + M12c D75)** into the branch (merge commit, no rebase); the 5-series comparison chart is 4 series under D73 P1, so J14b now requires at least 4.
+- **Category totals (D74 U13, D73 follow-up):** the breakdown lists each category's total with its hazards under the loss-rate list, copied and formatted with the loss-rate rule; same order and values as the CSV's category lines.
+- **Composer fix found in the final screenshots:** after a long question was sent, the empty box stayed at full height (measured during a one-frame zero-width layout), and a shortened text never returned to the one-line layout. The fit is now measured from the box and buttons, and a collapsed box is not measured; J14a covers both (fails on the old code).
+- **Tests:**
+  - `src/test/trace.test.ts` (5) and two category-total tests in `csv-parity.test.ts` (npm test 40);
+  - E2E: J11 (mobile layout, drawer, header, RTL bubble; 5 tests), J12 (auto-scroll), J13 (trace wording), J14 (composer and tooltip; 3 tests), J8 category totals vs CSV, J3 legend assertion;
+  - mutation checks: the old welcome grid and the narrow actions column make J11b fail; the old composer makes J14a fail.
+- **Checks:** `npm run e2e` 26/26; `python scripts/check.py` all passed (full mode, 934 pytest).
+- **Screenshots:** 390 and 1440 px in the session scratchpad `m12-ui/` (welcome; composer one line, multi-line, pending, keyboard; long conversation end, scrolled under the header, Hebrew question; Hubs, rename, Alerts; drawer open on Analyst and Hubs; trace with a self-correction (one injected event); breakdown category totals; phone chart tooltip and its dismissal). The first-pass shots (including 768 px) are in `m12-ui/first-pass/`.
+- **Status:** committed on `m12-mobile-ui`, not merged.
