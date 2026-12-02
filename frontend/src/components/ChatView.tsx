@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, isNetworkError, type RunView } from '../api/client'
+import { createDictation, mergeTranscript, recognizerConstructor, type Dictation } from '../speech'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
 
@@ -23,6 +24,32 @@ function Pending({ startedAt }: { startedAt: number }) {
       <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent" />
       Analyzing… {seconds} s
     </p>
+  )
+}
+
+/** The question box limit (characters); dictated text is capped at it too. */
+const MAX_QUESTION = 2000
+
+/** Disclosure on the mic button (D70): who processes the audio. */
+const VOICE_TIP =
+  "Dictate your question, review it, then press Ask. Your browser's speech service (e.g. Google/Microsoft) processes the audio; the app never receives audio."
+
+function MicIcon() {
+  return (
+    <svg
+      width={16}
+      height={16}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="6" y="1.75" width="4" height="7.5" rx="2" />
+      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25" />
+    </svg>
   )
 }
 
@@ -65,6 +92,47 @@ export function ChatView({
   const [draft, setDraft] = useState('')
   const latest = useRef<HTMLElement>(null)
   const pending = turns.some((t) => !t.run && !t.error)
+
+  // Voice input (M10, D70 V1): dictation into the question box, never an automatic send. The mic button is
+  // rendered only when the browser offers speech recognition.
+  const [speechCtor] = useState(() => recognizerConstructor(window))
+  const [listening, setListening] = useState(false)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const dictation = useRef<Dictation | null>(null)
+  const dictationBase = useRef('') // the draft when dictation started; dictated text is merged after it
+
+  function toggleDictation() {
+    if (!speechCtor) return
+    dictation.current ??= createDictation(speechCtor, {
+      onText: ({ final, interim }) =>
+        setDraft(mergeTranscript(dictationBase.current, `${final} ${interim}`, MAX_QUESTION)),
+      onListening: setListening,
+      onError: ({ message }) => setVoiceError(message),
+    })
+    const d = dictation.current
+    if (d.listening) {
+      d.stop()
+      return
+    }
+    setVoiceError(null)
+    dictationBase.current = draft
+    d.start()
+  }
+
+  // The microphone is released when the view goes away and while an analysis is pending.
+  useEffect(() => () => dictation.current?.cancel(), [])
+  useEffect(() => {
+    if (pending) dictation.current?.cancel()
+  }, [pending])
+  // Escape stops listening (the browser still delivers what it heard).
+  useEffect(() => {
+    if (!listening) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dictation.current?.stop()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [listening])
 
   useEffect(() => {
     if (!initialConversationId) return
@@ -131,6 +199,8 @@ export function ChatView({
     const question = text.trim()
     if (!question || pending) return
     const id = crypto.randomUUID()
+    dictation.current?.cancel() // a late result must not refill the box after sending
+    setVoiceError(null)
     setTurns((prev) => [...prev, { id, text: question, startedAt: Date.now() }])
     setDraft('')
     void run(id, question)
@@ -221,26 +291,84 @@ export function ChatView({
       ))}
       <form
         onSubmit={onSubmit}
-        className="sticky bottom-0 -mx-2 flex gap-2 bg-page/95 px-2 py-3 backdrop-blur"
+        className="sticky bottom-0 -mx-2 space-y-2 bg-page/95 px-2 py-3 backdrop-blur"
       >
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          maxLength={2000}
-          disabled={pending}
-          placeholder={
-            pending ? 'Waiting for the analysis…' : 'Ask about weather risk across your hubs…'
-          }
-          aria-label="Question"
-          className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-4 py-2 text-body text-ink shadow-panel outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:bg-subtle"
-        />
-        <button
-          type="submit"
-          disabled={pending || !draft.trim()}
-          className="rounded-control bg-accent px-4 py-2 text-body font-medium text-on-accent enabled:hover:bg-accent-strong disabled:opacity-40"
-        >
-          Ask
-        </button>
+        <div className="flex gap-2">
+          <input
+            value={draft}
+            onChange={(e) => {
+              // Typing takes over from dictation: no later result overwrites the edit.
+              dictation.current?.cancel()
+              setVoiceError(null)
+              setDraft(e.target.value)
+            }}
+            maxLength={MAX_QUESTION}
+            disabled={pending}
+            placeholder={
+              pending
+                ? 'Waiting for the analysis…'
+                : listening
+                  ? 'Listening…'
+                  : 'Ask about weather risk across your hubs…'
+            }
+            aria-label="Question"
+            className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-4 py-2 text-body text-ink shadow-panel outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:bg-subtle"
+          />
+          {speechCtor && (
+            <button
+              type="button"
+              onClick={toggleDictation}
+              disabled={pending}
+              aria-pressed={listening}
+              aria-label="Dictate question"
+              title={VOICE_TIP}
+              className={`relative flex w-10 shrink-0 items-center justify-center rounded-control border disabled:opacity-40 ${
+                listening
+                  ? 'border-accent bg-accent-soft text-accent ring-2 ring-accent/20'
+                  : 'border-line-strong bg-surface text-muted shadow-panel enabled:hover:bg-subtle enabled:hover:text-ink'
+              }`}
+            >
+              <MicIcon />
+              {listening && (
+                <span
+                  aria-hidden
+                  className="absolute top-1.5 right-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
+                />
+              )}
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={pending || !draft.trim()}
+            className="rounded-control bg-accent px-4 py-2 text-body font-medium text-on-accent enabled:hover:bg-accent-strong disabled:opacity-40"
+          >
+            Ask
+          </button>
+        </div>
+        {speechCtor && (
+          <p
+            aria-live="polite"
+            className={listening ? 'flex items-center gap-2 px-1 text-meta text-muted' : 'sr-only'}
+          >
+            {listening && (
+              <>
+                <span
+                  aria-hidden
+                  className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent"
+                />
+                Listening… Speak your question, review it, then press Ask. Esc stops.
+              </>
+            )}
+          </p>
+        )}
+        {voiceError && (
+          <p
+            role="alert"
+            className="rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-meta text-danger"
+          >
+            {voiceError}
+          </p>
+        )}
       </form>
     </div>
   )

@@ -23,6 +23,7 @@
 - M9b (`m9b-docs`): README, design.md, submission checklist, evaluation summary placeholders, demo script.
 - UI/UX final review (read-only, scripted instance).
 - Bonus assessment (plan only): Voice, Alerts, Streaming.
+- M10 (`m10-voice`): Voice input V1 (D70) implemented: browser dictation into the question box, never auto-sends; unit + E2E J9 green; awaiting orchestrator review and merge.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.

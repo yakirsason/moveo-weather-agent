@@ -42,6 +42,10 @@ At delivery (M8), a short design document for the assignment (`docs/design.md`, 
 - Do **not** use FEMA `_ALR_NPCTL`, `_RISKS`, `_EALR` or composite `ALR_VALB` to compare hubs. `_ALR_NPCTL` blends building, population and agriculture percentiles.
 - FEMA frequency units differ by hazard (events vs event-days, different record periods). Never sum them across hazards.
 
+## Voice input
+
+In Chrome and Edge a microphone button next to **Ask** dictates the question into the box; review the text, then press Ask (it never sends by itself; Escape stops listening). The browser's speech service (Google in Chrome, Microsoft in Edge) processes the audio; this app never receives or stores audio. The browser asks for microphone permission on first use, and it needs `http://localhost` or HTTPS. Browsers without speech recognition (e.g. Firefox) show no button; typing works everywhere. Design: [architecture.md §9.2](docs/architecture.md) (D70).
+
 ## Attribution
 
 This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s).
