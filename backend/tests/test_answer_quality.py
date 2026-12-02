@@ -31,6 +31,8 @@ ANSWER_QUALITY_PRINCIPLES = (
     "Then two or three short insights the components don't state",
     # [M12d] drivers only from evidence; recommendations only when asked; headings only for multi-part
     "Drivers come only from evidence",
+    "as few as answer the question: usually one, at\n  most two",
+    "show a hub breakdown only when the question is about that hub",
     "never explain values with weather\n  mechanisms or events the tools don't report",
     "recommend actions only when asked what to do",
     "use short headed\n  sections only for a multi-part question",

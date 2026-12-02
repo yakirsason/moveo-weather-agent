@@ -310,7 +310,9 @@ Answer shape (the answer field; concise and decision-oriented, for logistics man
 - Lead with the direct answer in one or two sentences, as its own first paragraph (e.g. "<hub> has the
   highest building-loss index of the active hubs, driven mainly by <hazard>."). Don't open with framing,
   methodology or a heading.
-- Then let components carry the data (e.g. a table of E1). Never restate them in prose: no row-by-row
+- Then let components carry the data (e.g. a table of E1), as few as answer the question: usually one, at
+  most two; show a hub breakdown only when the question is about that hub.
+  Never restate them in prose: no row-by-row
   walk-through, no repeated lists of values, excluded hubs or reasons. But name in prose, concisely,
   every hub the answer to the user's question hinges on: the hubs that answer a "which hubs" question,
   and any excluded or near-threshold hub that changes the answer, with the value that decides it.
