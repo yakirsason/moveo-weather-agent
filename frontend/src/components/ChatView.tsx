@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, isNetworkError, type RunView } from '../api/client'
-import { createDictation, mergeTranscript, recognizerConstructor, type Dictation } from '../speech'
+import {
+  createDictation,
+  listeningStatus,
+  mergeTranscript,
+  recognizerConstructor,
+  SPEECH_DISCLOSURE,
+  type Dictation,
+} from '../speech'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
 
@@ -30,9 +37,8 @@ function Pending({ startedAt }: { startedAt: number }) {
 /** The question box limit (characters); dictated text is capped at it too. */
 const MAX_QUESTION = 2000
 
-/** Disclosure on the mic button (D70): who processes the audio. */
-const VOICE_TIP =
-  "Dictate your question, review it, then press Ask. Your browser's speech service (e.g. Google/Microsoft) processes the audio; the app never receives audio."
+/** Mouse tooltip of the mic button; the disclosure is also its accessible description and first status. */
+const VOICE_TIP = `Dictate your question, review it, then press Ask. ${SPEECH_DISCLOSURE}`
 
 function MicIcon() {
   return (
@@ -100,6 +106,11 @@ export function ChatView({
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const dictation = useRef<Dictation | null>(null)
   const dictationBase = useRef('') // the draft when dictation started; dictated text is merged after it
+  // The first listening session shows the privacy disclosure in the visible status line (keyboard and
+  // touch users never see the tooltip); the button's accessible description always carries it.
+  const [firstSession, setFirstSession] = useState(true)
+  const startedOnce = useRef(false)
+  const voiceHintId = useId()
 
   function toggleDictation() {
     if (!speechCtor) return
@@ -115,6 +126,8 @@ export function ChatView({
       return
     }
     setVoiceError(null)
+    setFirstSession(!startedOnce.current)
+    startedOnce.current = true
     dictationBase.current = draft
     d.start()
   }
@@ -321,6 +334,7 @@ export function ChatView({
               disabled={pending}
               aria-pressed={listening}
               aria-label="Dictate question"
+              aria-describedby={voiceHintId}
               title={VOICE_TIP}
               className={`relative flex w-10 shrink-0 items-center justify-center rounded-control border disabled:opacity-40 ${
                 listening
@@ -335,6 +349,9 @@ export function ChatView({
                   className="absolute top-1.5 right-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
                 />
               )}
+              <span id={voiceHintId} hidden>
+                {SPEECH_DISCLOSURE}
+              </span>
             </button>
           )}
           <button
@@ -348,15 +365,15 @@ export function ChatView({
         {speechCtor && (
           <p
             aria-live="polite"
-            className={listening ? 'flex items-center gap-2 px-1 text-meta text-muted' : 'sr-only'}
+            className={listening ? 'flex items-start gap-2 px-1 text-meta text-muted' : 'sr-only'}
           >
             {listening && (
               <>
                 <span
                   aria-hidden
-                  className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent"
+                  className="mt-[5px] inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent"
                 />
-                Listening… Speak your question, review it, then press Ask. Esc stops.
+                <span>{listeningStatus(firstSession)}</span>
               </>
             )}
           </p>

@@ -47,6 +47,18 @@ export function speechSupported(scope: unknown = globalThis): boolean {
   return recognizerConstructor(scope) !== null
 }
 
+/** Privacy disclosure (D70): the mic button's accessible description and tooltip, and the first status line. */
+export const SPEECH_DISCLOSURE =
+  "Audio is processed by your browser's speech service (e.g. Google/Microsoft); this app never receives audio."
+
+/** The visible status while listening. The first session of a page also shows the disclosure, so keyboard
+ * and touch users see it (a tooltip alone is mouse-only); later sessions show the shorter review hint. */
+export function listeningStatus(firstSession: boolean): string {
+  return firstSession
+    ? `Listening… Esc stops. ${SPEECH_DISCLOSURE}`
+    : 'Listening… Review the text, then press Ask. Esc stops.'
+}
+
 /** The user-facing message for a recognition error code (SpeechRecognitionErrorEvent.error). */
 export function speechErrorMessage(code: string): string {
   switch (code) {

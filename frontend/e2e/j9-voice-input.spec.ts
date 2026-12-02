@@ -5,6 +5,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { openAnalyst, toolCalls, type Run } from './support.ts'
 
 const QUESTION = 'Compare Miami and Houston in terms of hurricane and flood exposure.'
+const DISCLOSURE =
+  /^Audio is processed by your browser's speech service \(e\.g\. Google\/Microsoft\); this app never receives audio\.$/
 
 type FakeMode = 'transcript' | 'not-allowed'
 
@@ -87,15 +89,17 @@ test('J9: dictation fills the question box; nothing is sent before Ask', async (
   const box = page.getByRole('textbox', { name: 'Question' })
   const mic = page.getByRole('button', { name: 'Dictate question' })
   await expect(mic).toHaveAttribute('aria-pressed', 'false')
-  await expect(mic).toHaveAttribute(
-    'title',
-    /speech service .*processes the audio; the app never receives audio/,
-  )
+  // The privacy disclosure is the button's accessible description (keyboard/screen reader) and its tooltip.
+  await expect(mic).toHaveAccessibleDescription(DISCLOSURE)
+  await expect(mic).toHaveAttribute('title', /this app never receives audio\.$/)
 
   await box.fill('Hubs:')
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText(/^Listening…/)).toBeVisible()
+  // The first session shows the disclosure in the visible status line (touch and keyboard users).
+  await expect(page.getByText(/^Listening…/)).toHaveText(
+    "Listening… Esc stops. Audio is processed by your browser's speech service (e.g. Google/Microsoft); this app never receives audio.",
+  )
   await expect(box).toHaveValue('Hubs: Compare Miami') // interim text, after the existing draft
   expect((await speechState(page)).config).toEqual({
     lang: 'en-US',
@@ -143,6 +147,16 @@ test('J9: Escape stops listening and keeps what was heard', async ({ page }) => 
   await expect(mic).toHaveAttribute('aria-pressed', 'false')
   await expect(box).toHaveValue('Compare Miami')
   expect((await speechState(page)).calls).toEqual(['start', 'stop'])
+
+  // A later session shows the shorter review hint; the disclosure stays the button's description.
+  await mic.click()
+  await expect(page.getByText(/^Listening…/)).toHaveText(
+    'Listening… Review the text, then press Ask. Esc stops.',
+  )
+  await expect(mic).toHaveAccessibleDescription(DISCLOSURE)
+  await page.keyboard.press('Escape')
+  await expect(mic).toHaveAttribute('aria-pressed', 'false')
+  await expect(box).toHaveValue('Compare Miami Compare Miami') // appended after the existing draft
   expect(posts).toEqual([])
 })
 

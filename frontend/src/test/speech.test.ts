@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   createDictation,
+  listeningStatus,
   mergeTranscript,
   recognizerConstructor,
+  SPEECH_DISCLOSURE,
   speechErrorMessage,
   speechSupported,
   type DictationEvents,
@@ -192,4 +194,14 @@ test('interim text is replaceable: merging is always from the pre-dictation draf
     mergeTranscript(base, 'Compare Miami and Houston', 2000),
     'Question: Compare Miami and Houston',
   )
+})
+
+test('the first listening status discloses who processes the audio; later ones are short', () => {
+  assert.match(
+    SPEECH_DISCLOSURE,
+    /browser's speech service .*Google\/Microsoft.*this app never receives audio/,
+  )
+  assert.equal(listeningStatus(true), `Listening… Esc stops. ${SPEECH_DISCLOSURE}`)
+  assert.equal(listeningStatus(false), 'Listening… Review the text, then press Ask. Esc stops.')
+  assert.ok(!listeningStatus(false).includes('speech service'))
 })

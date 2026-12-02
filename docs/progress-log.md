@@ -623,3 +623,4 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Checks:** `python scripts/check.py` all passed (801 pytest, 13 new unit tests); `npm run e2e` 14/14.
 - **Docs:** `architecture.md` §9.2 voice paragraph; README "Voice input" section. `m9a-deploy` (at its current commit) sets no `Permissions-Policy` that would block the microphone.
 - **Not done:** manual check with a real microphone (no interactive browser session for this agent).
+- **QA fix (coordinator):** the disclosure was only a `title` tooltip (invisible to keyboard and touch users). It is now the mic button's `aria-describedby` description, and the first listening session's visible status line reads "Listening… Esc stops. Audio is processed by your browser's speech service (e.g. Google/Microsoft); this app never receives audio." Later sessions show "Listening… Review the text, then press Ask. Esc stops." Unit (+1, 14) and J9 assertions updated; E2E 14/14.
