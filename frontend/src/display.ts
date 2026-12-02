@@ -132,3 +132,43 @@ export function rankText(rank: Schemas['RankAmongHubs'] | null | undefined): str
   if (!rank || rank.rank == null) return null
   return `#${rank.rank} of ${rank.of}${rank.tied_with?.length ? ', tied' : ''}`
 }
+
+/** Most period columns a pivoted table shows (a year by month); longer series keep the long layout. */
+export const MAX_PIVOT_PERIODS = 12
+
+export type PeriodPivot = {
+  column: ResolvedColumn
+  periods: string[]
+  hubs: { hub_id: string; hub_name: string; cells: (Schemas['Cell'] | undefined)[] }[]
+}
+
+/** [M12, D74 U18] A period-grouped table with one metric, laid out as one row per hub and one column per
+ * period. The cells are the component's own cells, unchanged; hubs and periods keep the order the evidence
+ * gives (first appearance). A hub without a row for a period gets no cell (shown as "—", never 0). Null,
+ * so the long layout stays, when the rows are not a plain hub × period series: more than one metric column,
+ * hazard rows, ranks, a repeated hub-period pair, or more than MAX_PIVOT_PERIODS periods. */
+export function periodPivot(
+  component: Pick<ResolvedTable, 'columns' | 'rows' | 'matrix_kind'>,
+): PeriodPivot | null {
+  const { columns, rows } = component
+  if (columns.length !== 1 || rows.length === 0) return null
+  if (rows.some((r) => !r.period_label || r.hazard || r.rank != null)) return null
+  const column = columns[0]
+  const periods = [...new Set(rows.map((r) => r.period_label as string))]
+  if (periods.length > MAX_PIVOT_PERIODS) return null
+  const byHub = new Map<string, PeriodPivot['hubs'][number]>()
+  const seen = new Set<string>()
+  for (const r of rows) {
+    let hub = byHub.get(r.hub_id)
+    if (!hub) {
+      hub = { hub_id: r.hub_id, hub_name: r.hub_name, cells: periods.map(() => undefined) }
+      byHub.set(r.hub_id, hub)
+    }
+    const pair = `${r.hub_id}|${r.period_label}`
+    if (seen.has(pair)) return null // the same hub and period twice: not a plain series
+    seen.add(pair)
+    const i = periods.indexOf(r.period_label as string)
+    hub.cells[i] = r.cells[column.key]
+  }
+  return { column, periods, hubs: [...byHub.values()] }
+}

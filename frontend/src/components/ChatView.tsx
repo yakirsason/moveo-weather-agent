@@ -17,6 +17,7 @@ import {
   SPEECH_DISCLOSURE,
   type Dictation,
 } from '../speech'
+import { enterSends, hasFinePointer } from '../composer'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
 import { Icon } from './Icon'
@@ -479,10 +480,14 @@ export function ChatView({
               setDraft(e.target.value)
             }}
             onKeyDown={(e) => {
-              // Enter sends and Shift+Enter starts a new line. On touch keyboards return adds a new line;
-              // the send button sends.
-              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-              if (window.matchMedia?.('(pointer: coarse)').matches) return
+              // Enter sends and Shift+Enter starts a new line. Only on a device without any fine pointer
+              // (a phone keyboard) return adds a new line and the send button sends (composer.ts, D74 U14).
+              const key = {
+                key: e.key,
+                shiftKey: e.shiftKey,
+                isComposing: e.nativeEvent.isComposing,
+              }
+              if (!enterSends(key, hasFinePointer())) return
               e.preventDefault()
               send(draft)
             }}

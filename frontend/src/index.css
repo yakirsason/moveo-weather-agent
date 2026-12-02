@@ -104,6 +104,21 @@
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
+  /* Clickable things show the hand cursor (M12, D74 U15): Tailwind 4's preflight leaves buttons with the
+   * default arrow. Disabled controls show "not allowed". */
+  button:not(:disabled),
+  [role='button'],
+  summary,
+  a[href],
+  label[for],
+  select,
+  [type='checkbox'],
+  [type='radio'] {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
   /* <details> disclosure: a quiet chevron instead of the browser triangle. */
   details > summary {
     list-style: none;

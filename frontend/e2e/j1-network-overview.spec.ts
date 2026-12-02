@@ -21,10 +21,12 @@ test('J1: network overview, ranking and the drivers of the top hub', async ({ pa
   })
 
   await openAnalyst(page)
-  await expect(page.getByText('8 active hubs in 3 Census regions')).toBeVisible()
+  // D74 U16: one summary line, the hubs as pills, one line naming both dimensions and their sources.
+  await expect(page.getByText('8 active hubs · Midwest 4 · South 3 · West 1')).toBeVisible()
   for (const name of GOLDEN_ORDER) await expect(page.getByText(name, { exact: true })).toBeVisible()
-  await expect(page.getByText('FEMA National Risk Index')).toBeVisible()
-  await expect(page.getByText('Open-Meteo Historical Weather (ERA5)')).toBeVisible()
+  await expect(page.locator('p', { hasText: 'Physical asset risk: FEMA NRI v1.20' })).toContainText(
+    'Disruption exposure: Open-Meteo ERA5 (1940–present)',
+  )
   await page.waitForLoadState('networkidle')
   // No model request on load: only the registry, health and the conversation list (navigation) are read.
   const onLoad = new Set(['GET /api/hubs', 'GET /api/health', 'GET /api/conversations'])
@@ -69,4 +71,12 @@ test('J1: network overview, ranking and the drivers of the top hub', async ({ pa
   await expect(bars.first()).toContainText('0.130')
   await expect(sectionSummary(why.answer, /^Sources/)).toBeVisible()
   await expect(sectionSummary(why.answer, /^Limitations/)).toBeVisible()
+  // D74 U17: the trace names the tool call in words; the actual arguments stay under "Details" (QA-09).
+  const trace = await openSection(why.answer, /^Analysis trace/)
+  await expect(trace).toContainText('Houston · hazard breakdown')
+  await expect(trace).toContainText(`→ ${breakdownId}`)
+  const raw = trace.getByTitle('Tool arguments')
+  await expect(raw).toBeHidden()
+  await trace.locator('summary', { hasText: /^Details$/ }).click()
+  await expect(raw).toHaveText('{"hub_id": "houston"}')
 })

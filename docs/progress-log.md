@@ -750,4 +750,12 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - mutation checks: the old welcome grid and the narrow actions column make J11b fail; the old composer makes J14a fail.
 - **Checks:** `npm run e2e` 26/26; `python scripts/check.py` all passed (full mode, 934 pytest).
 - **Screenshots:** 390 and 1440 px in the session scratchpad `m12-ui/` (welcome; composer one line, multi-line, pending, keyboard; long conversation end, scrolled under the header, Hebrew question; Hubs, rename, Alerts; drawer open on Analyst and Hubs; trace with a self-correction (one injected event); breakdown category totals; phone chart tooltip and its dismissal). The first-pass shots (including 768 px) are in `m12-ui/first-pass/`.
+- **Owner preview follow-ups (D74 U14–U18), after merging main @a76d516 (merge commit, no rebase):**
+  - U14: Enter now sends on a touch-capable desktop. The old rule asked whether the primary pointer was coarse; the new one asks whether any fine pointer exists (`composer.enterSends`, unit-tested).
+  - U15: hand cursor on clickable things, "not allowed" on disabled ones.
+  - U16: compact Welcome network card. It has a summary line, hub pills and one sources line; at 390 px it is 210 px tall, about a quarter of the screen.
+  - U17: readable tool-call lines in the trace, with the JSON under "Details".
+  - U18: period-grouped one-metric tables are pivoted to hubs × periods. The hub column is sticky on phones and the CSV is unchanged.
+  - Tests: npm test 49 (new `composer`, `trace-summary` and `pivot` tests); E2E 26/26 with J1, J3, J7, J11a and J11c updated for the new Welcome, pivot, trace and cursor.
+  - Screenshots (`m12-ui/`): 390/1440 `10-welcome-compact`, `11-pivot-table` (390 also `11b-…-scrolled`), `12a-trace-summary`, `12b-trace-details-open`.
 - **Status:** committed on `m12-mobile-ui`, not merged.

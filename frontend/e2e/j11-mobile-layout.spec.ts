@@ -82,6 +82,11 @@ test.describe('phone (390 px, touch)', () => {
     await openAnalyst(page)
     await expectNoSidewaysScroll(page)
     await expectFieldsAtLeast16px(page, ['Question'])
+    // D74 U16: the network card is compact, at most about a third of the phone screen.
+    const network = page
+      .getByRole('heading', { name: 'Your distribution network' })
+      .locator('xpath=ancestor::div[contains(@class, "rounded-panel")][1]')
+    expect((await network.boundingBox())!.height).toBeLessThanOrEqual(844 / 3)
     const answer = await ask(page, 'Which distribution hubs are most at risk?')
     await expect(answer.answer.getByRole('table')).toBeVisible()
     await expectNoSidewaysScroll(page)
@@ -226,6 +231,10 @@ test('J11c: the open conversation is marked only on the Analyst view; New analys
   await showView(page, 'Analyst')
   await expect(current).toHaveCount(1)
 
+  // D74 U15: clickable things show the hand cursor; a disabled one shows "not allowed".
+  const cursor = (l: Locator) => l.evaluate((e) => getComputedStyle(e).cursor)
+  expect(await cursor(nav(page).getByRole('button', { name: 'New analysis' }))).toBe('pointer')
+  expect(await cursor(page.getByRole('button', { name: 'Ask', exact: true }))).toBe('not-allowed')
   await nav(page).getByRole('button', { name: 'New analysis' }).click()
   await expect(page.getByRole('heading', { name: 'Your distribution network' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Question' })).toBeFocused()
