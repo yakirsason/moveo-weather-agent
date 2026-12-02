@@ -236,7 +236,12 @@ def comparability(request: MetricRequest, cells: Mapping[str, Cell]) -> dict[str
     - "always": release-based values (FEMA) are always comparable;
     - "equal_coverage" (counts, totals, extremes): only hubs observed on as many days as the best-covered
       hub are comparable (equal partial coverage, e.g. year to date for every hub, is comparable);
-    - "min_coverage" (normalised values): each hub needs at least `min_coverage` of the period's days.
+    - "min_coverage" (normalised values, D43 revised by D61): a hub is eligible when it has at least
+      `min_coverage` of the period's days, OR when every compared hub (every hub with a value) has identical
+      observed days. "Identical" means the same (valid_days, expected_days) pair over the same column/period:
+      the strongest equality the data model supports, since a Cell stores day counts, not which days were
+      valid. The exception is all-or-nothing; if any compared hub differs, `min_coverage` applies per hub.
+      Partial coverage stays shown and is disclosed (PARTIAL_COVERAGE).
     Missing days are never imputed. Returns hub_id -> reason for valued but non-comparable cells."""
     definition = metrics.REGISTRY[request.metric_id]
     valued = {h: c for h, c in cells.items() if c.value is not None and c.coverage is not None}
@@ -258,6 +263,9 @@ def comparability(request: MetricRequest, cells: Mapping[str, Cell]) -> dict[str
                 )
         return reasons
     minimum = definition.min_coverage or 1.0
+    observed = {(c.coverage.valid_days, c.coverage.expected_days) for c in valued.values()}  # type: ignore[union-attr]
+    if len(observed) == 1:  # D61: identical observed days for every compared hub
+        return {}
     for hub_id, c in valued.items():
         cov = c.coverage
         assert cov is not None
@@ -267,7 +275,7 @@ def comparability(request: MetricRequest, cells: Mapping[str, Cell]) -> dict[str
             reasons[hub_id] = (
                 f"not comparable: {shown} {definition.unit} {label} from {cov.valid_days} of "
                 f"{cov.expected_days} days with data ({share * 100:.0f}% coverage; this metric needs at "
-                f"least {minimum * 100:.0f}%)"
+                f"least {minimum * 100:.0f}%, or the same observed days for every compared hub)"
             )
     return reasons
 

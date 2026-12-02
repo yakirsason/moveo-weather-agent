@@ -12,6 +12,7 @@ from app import engine
 from app.contracts import (
     CellStatus,
     ComparisonContext,
+    Coverage,
     DailyWeather,
     LimitationCode,
     MetricFilter,
@@ -227,6 +228,128 @@ def test_d34_filters_and_comparisons_follow_the_policy():
     ]  # Minneapolis (52 complete) not eligible here
     row = next(r for r in cmp.rows if r.hub_id == "minneapolis")
     assert row.cells["snowfall_days:2025"].value is not None  # shown, just not compared
+
+
+# --------------------------------------------------------------------------- D61 (D43 revision)
+# `snowfall_percentage` (rule "min_coverage", 95 %): a hub is eligible when its coverage is >= 95 % OR every
+# compared hub (every hub with a value) has identical observed days (same valid-day count over the same
+# period). The exception is all-or-nothing; otherwise the >= 95 % rule applies per hub.
+
+SPEC_30 = PeriodSpec(start=date(2025, 1, 1), end=date(2025, 1, 30))
+SPEC_90 = PeriodSpec(start=date(2025, 1, 1), end=date(2025, 3, 31))  # 31 + 28 + 31 days
+P30 = PeriodRange(start=date(2025, 1, 1), end=date(2025, 1, 30))
+P90 = PeriodRange(start=date(2025, 1, 1), end=date(2025, 3, 31))
+
+
+def observed(days: dict[str, int]) -> dict[str, DailyWeather]:
+    """2025 series where hub h has values only on its first `days[h]` days (later days null, like the ERA5
+    delay); the 30- and 90-day periods start on 1 January, so this is the hub's valid-day count."""
+    return {h: truncated(WEATHER_2025[h], n) for h, n in days.items()}
+
+
+def share(spec: PeriodSpec, series: dict[str, DailyWeather], **kw):
+    period = P30 if spec == SPEC_30 else P90
+    return rank(wreq("snowfall_percentage", spec), data(series, (spec, period)), **kw)
+
+
+def share_cells(m) -> list:
+    key = m.context.sort_column
+    return [r.cells[key] for r in m.rows]
+
+
+@pytest.mark.parametrize(("spec", "valid", "expected"), [(SPEC_30, 24, 30), (SPEC_90, 84, 90)])
+def test_d61_equal_observed_days_below_min_coverage_are_ranked_with_coverage_disclosed(spec, valid, expected):
+    """All hubs 24/30 (80 %) or 84/90 (93.3 %), the real 2026-12-02 last-30/90-days situation: identical
+    observed days for every hub, so the share is ranked; coverage stays on every cell and PARTIAL_COVERAGE
+    is disclosed; nothing is imputed."""
+    m = share(spec, observed(dict.fromkeys(ALL, valid)))
+    assert isinstance(m.context, RankingContext)
+    assert m.excluded == [] and m.context.ranked_count == 8 and len(m.rows) == 8
+    assert all(r.rank is not None for r in m.rows)
+    assert {(c.coverage.valid_days, c.coverage.expected_days) for c in share_cells(m)} == {(valid, expected)}
+    assert LimitationCode.PARTIAL_COVERAGE in m.limitation_codes
+    assert LimitationCode.NOT_COMPARABLE_COVERAGE not in m.limitation_codes
+
+
+def test_d61_mixed_coverage_below_min_not_all_identical_so_no_hub_is_ranked():
+    """Seven hubs 84/90 (93 %) plus Minneapolis 60/90 (67 %): the compared hubs do NOT all have identical
+    observed days, so the equal-days exception does not apply and the >= 95 % rule applies per hub. Every
+    hub is below 95 %, so none is ranked; each keeps its value, coverage and own reason."""
+    m = share(SPEC_90, observed(dict.fromkeys(ALL, 84) | {"minneapolis": 60}))
+    assert m.rows == [] and m.context.ranked_count == 0
+    reasons = {e.hub_id: e.reason for e in m.excluded}
+    assert set(reasons) == set(ALL)
+    assert "from 60 of 90 days" in reasons["minneapolis"] and "67% coverage" in reasons["minneapolis"]
+    assert "from 84 of 90 days" in reasons["chicago"] and "93% coverage" in reasons["chicago"]
+    assert all(r.startswith("not comparable:") and "at least 95%" in r for r in reasons.values())
+    key = m.context.sort_column
+    assert all(e.cells[key].value is not None for e in m.excluded)  # shown, not ranked
+    assert LimitationCode.NOT_COMPARABLE_COVERAGE in m.limitation_codes
+
+
+def test_d61_mixed_coverage_hubs_above_min_ranked_and_the_low_hub_excluded_with_its_reason():
+    """Seven hubs 88/90 (98 %) plus Minneapolis 60/90 (67 %): not all identical, so the per-hub >= 95 %
+    rule applies: the seven are ranked and Minneapolis is excluded with its reason."""
+    m = share(SPEC_90, observed(dict.fromkeys(ALL, 88) | {"minneapolis": 60}))
+    assert {r.hub_id for r in m.rows} == set(ALL) - {"minneapolis"}
+    (ex,) = m.excluded
+    assert ex.hub_id == "minneapolis" and "67% coverage" in ex.reason and "at least 95%" in ex.reason
+
+
+def test_d61_hub_without_any_value_does_not_block_the_equal_days_exception():
+    """A hub with no valid day has no value to compare: it is excluded as unavailable (never 0), and the
+    hubs that do have a value (all 24/30) still share identical observed days, so they are ranked."""
+    series = observed(dict.fromkeys(ALL, 24) | {"miami": 0})
+    m = share(SPEC_30, series)
+    assert {r.hub_id for r in m.rows} == set(ALL) - {"miami"}
+    (ex,) = m.excluded
+    assert ex.hub_id == "miami" and ex.reason == "no weather data for the period (unavailable)"
+
+
+def test_d61_identical_days_means_same_valid_and_expected_days():
+    """The exception compares (valid_days, expected_days): the strongest equality the Cell stores (per-day
+    validity is not kept on the cell)."""
+
+    def c(valid: int, expected: int) -> engine.Cell:
+        return engine.Cell(
+            value=10.0, status=CellStatus.VALUE, coverage=Coverage(valid_days=valid, expected_days=expected)
+        )
+
+    req = wreq("snowfall_percentage", SPEC_30)
+    assert engine.comparability(req, {"a": c(24, 30), "b": c(24, 30)}) == {}
+    assert set(engine.comparability(req, {"a": c(24, 30), "b": c(24, 31)})) == {"a", "b"}
+    assert set(engine.comparability(req, {"a": c(24, 30), "b": c(30, 30)})) == {"a"}
+
+
+def test_d61_filters_and_comparisons_follow_the_same_rule():
+    equal = data(observed(dict.fromkeys(ALL, 84)), (SPEC_90, P90))
+    mixed = data(observed(dict.fromkeys(ALL, 84) | {"minneapolis": 60}), (SPEC_90, P90))
+    flt = MetricFilter(metric=wreq("snowfall_percentage", SPEC_90), op="gte", value=0)
+    # Filter path: equal observed days -> every hub passes; mixed -> every hub excluded as not comparable.
+    assert rank(AGG, equal, filters=[flt]).excluded == []
+    mixed_filter = rank(AGG, mixed, filters=[flt])
+    assert mixed_filter.rows == []
+    assert all(e.reason.startswith("not comparable:") for e in mixed_filter.excluded)
+
+    # Comparison path: the same rule decides `not_comparable` and `highest`.
+    def compare(d: SourceData):
+        return engine.build_comparison(
+            metric_requests=[wreq("snowfall_percentage", SPEC_90)],
+            hubs=HUBS,
+            data=d,
+            generated_at=NOW,
+            sources=[],
+        )
+
+    eq = compare(equal)
+    key = eq.columns[0].key
+    assert isinstance(eq.context, ComparisonContext)
+    assert eq.context.not_comparable == {} and eq.context.highest[key]
+    assert LimitationCode.PARTIAL_COVERAGE in eq.limitation_codes
+    mx = compare(mixed)
+    assert isinstance(mx.context, ComparisonContext)
+    assert mx.context.not_comparable == {key: sorted(ALL)} and key not in mx.context.highest
+    assert all(r.cells[key].value is not None for r in mx.rows)  # values still shown
 
 
 def test_fema_metrics_are_always_comparable():

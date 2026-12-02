@@ -164,7 +164,8 @@ class MetricDefinition:
     # D34 comparability rule for ranking, filtering and "highest" (never imputation):
     # "always" (release-based FEMA values); "equal_coverage" (counts, totals, extremes: only hubs with the
     # same number of observed days as the best-covered hub); "min_coverage" (normalised values: each hub
-    # needs at least `min_coverage` of the period's days observed).
+    # needs at least `min_coverage` of the period's days observed, or, D61, every compared hub has identical
+    # observed days; see `engine.comparability`).
     comparability: Literal["always", "equal_coverage", "min_coverage"] = "always"
     min_coverage: float | None = None
 
@@ -548,7 +549,8 @@ REGISTRY.update(
             2,
             "Snow days (snowfall > 0) as % of the days with a valid snowfall value in the period.",
             # A share of observed days: comparable when nearly the whole period is observed (snow is
-            # seasonal, so a share over a partial window is not representative).
+            # seasonal, so a share over a partial window is not representative), or, D61, when every
+            # compared hub has identical observed days (e.g. the same ERA5-delayed days missing everywhere).
             comparability="min_coverage",
             min_coverage=0.95,
         ),
