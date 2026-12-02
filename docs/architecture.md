@@ -227,23 +227,32 @@ Errors use HTTP 4xx only for bad API input. Agent and run failures are reported 
 PeriodSpec    = {start: date, end: date}
               | {relative: "last_calendar_year" | "year_to_date" | "last_n_years" | "last_n_days", n?: int}
 HubSelector   = {hub_ids?: [id], region?: "Midwest"|"Northeast"|"South"|"West",
-                 filters?: [{metric: MetricRequest, op: "gt"|"gte"|"lt"|"lte", value: float}]}   # [P2] filters
-MetricRequest = {metric_id, hazard?: HazardCode, category?: Category, period?: PeriodSpec}
+                 filters?: [MetricFilter] (≤ 4; every filter must hold)}                       # [P2] filters (M2)
+MetricFilter  = {metric: MetricRequest, op: "gt"|"gte"|"lt"|"lte", value: float (finite)}
+MetricRequest = {metric_id, hazard?: HazardCode, category?: Category, period?: PeriodSpec [M3]}
 
 get_hubs(region?)                                            → hub list (also stored as evidence for display)
-get_metrics(metric_ids?)                                     → definitions + limitations (no evidence)
+get_metrics(metric_ids?)                                     → [MetricInfo]: definition, unit (per hazard for
+                                                               hazard_frequency), params, release_based, limitations
+                                                               (no evidence; traced as a tool_call event)
 rank_hubs(metric: MetricRequest, hubs?: HubSelector, order?: "desc"|"asc", limit?: int)   → Matrix(kind=ranking)
-compare_hubs(hubs: HubSelector, metrics: [MetricRequest] (1..6), group_by?: "year"|"month") → Matrix(comparison | time_series [P2])
-analyze_hub(hub_id, weather_period?: PeriodSpec)             → Matrix(kind=hub_breakdown, rows = hazards)
+compare_hubs(hubs: HubSelector, metrics: [MetricRequest] (1..6), group_by?: "year"|"month") → Matrix(comparison | time_series [P2, M3])
+analyze_hub(hub_id, weather_period?: PeriodSpec [M3])        → Matrix(kind=hub_breakdown, rows = the 10 hazards)
 ```
+
+**FEMA metrics (M2, all release-based):** `building_loss_rate` (hazard), `aggregate_building_loss_rate` (all 10 hazards or one category), `building_expected_annual_loss` (USD/yr; hazard, category or all 10), `building_exposure` (USD; hazard only), `hazard_frequency` (hazard only; the column unit and label carry the hazard's v1.20 unit and record period, e.g. WNTW event-days/yr 2005-2024, TRND events/yr 1986-2023). Aggregates follow D10; `hazard_frequency` and `building_exposure` never aggregate across hazards.
+
+**Filters:** evaluated by the engine before ranking or comparison. Each filter metric is added as a column. A hub whose value fails a filter, or has no value for it, goes to `excluded` with the reason `'<value> <metric words> [(<hazard or category>)], not <op> <threshold>'`, e.g. `29 freezing days, not > 30`; a missing value names its status instead of a number (`not applicable …`, `insufficient data …`, `unavailable …`) and is never treated as 0. `limit` (top-N) applies after filtering.
 
 **Validation in the registry and engine** (the corrective message goes back to the model as `ModelRetry`):
 - unknown hub, metric or hazard;
 - a FEMA metric given a period or `group_by` (release-based);
-- `hazard_frequency` summed across hazards;
+- `hazard_frequency` summed across hazards (a `category` for a per-hazard-only metric is rejected), or both `hazard` and `category`;
 - a period before 1940-01-01, after the clock date, or longer than `MAX_WEATHER_YEARS` (default 30);
 - `group_by=month` over more than 60 months;
-- matrix limits `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8), both configurable and never derived from the seed hub count (§10).
+- matrix limits `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8, filter columns included), both configurable and never derived from the seed hub count (§10).
+
+Each rejection is recorded as a `tool_call` event with status `rejected` and its message, and returned to the model as the corrective `ModelRetry` (schema-level errors, e.g. an unknown `op`, are `tool_validation` events).
 
 Periods ending within the ERA5 delay are clipped and reported in coverage. They are never silently treated as complete.
 
@@ -271,13 +280,13 @@ Matrix = {
 **Typing rules (D24): typed, validated and extensible, never a generic bag.**
 - **Typed Pydantic models in `contracts.py`:**
   - `Matrix`, `Column`, `Row`, `Cell`, `Exclusion`, `HubSnapshot`, `SourceRef`, `Coverage`, `PeriodRange`.
-  - Enums for `kind`, `status`, `dimension`, `group_by` and `HazardCode`, and for limitation codes (defined in the Metric Registry).
+  - Enums for `kind`, `status`, `dimension`, `group_by` and `HazardCode`, and for limitation codes (defined in the Metric Registry; M2 adds `COUNTY_DOLLAR_SCALE`, `FREQUENCY_BASIS_DIFFERS` and `NOT_APPLICABLE_HAZARD`). The engine attaches codes from the metrics and cell statuses actually in the result: aggregate-only codes (`POTENTIAL_HAZARD_OVERLAP`, `NOT_APPLICABLE_COUNTED_AS_ZERO`, `IFLD_DOMINANT`) only to aggregates; `NOT_APPLICABLE_HAZARD` to per-hazard N/A cells; `INCOMPLETE_DATA` only for unavailable or Insufficient Data values (never for Not Applicable).
   - **No free-form `dict[str, Any]` fields.**
 - **`context` is a discriminated union on `kind`:**
-  - `RankingContext` (sort, limit, filters);
-  - `ComparisonContext`;
+  - `RankingContext` (sort column, order, limit, dominant hazard per hub, filters);
+  - `ComparisonContext` (filters; `highest`: hub ids with the highest value per column; `dominant`: per aggregate column and hub);
   - `TimeSeriesContext` (`group_by`, `period_stats` per series);
-  - `HubBreakdownContext` (dominant hazard and share, category totals);
+  - `HubBreakdownContext` (the hub's building-loss index cell; `index_rank` and per-hazard `hazard_ranks` among all active hubs as `RankAmongHubs {rank, of, tied_with}`, where `of` counts hubs with a comparable value; dominant hazard and share; `shares` of the index per hazard (Not Applicable → 0); `category_totals`; `peer_hub_ids`). Rows are the 10 hazards with `building_loss_rate` and `building_expected_annual_loss`, largest rate first;
   - `HubListContext`.
 - **Model validators enforce the invariants:**
   - every cell key matches a column;

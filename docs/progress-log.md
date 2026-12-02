@@ -170,3 +170,22 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - (c) FEMA retries are not yet bounded by `ctx.remaining_time()`; this goes to M5.
 - **Commits:** `40a2cb5`, `07c75ee` and the orchestration commit on `main`.
 
+## 2026-12-02 M2 - FEMA analytics, filters and top-N (agent, worktree `m2-fema-analytics`)
+- **Done:**
+  - Metric Registry: `building_expected_annual_loss` (hazard, category or all 10; USD/yr), `building_exposure` (hazard only; USD), `hazard_frequency` (hazard only; column unit and label carry the v1.20 unit and record period). D10 statuses kept per cell; "No Expected Annual Losses" stays a real 0; a category for a per-hazard-only metric is rejected (no cross-hazard frequency sums); FEMA metrics reject a period (hook for M3's `MetricRequest.period`).
+  - Engine: one metric dispatch (`cell_for`, by registry source) over `SourceData`; numeric filters with `excluded` reasons (`'<value> <metric> [(<hazard>)], not <op> <threshold>'`, missing values named by status, never 0); `build_comparison` (`highest`, `dominant`); `build_hub_breakdown` (10 hazard rows; index, `index_rank`, `hazard_ranks` among all active hubs, shares, category totals).
+  - Tools: `get_metrics`, `compare_hubs` (1-6 metrics; `group_by` rejected for FEMA metrics), `analyze_hub`; `rank_hubs` gains filters (region, limit and order already existed). Rejections are `tool_call`/`rejected` events plus a corrective `ModelRetry`. Request keys now keep the filters (`hub_revisions` is a separate key field).
+  - Instructions: premise checks, recommendations per architecture §4.4, dimension choice, release-based FEMA, no composite scores.
+  - Owner QA findings (coordinator, 2026-12-02): QA-01 instructions separate normalised rates, county EAL/exposure dollars and the company's own exposure (never inferred); QA-02 limitation codes follow the metrics and statuses actually used (aggregate-only codes only on aggregates; new `NOT_APPLICABLE_HAZARD`; N/A is never `INCOMPLETE_DATA` and its exclusion reason says "not missing data"); QA-03 adaptive answer length.
+  - Contracts (additive): `MetricFilter`, `HubSelector.filters`, `RankAmongHubs`, filled `ComparisonContext` / `HubBreakdownContext`, `RankingContext.filters`, `MetricInfo`, limitation codes `COUNTY_DOLLAR_SCALE`, `FREQUENCY_BASIS_DIFFERS`, `NOT_APPLICABLE_HAZARD`. `architecture.md` §5.2/§5.3 updated; OpenAPI + `schema.d.ts` regenerated.
+- **Evidence:**
+  - `python scripts/check.py`: 6/6 PASS, pytest 321 passed, 1 skipped (`periods.py`), 1 deselected (live).
+  - Golden tests (`tests/test_fema_analytics.py`): every FEMA metric x hub x hazard/category equals the research values (rel 1e-9); E01 Midwest winter Detroit > St. Louis > Chicago > Minneapolis plus the WNTW/CWAV frequency orders; E02 Miami vs Houston values; E04 Dallas rank 5 of 8, TRND 1, HAIL 2, IFLD 59%; FEMA-threshold filters cross-checked with `evals/goldens.apply_filters`; limitation codes per metric.
+  - Agent tests (`tests/test_agent_fema.py`, `FunctionModel` through the API): the three new tools, filters/limit/order, filter-aware reuse, corrective retries for 5 invalid-argument cases (the model sees the correction and recovers), schema-level `op` error.
+  - `pytest -m live tests/test_live_fema.py`: PASS.
+  - Live Gemini smoke (2 questions, 4 model requests, $0.136 total): Miami vs Houston comparison values equal E02; Dallas answer set `premise_check` with rank 5 of 8 and tornado #1.
+- **Deviations from plan:** the live smoke cost $0.136, above the ~$0.10 guidance (within the 6-call cap). The Dallas answer stated frequency positions it derived from a comparison table; the instructions now allow ranks only from tool output (not re-verified live).
+- **Follow-ups / blockers:**
+  - M3: add weather inputs to `engine.SourceData`, a source branch in `engine.cell_for` / `dataset_version`, a weather branch in `agent._load_source_data`, and replace the `_check_group_by` placeholder; E15 then works through `HubSelector.filters`.
+  - M6: `presentation.resolve_table` does not show `Row.hazard`, so a `hub_breakdown` rendered as a table has no hazard labels; the breakdown component should use `HubBreakdownContext`.
+- **Commits:** the `M2:` commit on `m2-fema-analytics`.

@@ -6,6 +6,7 @@ import pytest
 
 from app import engine, store
 from app.contracts import MetricRequest
+from app.engine import SourceData
 from app.hubs import load_registry
 from app.sources import SourceHttp
 from app.sources.fema import FEMA_EXPECTED_VERSION, FemaClient
@@ -26,7 +27,7 @@ async def test_live_fema_ranking_matches_golden(tmp_path):
     m = engine.build_ranking(
         metric=MetricRequest(metric_id="aggregate_building_loss_rate"),
         hubs=hubs,
-        records=records,
+        data=SourceData(fema=records),
         order="desc",
         limit=None,
         generated_at=datetime.now(UTC),

@@ -40,13 +40,17 @@ from app.contracts import (
     ErrorCode,
     EventKind,
     EventStatus,
+    GroupBy,
+    HubId,
     HubSelector,
     HubSnapshot,
     Matrix,
+    MetricInfo,
     MetricRequest,
     Region,
     RunError,
     RunStatus,
+    SourceRef,
 )
 from app.hubs import HubRegistry, UnknownHubError
 from app.sources import SourceError
@@ -126,19 +130,57 @@ def _for_model(matrix: Matrix, cap: int, warnings: list[str] | None = None) -> d
 
 SYSTEM_RULES = """\
 You are the AI Weather Risk Analyst for a US logistics company's distribution network.
-Rules:
-- Get every number from the tools. Never invent, estimate or recalculate numbers;
-  numbers in your text must come from tool results you cite in evidence_ids.
+Numbers and evidence:
+- Get every number from the tools. Never invent, estimate or recalculate numbers (no sums, ratios or shares
+  of your own); numbers in your text must come from tool results you cite in evidence_ids.
+- State a rank or position ("3rd of 8", "highest") only when a tool reported it: rank_hubs ranks,
+  analyze_hub index_rank / hazard_ranks, compare_hubs context.highest. Otherwise call rank_hubs first.
 - Show results with components that reference evidence ids (e.g. a table of E1).
   Do not repeat full tables in text.
-- Physical Asset Risk (FEMA building-loss index) and Disruption Exposure are separate;
-  never merge them into one score.
-  The building-loss index is not a probability of disruption or shutdown and not the company's financial loss.
-- If the user's premise is not supported by the evidence, say so in premise_check.
-- Never give shutdown probabilities, delay estimates, costs, returns or budget amounts.
 - To change only how earlier results are shown, reference the existing evidence id
   instead of calling tools again.
-- Keep answers concise and explain the key drivers and limitations."""
+- Use only hub ids from the hub list. If the user names a hub that is not registered, say so (it can be added
+  through hub management); never substitute another hub and give no numbers for it.
+Two dimensions, never merged into one score:
+- Physical Asset Risk: FEMA building loss rates and the building-loss index (% of county building value per
+  year); expected annual loss and exposure in USD scale with county size.
+- Disruption Exposure: FEMA hazard_frequency per hazard (each in its own unit and record period) and, where
+  available, historical weather metrics.
+- Choose the metric that fits the question (damage, loss, investment -> building loss; disruption, how often
+  -> frequency or weather), name the metric and dimension you used, and say so when the dimensions disagree.
+- Never sum or average frequencies across hazards; compare a frequency only within one hazard.
+Interpreting FEMA values (keep these four things apart):
+- Loss rates and the index (%/yr) are normalised: damage relative to each county's own building value. They
+  compare how hard a hazard hits each county; they do not say how much loss or exposure a hub holds.
+- Expected annual loss (USD/yr) and exposure (USD) are county-wide building amounts that grow with county
+  size; they are not the company's assets.
+- The company's own operational or financial exposure (facilities, inventory, revenue, criticality) is not in
+  the data. Never infer network-wide or company exposure, concentration or shares of loss from rates
+  (e.g. not "these two hubs hold virtually all of the network's hurricane exposure").
+- FEMA NRI values are release-based long-term estimates (v1.20): never present them as statistics for a
+  particular year, and never pass a period or group_by for them.
+- Do not use or cite FEMA composite risk scores, risk ratings or national percentiles; they are not part of
+  this product.
+Premise checks:
+- When a question assumes something (e.g. that a hub's risk is high, or that one hub is worse than another),
+  check it with evidence first (analyze_hub gives ranks among all active hubs). If the evidence does not
+  support it, say so plainly in premise_check, then explain what the data does show (e.g. the hazards where
+  the hub does rank high). Describe very close values as near-ties.
+Recommendations (where to invest, what to prioritise, what to do):
+- Name the hubs that deserve a resilience assessment first and why: index rank, dominant hazard and its
+  share, and disruption indicators where available.
+- Name the hazard drivers and give general mitigation and preparedness considerations per driver, labelled as
+  general guidance, not site-specific engineering advice.
+- List the facility-specific information needed before investing: site elevation and floodplain position,
+  construction and roof type, backup power, drainage, past incidents, operational criticality.
+- Never give costs, budgets or budget splits, returns or ROI, shutdown or disruption probabilities, or delay
+  estimates. The building-loss index is not a probability of disruption or shutdown and not the company's
+  financial loss.
+- At most one extra relevant check beyond what was asked (proactive insight).
+Answer length adapts to the question: a few sentences for a simple lookup; structured analysis (drivers,
+comparison, caveats, next steps) for complex or multi-step investigations. Mention only the limitations that
+apply to the evidence used, and keep FEMA 'Not Applicable' (hazard not modelled; 0 only inside aggregates)
+distinct from missing data (unavailable or 'Insufficient Data', never 0)."""
 
 
 def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot]:
@@ -159,6 +201,77 @@ def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot
             f"Too many hubs ({len(hubs)}); the maximum per result is {deps.settings.max_matrix_hubs}."
         )
     return [deps.registry.snapshot(h.hub_id) for h in hubs]
+
+
+def _check_selection(
+    deps: Deps, selector: HubSelector | None, requests: list[MetricRequest]
+) -> list[HubSnapshot]:
+    """Validate metric requests and filter metrics against the registry, then resolve the hubs. Raises
+    `MetricValidationError` / `ModelRetry` with a corrective message."""
+    filters = (selector.filters if selector else None) or []
+    for request in [*requests, *(f.metric for f in filters)]:
+        metrics.validate(request)
+    keys = {metrics.column_key(r) for r in [*requests, *(f.metric for f in filters)]}
+    if len(keys) > deps.settings.max_metric_columns:
+        raise ModelRetry(
+            f"Too many metric columns ({len(keys)}, including filters); the maximum per result is "
+            f"{deps.settings.max_metric_columns}. Split the request."
+        )
+    return _selected_hubs(deps, selector)
+
+
+def _check_group_by(requests: list[MetricRequest], group_by: GroupBy | None) -> None:
+    if group_by is None:
+        return
+    release_based = sorted({r.metric_id for r in requests if metrics.REGISTRY[r.metric_id].release_based})
+    if release_based:
+        raise ModelRetry(
+            f"group_by is not available for {', '.join(release_based)}: FEMA NRI metrics are release-based "
+            "long-term estimates without a time dimension. Remove group_by (compare FEMA metrics without it)."
+        )
+    raise ModelRetry("group_by is not available for these metrics.")  # M3: grouping of weather metrics
+
+
+async def _guarded(deps: Deps, name: str, args: dict[str, Any], check: Callable[[], T]) -> T:
+    """Run argument validation; a rejection is recorded as a tool_call event and returned to the model as a
+    corrective ModelRetry (one retry per tool, A6)."""
+    try:
+        return check()
+    except (metrics.MetricValidationError, ModelRetry) as exc:
+        await _record(
+            deps,
+            EventKind.TOOL_CALL,
+            EventStatus.REJECTED,
+            name=name,
+            payload_json=json.dumps(args, default=str),
+            error=str(exc),
+        )
+        raise ModelRetry(str(exc)) from None
+
+
+async def _load_source_data(
+    deps: Deps, hubs: list[HubSnapshot], requests: list[MetricRequest]
+) -> tuple[engine.SourceData, list[SourceRef], list[str]]:
+    """Fetch what the requested metrics need, per source, in one consolidated request each. A source outage
+    becomes `unavailable` cells plus a warning, never invented values. M3 adds the weather branch."""
+    needed = {metrics.REGISTRY[r.metric_id].source for r in requests}
+    sources: list[SourceRef] = []
+    warnings: list[str] = []
+    fema: dict = {}
+    if metrics.FEMA_SOURCE in needed:
+        try:
+            fema, source = await deps.fema.counties(h.county_fips for h in hubs)
+            sources.append(source)
+            missing = [h.hub_id for h in hubs if h.county_fips not in fema]
+            if missing:
+                warnings.append(f"FEMA NRI returned no record for: {', '.join(missing)}")
+        except SourceError as exc:  # whole-source outage: every FEMA cell becomes unavailable
+            warnings.append(f"FEMA NRI is unavailable: {exc}")
+    return engine.SourceData(fema=fema), sources, warnings
+
+
+def _hub_keys(hubs: list[HubSnapshot]) -> list[tuple[str, int]]:
+    return [(h.hub_id, h.revision) for h in hubs]
 
 
 async def _run_tool(
@@ -423,6 +536,39 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         return await _run_tool(deps, "get_hubs", {"region": region}, payload, compute)
 
     @agent.tool
+    async def get_metrics(ctx: RunContext[Deps], metric_ids: list[str] | None = None) -> list[MetricInfo]:
+        """Describe metrics from the Metric Registry: dimension, unit (per hazard for hazard_frequency),
+        parameters, whether the metric is release-based, and its limitations. Returns no data values.
+
+        Args:
+            metric_ids: Metric ids to describe; omit for all metrics.
+        """
+        deps = ctx.deps
+        started, t0 = _now()
+        args = {"metric_ids": metric_ids}
+
+        def check() -> list[str]:
+            unknown = [m for m in metric_ids or [] if m not in metrics.REGISTRY]
+            if unknown:
+                raise ModelRetry(
+                    f"Unknown metric ids {unknown}. Available: {', '.join(sorted(metrics.REGISTRY))}."
+                )
+            return list(dict.fromkeys(metric_ids or metrics.REGISTRY))
+
+        ids = await _guarded(deps, "get_metrics", args, check)
+        infos = [metrics.describe(m) for m in ids]
+        await _record(
+            deps,
+            EventKind.TOOL_CALL,
+            EventStatus.OK,
+            name="get_metrics",
+            started_at=started,
+            duration_ms=_elapsed_ms(t0),
+            payload_json=json.dumps(args),
+        )
+        return infos
+
+    @agent.tool
     async def rank_hubs(
         ctx: RunContext[Deps],
         metric: MetricRequest,
@@ -430,13 +576,14 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         order: Literal["desc", "asc"] = "desc",
         limit: Annotated[int | None, Field(ge=1)] = None,
     ) -> dict[str, Any]:
-        """Rank distribution hubs by one metric (deterministic, equal values share a rank).
+        """Rank distribution hubs by one metric (deterministic, equal values share a rank). Hubs removed by
+        `hubs.filters` or without a comparable value are listed in `excluded` with the reason.
 
         Args:
             metric: The metric to rank by (see the metric catalog).
-            hubs: Optional hub selection (specific hubs or a Census region); default is all active hubs.
+            hubs: Optional hub selection (specific hubs, a Census region, numeric filters); default all hubs.
             order: 'desc' for highest first (default) or 'asc'.
-            limit: Optional number of top hubs to return.
+            limit: Optional number of top hubs to return (top-N after filtering).
         """
         deps = ctx.deps
         args = {
@@ -445,51 +592,117 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             "order": order,
             "limit": limit,
         }
-        try:
-            try:
-                metrics.validate(metric)
-            except metrics.MetricValidationError as exc:
-                raise ModelRetry(str(exc)) from None
-            selected = _selected_hubs(deps, hubs)
-        except ModelRetry as exc:
-            await _record(
-                deps,
-                EventKind.TOOL_CALL,
-                EventStatus.REJECTED,
-                name="rank_hubs",
-                payload_json=json.dumps(args),
-                error=str(exc),
-            )
-            raise
+        selected = await _guarded(deps, "rank_hubs", args, lambda: _check_selection(deps, hubs, [metric]))
+        filters = (hubs.filters if hubs else None) or []
 
         async def compute() -> tuple[Matrix, list[str]]:
-            warnings: list[str] = []
-            try:
-                records, source = await deps.fema.counties(h.county_fips for h in selected)
-                sources = [source]
-            except SourceError as exc:  # whole-source outage: every row becomes unavailable
-                records, sources = {}, []
-                warnings.append(f"FEMA NRI is unavailable: {exc}")
-            missing = [h.hub_id for h in selected if h.county_fips not in records]
-            if missing and not warnings:
-                warnings.append(f"FEMA NRI returned no record for: {', '.join(missing)}")
+            data, sources, warnings = await _load_source_data(
+                deps, selected, [metric, *(f.metric for f in filters)]
+            )
             matrix = engine.build_ranking(
                 metric=metric,
                 hubs=selected,
-                records=records,
+                data=data,
                 order=order,
                 limit=limit,
                 generated_at=datetime.now(UTC),
                 sources=sources,
+                filters=filters,
             )
             return matrix, warnings
 
-        payload = {
-            **args,
-            "hubs": [(h.hub_id, h.revision) for h in selected],
-            "dataset": FEMA_EXPECTED_VERSION,
-        }
+        payload = {**args, "hub_revisions": _hub_keys(selected), "dataset": FEMA_EXPECTED_VERSION}
         return await _run_tool(deps, "rank_hubs", args, payload, compute)
+
+    @agent.tool
+    async def compare_hubs(
+        ctx: RunContext[Deps],
+        hubs: HubSelector,
+        metrics: Annotated[list[MetricRequest], Field(min_length=1, max_length=6)],
+        group_by: GroupBy | None = None,
+    ) -> dict[str, Any]:
+        """Compare hubs side by side on 1-6 metrics (e.g. several hazards for two hubs). `context.highest`
+        names the hub with the highest value per column. Hubs removed by `hubs.filters` are listed in
+        `excluded` with the reason.
+
+        Args:
+            hubs: Hub selection (specific hubs, a Census region, numeric filters).
+            metrics: The metrics to show as columns (see the metric catalog).
+            group_by: Only for metrics with a period (weather); FEMA NRI metrics take no grouping.
+        """
+        deps = ctx.deps
+        requested = metrics  # the parameter name is part of the tool schema; it shadows the module here
+        args = {
+            "hubs": hubs.model_dump(mode="json"),
+            "metrics": [m.model_dump(mode="json") for m in requested],
+            "group_by": group_by,
+        }
+
+        def check() -> list[HubSnapshot]:
+            selected = _check_selection(deps, hubs, requested)
+            _check_group_by(requested, group_by)
+            return selected
+
+        selected = await _guarded(deps, "compare_hubs", args, check)
+        filters = hubs.filters or []
+
+        async def compute() -> tuple[Matrix, list[str]]:
+            data, sources, warnings = await _load_source_data(
+                deps, selected, [*requested, *(f.metric for f in filters)]
+            )
+            matrix = engine.build_comparison(
+                metric_requests=requested,
+                hubs=selected,
+                data=data,
+                generated_at=datetime.now(UTC),
+                sources=sources,
+                filters=filters,
+            )
+            return matrix, warnings
+
+        payload = {**args, "hub_revisions": _hub_keys(selected), "dataset": FEMA_EXPECTED_VERSION}
+        return await _run_tool(deps, "compare_hubs", args, payload, compute)
+
+    @agent.tool
+    async def analyze_hub(ctx: RunContext[Deps], hub_id: HubId) -> dict[str, Any]:
+        """Explain one hub's FEMA profile: rows = its 10 hazards (loss rate and expected annual loss, largest
+        first); context = building-loss index and its rank among all active hubs, dominant hazard and shares,
+        category totals, and each hazard's loss-rate rank among all active hubs.
+
+        Args:
+            hub_id: A registered hub id.
+        """
+        deps = ctx.deps
+        args = {"hub_id": hub_id}
+
+        def check() -> tuple[HubSnapshot, list[HubSnapshot]]:
+            try:
+                hub = deps.registry.snapshot(hub_id)
+            except UnknownHubError:
+                known = ", ".join(h.hub_id for h in deps.registry.list_active())
+                raise ModelRetry(f"Unknown hub id {hub_id!r}. Registered hubs: {known}.") from None
+            peers = [deps.registry.snapshot(h.hub_id) for h in deps.registry.list_active()]
+            if len(peers) > deps.settings.max_matrix_hubs:
+                raise ModelRetry(
+                    f"Too many hubs ({len(peers)}) to rank against; the maximum is "
+                    f"{deps.settings.max_matrix_hubs}."
+                )
+            return hub, peers
+
+        hub, peers = await _guarded(deps, "analyze_hub", args, check)
+        everyone = peers if any(p.hub_id == hub.hub_id for p in peers) else [*peers, hub]
+
+        async def compute() -> tuple[Matrix, list[str]]:
+            data, sources, warnings = await _load_source_data(
+                deps, everyone, [MetricRequest(metric_id="aggregate_building_loss_rate")]
+            )
+            matrix = engine.build_hub_breakdown(
+                hub=hub, peers=peers, data=data, generated_at=datetime.now(UTC), sources=sources
+            )
+            return matrix, warnings
+
+        payload = {**args, "hub_revisions": _hub_keys(everyone), "dataset": FEMA_EXPECTED_VERSION}
+        return await _run_tool(deps, "analyze_hub", args, payload, compute)
 
     @agent.output_validator
     async def validate_answer(ctx: RunContext[Deps], output: AgentAnswer) -> AgentAnswer:

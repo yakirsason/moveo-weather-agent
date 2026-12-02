@@ -73,6 +73,10 @@ class LimitationCode(StrEnum):
     INCOMPLETE_DATA = "INCOMPLETE_DATA"
     DESCRIPTIVE_NOT_TREND = "DESCRIPTIVE_NOT_TREND"
     MODELLED_WEATHER = "MODELLED_WEATHER"
+    # M2 (additive)
+    COUNTY_DOLLAR_SCALE = "COUNTY_DOLLAR_SCALE"
+    FREQUENCY_BASIS_DIFFERS = "FREQUENCY_BASIS_DIFFERS"
+    NOT_APPLICABLE_HAZARD = "NOT_APPLICABLE_HAZARD"
 
 
 Region = Literal["Northeast", "Midwest", "South", "West"]
@@ -216,12 +220,21 @@ class DominantHazard(BaseModel):
     share: float = Field(ge=0, le=1)
 
 
+class RankAmongHubs(BaseModel):
+    """Competition rank (1, 2, 2, 4) of one hub among the hubs that have a comparable value."""
+
+    rank: int | None = Field(None, ge=1)  # None: this hub has no comparable value
+    of: int = Field(ge=0)  # number of hubs with a comparable value
+    tied_with: list[str] = Field(default_factory=list)
+
+
 class RankingContext(BaseModel):
     kind: Literal[MatrixKind.RANKING] = MatrixKind.RANKING
     sort_column: str
     order: Literal["desc", "asc"] = "desc"
     limit: int | None = Field(None, ge=1)
     dominant: dict[str, DominantHazard] = Field(default_factory=dict)  # hub_id -> dominant hazard
+    filters: list[MetricFilter] = Field(default_factory=list)  # M2: numeric filters applied before ranking
 
 
 class HubListContext(BaseModel):
@@ -229,8 +242,13 @@ class HubListContext(BaseModel):
     region: Region | None = None
 
 
-class ComparisonContext(BaseModel):  # completed in M2
+class ComparisonContext(BaseModel):
     kind: Literal[MatrixKind.COMPARISON] = MatrixKind.COMPARISON
+    filters: list[MetricFilter] = Field(default_factory=list)
+    # column key -> hub ids with the highest value in that column (several on an exact tie)
+    highest: dict[str, list[str]] = Field(default_factory=dict)
+    # aggregate column key -> hub_id -> dominant hazard of that hub's aggregate
+    dominant: dict[str, dict[str, DominantHazard]] = Field(default_factory=dict)
 
 
 class TimeSeriesContext(BaseModel):  # completed in M3
@@ -238,9 +256,18 @@ class TimeSeriesContext(BaseModel):  # completed in M3
     group_by: GroupBy
 
 
-class HubBreakdownContext(BaseModel):  # completed in M2
+class HubBreakdownContext(BaseModel):
+    """Rows are the 10 hazards of one hub. Ranks are computed among `peer_hub_ids` (all active hubs)."""
+
     kind: Literal[MatrixKind.HUB_BREAKDOWN] = MatrixKind.HUB_BREAKDOWN
     hub_id: HubId
+    index: Cell | None = None  # aggregate building-loss index of the hub, %/yr
+    index_rank: RankAmongHubs | None = None
+    dominant: DominantHazard | None = None
+    shares: dict[HazardCode, float] = Field(default_factory=dict)  # share of the index (0..1); N/A -> 0
+    category_totals: dict[Category, Cell] = Field(default_factory=dict)  # category building-loss index
+    hazard_ranks: dict[HazardCode, RankAmongHubs] = Field(default_factory=dict)  # building_loss_rate rank
+    peer_hub_ids: list[str] = Field(default_factory=list)
 
 
 MatrixContext = Annotated[
@@ -290,9 +317,20 @@ class MetricRequest(BaseModel):
     category: Category | None = Field(None, description="Optional hazard category for aggregate metrics")
 
 
+class MetricFilter(BaseModel):
+    """Keep only hubs whose value of `metric` satisfies `op value`; the others are listed as excluded."""
+
+    metric: MetricRequest
+    op: Literal["gt", "gte", "lt", "lte"] = Field(description="gt >, gte >=, lt <, lte <=")
+    value: float = Field(allow_inf_nan=False, description="Threshold, in the metric's unit")
+
+
 class HubSelector(BaseModel):
     hub_ids: list[HubId] | None = Field(None, description="Specific hubs; omit for all active hubs")
     region: Region | None = Field(None, description="US Census region filter")
+    filters: list[MetricFilter] | None = Field(
+        None, max_length=4, description="Optional numeric thresholds; every filter must hold"
+    )
 
 
 # --------------------------------------------------------------------------- final response (LLM -> app)
@@ -393,6 +431,23 @@ class ResolvedTable(BaseModel):
 class LimitationView(BaseModel):
     code: LimitationCode
     text: str
+
+
+class MetricInfo(BaseModel):
+    """One Metric Registry entry as described to the model (get_metrics) and the API."""
+
+    metric_id: str
+    label: str
+    description: str
+    dimension: Dimension
+    unit: str
+    source: str
+    hazard: Literal["required", "optional", "none"]
+    category_allowed: bool
+    release_based: bool  # True: no period and no grouping (FEMA NRI release)
+    # Units and record periods that differ by hazard (hazard_frequency): hazard -> "unit, record period"
+    hazard_units: dict[HazardCode, str] = Field(default_factory=dict)
+    limitations: list[LimitationView] = Field(default_factory=list)
 
 
 class TraceEvent(BaseModel):

@@ -16,6 +16,7 @@ from app.contracts import (
     MetricRequest,
     Row,
 )
+from app.engine import SourceData
 from app.hubs import load_registry
 from app.sources.fema import normalise
 from tests.fema_fixture import attributes_by_fips
@@ -37,7 +38,13 @@ def hubs():
 
 def test_golden_aggregate_ranking(records, hubs):
     m = engine.build_ranking(
-        metric=AGG, hubs=hubs, records=records, order="desc", limit=None, generated_at=NOW, sources=[]
+        metric=AGG,
+        hubs=hubs,
+        data=SourceData(fema=records),
+        order="desc",
+        limit=None,
+        generated_at=NOW,
+        sources=[],
     )
     key = m.columns[0].key
     assert [r.hub_id for r in m.rows] == [
@@ -83,7 +90,13 @@ def test_aggregate_equals_sum_of_hazard_rates(records):
 
 def test_dominant_hazard_and_limit(records, hubs):
     m = engine.build_ranking(
-        metric=AGG, hubs=hubs, records=records, order="desc", limit=3, generated_at=NOW, sources=[]
+        metric=AGG,
+        hubs=hubs,
+        data=SourceData(fema=records),
+        order="desc",
+        limit=3,
+        generated_at=NOW,
+        sources=[],
     )
     assert [r.hub_id for r in m.rows] == ["houston", "miami", "st_louis"]
     assert set(m.context.dominant) == {"houston", "miami", "st_louis"}
@@ -95,7 +108,7 @@ def test_category_and_per_hazard_metrics(records, hubs):
     winter = engine.build_ranking(
         metric=MetricRequest(metric_id="aggregate_building_loss_rate", category=Category.WINTER),
         hubs=hubs,
-        records=records,
+        data=SourceData(fema=records),
         order="desc",
         limit=None,
         generated_at=NOW,
@@ -105,7 +118,7 @@ def test_category_and_per_hazard_metrics(records, hubs):
     hrcn = engine.build_ranking(
         metric=MetricRequest(metric_id="building_loss_rate", hazard=HazardCode.HRCN),
         hubs=hubs,
-        records=records,
+        data=SourceData(fema=records),
         order="desc",
         limit=None,
         generated_at=NOW,
@@ -165,7 +178,13 @@ def test_not_applicable_counts_zero_but_insufficient_data_is_incomplete():
 def test_missing_record_is_excluded_not_dropped(records, hubs):
     partial = {f: r for f, r in records.items() if f != "12086"}  # Miami missing
     m = engine.build_ranking(
-        metric=AGG, hubs=hubs, records=partial, order="desc", limit=None, generated_at=NOW, sources=[]
+        metric=AGG,
+        hubs=hubs,
+        data=SourceData(fema=partial),
+        order="desc",
+        limit=None,
+        generated_at=NOW,
+        sources=[],
     )
     assert "miami" not in [r.hub_id for r in m.rows]
     assert [e.hub_id for e in m.excluded] == ["miami"]
@@ -209,7 +228,13 @@ def test_ranking_works_for_more_than_eight_hubs(records):
             )
         )
     m = engine.build_ranking(
-        metric=AGG, hubs=hubs, records=recs, order="desc", limit=None, generated_at=NOW, sources=[]
+        metric=AGG,
+        hubs=hubs,
+        data=SourceData(fema=recs),
+        order="desc",
+        limit=None,
+        generated_at=NOW,
+        sources=[],
     )
     assert len(m.rows) == 20
     assert m.rows[0].rank == 1 and len(m.rows[0].tied_with) >= 1  # duplicated counties tie
@@ -218,6 +243,12 @@ def test_ranking_works_for_more_than_eight_hubs(records):
 
 def test_summary_line(records, hubs):
     m = engine.build_ranking(
-        metric=AGG, hubs=hubs, records=records, order="desc", limit=None, generated_at=NOW, sources=[]
+        metric=AGG,
+        hubs=hubs,
+        data=SourceData(fema=records),
+        order="desc",
+        limit=None,
+        generated_at=NOW,
+        sources=[],
     )
     assert engine.summarize(m) == "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"

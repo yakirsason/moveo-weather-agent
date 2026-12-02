@@ -325,7 +325,10 @@
           "IFLD_DOMINANT",
           "INCOMPLETE_DATA",
           "DESCRIPTIVE_NOT_TREND",
-          "MODELLED_WEATHER"
+          "MODELLED_WEATHER",
+          "COUNTY_DOLLAR_SCALE",
+          "FREQUENCY_BASIS_DIFFERS",
+          "NOT_APPLICABLE_HAZARD"
         ],
         "title": "LimitationCode",
         "type": "string"

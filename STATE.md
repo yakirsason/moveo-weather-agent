@@ -7,7 +7,7 @@
 | Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
 | M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Live golden ranking reproduced; 3 Gemini calls ($0.03); 261 tests pass on `main` |
-| M2 FEMA analytics + filters/top-N | todo | — | After M1 |
+| M2 FEMA analytics + filters/top-N | **done** (awaiting review/merge) | `m2-fema-analytics` | All FEMA metrics, compare/analyze/get_metrics, filters + top-N, owner QA-01..03; check.py 6/6 PASS (321 tests); 4 Gemini calls ($0.136) |
 | M3 Historical weather + grouping/trends (critical path) | todo | — | After M1 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
@@ -17,6 +17,7 @@
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 
 ## Active work (one row per parallel track)
+- M2 (worktree `m2-fema-analytics`): complete and committed on its branch; waiting for orchestrator review and merge. E15 (weather threshold) completes once M3 lands.
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
 
 ## Next 3 actions
