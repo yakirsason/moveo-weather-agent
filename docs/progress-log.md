@@ -609,3 +609,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Recheck, claude-haiku-5-5 HIGH, 2 runs per case:** 11/16 cases passed both runs (failures E01, E03, E09, E10, E15, the audit's rule/instruction categories); $0.073. The earlier single-run 16/16 was not stable.
 - **Recheck, gemini-3.6-flash MEDIUM:** **invalid**. From E09#2 on, Gemini returned HTTP 429 RESOURCE_EXHAUSTED (the project's monthly spending cap) on every call, so 15 runs never reached the model. Before the cap: 5/16; the completed runs follow the audit's patterns. $0.51.
 - **Blocked:** Gemini runs need the owner to raise the Google spending cap; Claude runs are unaffected.
+
+## 2026-12-02 Submission push: parallel tracks
+- **Owner:** about 12 hours to submission. Parallel independent agents; evaluation and holdout continue; significant product changes and the final submission need owner approval.
+- **M8f merged** (`14e7975`, `c36f972`, merge `27b439c`): D68 confirmed scorer/rule fixes (S1, S2, S3, R1, R2, R4, `--cases-file`) and D69 general instructions (I1–I5) + the repeated-call guard (P3) + the fetch-promise retry (P4). Orchestrator also replaced the threshold example in the agent instructions (it echoed E15's wording) with a neutral one. 801 tests, 8/8; E2E 10/10.
+- **Started:** 9-config evaluation (2 runs per case, caps $5.76 of the $8 budget); final review; M9a deploy preparation; M9b docs; UI/UX review; bonus assessment. Holdout H01–H16 ready (independent author, verified, outside the repo).
