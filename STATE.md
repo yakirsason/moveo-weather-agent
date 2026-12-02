@@ -14,10 +14,12 @@
 | M6 Presentation + UX | **done** | `main` | Welcome, bar/line charts (Recharts 3.11.3), cards, breakdown, sources, states, CSV parity, chips, scripted model (`MODEL_ID=function:scripted`), "New analysis"; QA-04–07 |
 | M7 Hub management | **done** | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | **M8a done** (runner); full run + Playwright todo | `main` | `run-evals` (deterministic scorer, 2 repeats, `--max-cost`) + `warm-cache`; all 16 cases ready (dry run, ~70 calls ≈ $1.40); live smoke 2/2 ($0.08) |
-| M9 Delivery | todo | — | Last |
+| M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
 - M4b (`m4b-conversations-reuse` worktree): history replay, evidence index, view options, QA-08/10/12, conversation sidebar UI.
+- M8b (`m8b-e2e` worktree): Playwright E2E suite in scripted mode (system Chrome) + D42 eval tool rules.
+- M6b (`m6b-design-system` worktree): design tokens + data components, welcome and hubs screens, per owner design direction and the design skills.
 - Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 
 ## Next 3 actions
