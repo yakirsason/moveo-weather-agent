@@ -617,3 +617,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Findings for the owner:** D54's `scripts/check.py --e2e` flag is not implemented (README does not claim it); architecture §5.1's `GET /api/runs/{id}` does not exist; round 3 has no report for the default model (`gemini-3.8-flash` MEDIUM), whose round-1 median latency was 56.5 s with two 90 s deadlines.
 - **Placeholders left:** README model selection, deployment URL, voice and alert bonuses; evaluation-summary §4–§6; `docs/ai-session/` (owner action).
 - **Gemini:** $0.
+
+## 2026-12-02 Submission push: parallel tracks
+- **Owner:** about 12 hours to submission. Parallel independent agents; evaluation and holdout continue; significant product changes and the final submission need owner approval.
+- **M8f merged** (`14e7975`, `c36f972`, merge `27b439c`): D68 confirmed scorer/rule fixes (S1, S2, S3, R1, R2, R4, `--cases-file`) and D69 general instructions (I1–I5) + the repeated-call guard (P3) + the fetch-promise retry (P4). Orchestrator also replaced the threshold example in the agent instructions (it echoed E15's wording) with a neutral one. 801 tests, 8/8; E2E 10/10.
+- **Started:** 9-config evaluation (2 runs per case, caps $5.76 of the $8 budget); final review; M9a deploy preparation; M9b docs; UI/UX review; bonus assessment. Holdout H01–H16 ready (independent author, verified, outside the repo).
