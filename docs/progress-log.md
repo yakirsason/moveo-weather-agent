@@ -154,3 +154,19 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Follow-ups / blockers:** orchestrator review and merge; wave 2 (M2, M3, M6, M7).
 - **Commits:** the `M1:` commit on `m1-vertical-slice`.
 
+## 2026-12-02 Wave 1 - M1 merged (agent A) + integration
+- **Done:**
+  - `m1-vertical-slice` (`40a2cb5`) reviewed and integrated: `main` was merged into the branch (`07c75ee`) and `main` fast-forwarded to it.
+  - `architecture.md` fixes: eval file name; matrix limits are configurable; weather cache completeness rule (finding 5: a chunk is permanent only if complete and older than today − 7 days); a column separator dropped by an earlier edit was restored.
+  - README status refreshed (finding 7). STATE updated for wave 2.
+- **Review:**
+  - Scope: only owned paths plus STATE, progress log, `architecture.md` §3 and `.env.example`.
+  - `dict[str, Any]` appears only inside module boundaries (model payloads, raw FEMA JSON before typed normalisation).
+  - Conflicts: only `docs/progress-log.md` (both entries kept).
+- **Evidence:** strict full `scripts/check.py` on the merged code: 6/6 PASS, 0 skipped, pytest 261 passed, 1 skipped (`periods.py` not yet present), 1 deselected (live). `pytest -m live -k fema`: PASS.
+- **Agent A findings carried forward:**
+  - (a) `openapi-typescript` 7.13 can't install against TS 7, so `gen:api` uses a pinned `npx -p openapi-typescript@7.13.0 -p typescript@5.9.3`. No new dependency; generated types are committed and drift is caught by `test_openapi_sync`. Accepted by the orchestrator.
+  - (b) The `output_validate_error` hook does not fire on a validator `ModelRetry`, so the validator records `output_repair` events itself.
+  - (c) FEMA retries are not yet bounded by `ctx.remaining_time()`; this goes to M5.
+- **Commits:** `40a2cb5`, `07c75ee` and the orchestration commit on `main`.
+

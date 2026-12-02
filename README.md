@@ -11,7 +11,7 @@ A conversational analytical workspace for logistics resilience planning. Analyst
 | Architecture amendments A1–A8 (Pydantic AI and others) | **Approved with conditions** | [decisions.md](docs/decisions.md) |
 | Product decisions P1–P9 | **Approved**, with Phase 3 review clarifications | [product-decisions.md](docs/product-decisions.md) |
 | 3. Architecture and roadmap | **Approved** (Phase 3 review). Still awaiting the owner: persistence-schema confirmation and optional CI/PR practices. The development workflow is active | [architecture.md](docs/architecture.md), [implementation-plan.md](docs/implementation-plan.md) |
-| Implementation | **Not started. Waiting for the owner to authorise the implementation phase.** First steps: M0 (environment, Gemini configuration, compatibility check) → M1 (vertical slice) | [implementation-plan.md](docs/implementation-plan.md) |
+| Implementation | **In progress.** M0 done (Gemini 4 Hydrogen verified live). M1 vertical slice done: a FEMA ranking question goes end to end, UI → agent → live data → deterministic ranking → table. Eval cases (16) are ready. Next: wave 2 (M2, M3, M6, M7 in parallel). Live status: [STATE.md](STATE.md) | [implementation-plan.md](docs/implementation-plan.md) |
 
 ## Documentation map (one source of truth per topic)
 

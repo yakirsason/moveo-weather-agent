@@ -98,7 +98,7 @@ backend/
     cli.py                # compat-check (M0 live Gemini check) · export-openapi · [later] warm-cache, run-evals
   tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
   evals/
-    product_cases.yaml    # final product evaluation (live tools)
+    product_cases.json    # final product evaluation (16 cases; goldens recomputed by evals/goldens.py)
 frontend/
   package.json            # react, vite, typescript, tailwind; `gen:api` runs openapi-typescript 7.13.0 via npx
                           # (pinned, with typescript 5.9.3: TS 7 has no JS API); [M6] charts
@@ -243,7 +243,7 @@ analyze_hub(hub_id, weather_period?: PeriodSpec)             → Matrix(kind=hub
 - `hazard_frequency` summed across hazards;
 - a period before 1940-01-01, after the clock date, or longer than `MAX_WEATHER_YEARS` (default 30);
 - `group_by=month` over more than 60 months;
-- matrix limits (≤ 8 hubs × 6 metric columns).
+- matrix limits `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8), both configurable and never derived from the seed hub count (§10).
 
 Periods ending within the ERA5 delay are clipped and reported in coverage. They are never silently treated as complete.
 
@@ -397,7 +397,7 @@ CREATE TABLE hubs (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, name TEXT NOT
 | Source | Request | Cache key and policy | Freshness disclosed |
 |---|---|---|---|
 | FEMA NRI v1.20 counties | One POST `STCOFIPS IN (…)` for the missing counties; selected fields | Per `county × NRI_VER`; persistent; refreshed on version change | Dataset version and access time |
-| Open-Meteo archive (ERA5) | One request per hub for the missing contiguous range; all 7 daily variables; `models=era5`; hub timezone Split into **calendar-year chunks** per `lat/lon/tz/model × year` (C6, built in M3 with grouping), so overlapping periods (2025, then 2021–2025) are reused. Ranges ending before today − 7 days: permanent. Otherwise `fresh_until` = next day | Period, coverage, "modelled ERA5, not station-measured" |
+| Open-Meteo archive (ERA5) | One request per hub for the missing contiguous range; all 7 daily variables; `models=era5`; hub timezone | Split into **calendar-year chunks** per `lat/lon/tz/model × year` (C6, built in M3 with grouping), so overlapping periods (2025, then 2021–2025) are reused. A chunk is stored **permanently only when it is complete**: every day in the chunk lies before today − 7 days AND every requested variable is non-null for every day. Chunks with any null or recent day keep `fresh_until` = next day and are re-fetched; they are never promoted to permanent by age alone | Period, coverage, "modelled ERA5, not station-measured" |
 | [P2] Open-Meteo Geocoding, Census Geocoder | Onboarding only | Not cached (rare, interactive) | — |
 
 **Availability:**
