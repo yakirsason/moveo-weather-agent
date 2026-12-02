@@ -170,3 +170,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - (c) FEMA retries are not yet bounded by `ctx.remaining_time()`; this goes to M5.
 - **Commits:** `40a2cb5`, `07c75ee` and the orchestration commit on `main`.
 
+
+## 2026-12-02 M1 owner Product QA (manual, owner + ChatGPT)
+- **Result:** PASS, 5/5 scenarios (overall ranking 18.7s, Midwest tornado 12.0s, hurricane investigation 15.7s, unsupported shutdown-probability premise 22.7s, South hub listing 7.8s; average 15.4s). No numerical defects; architecture and model choice remain approved.
+- **Findings:** QA-01–QA-09, recorded with milestone owners in `implementation-plan.md` §6.2 (M2: QA-01–03; M6: QA-04–07; M4: QA-08; M5: QA-09). Performance baseline: about 87% of latency is Gemini requests; no optimisation project now.
+- **Actions:** QA-01–03 forwarded to the running M2 agent and QA-02/04–07 to the running M6 agent (no restart); M4/M5 pick theirs up at start. Re-verified at milestone acceptance and in M8.
