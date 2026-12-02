@@ -9,7 +9,7 @@
 | M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Owner Product QA PASS 5/5 (QA-01–09) |
 | M2 FEMA analytics + filters/top-N (+ M3 integration) | **done** | `main` | compare_hubs, analyze_hub, get_metrics, FEMA + weather filters (E15), D31–D36 incl. D34 comparability and D36 grounding validator; Gemini $0.34 total |
 | M3 Historical weather + grouping/trends | **done** | `main` | Weather client + year-chunk cache, periods, weather metrics, time series; Denver 2025 = 9.32 % live |
-| M4 Conversations + evidence reuse | **M4a done**; M4b todo | `main` | M4a: list/detail/rename/delete API (fixed query counts). M4b: history replay, evidence index, QA-08, view options, sidebar UI |
+| M4 Conversations + evidence reuse | **M4a done**; **M4b in review** | `m4b-conversations-reuse` | M4a: list/detail/rename/delete API. M4b: history replay with repair, richer evidence index, QA-08/10/12 rules + validator checks, D40 safe delete, conversation sidebar; full check 8/8, 657 tests; live check by orchestrator pending |
 | M5 Reliability + Analysis Trace | **M5a done**; M5b todo | `main` | M5a: deadline-aware retries, Semaphore(5), typed source errors, source telemetry, `usage.py`. M5b: trace wiring, degraded answers, usage/cost in RunView, trace UI |
 | M6 Presentation + UX | **done** | `main` | Welcome, bar/line charts (Recharts 3.11.3), cards, breakdown, sources, states, CSV parity, chips, scripted model (`MODEL_ID=function:scripted`), "New analysis"; QA-04–07 |
 | M7 Hub management | **done** | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
@@ -17,7 +17,7 @@
 | M9 Delivery | todo | — | Last |
 
 ## Active work (one row per parallel track)
-- M4b (`m4b-conversations-reuse` worktree): history replay, evidence index, view options, QA-08/10/12, conversation sidebar UI.
+- M4b (`m4b-conversations-reuse` worktree): implemented and checked offline ($0); awaiting orchestrator review, merge and a short live Gemini check.
 - Owner QA of the M2/M3 integration build (`e7cbab7`) on the running app.
 
 ## Next 3 actions

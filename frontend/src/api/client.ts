@@ -16,6 +16,8 @@ export type ResolvedColumn = Schemas['ResolvedColumn']
 export type ResolvedRow = Schemas['ResolvedRow']
 export type Cell = Schemas['Cell']
 export type Conversation = Schemas['Conversation']
+export type ConversationSummary = Schemas['ConversationSummary']
+export type ConversationDetail = Schemas['ConversationDetail']
 export type HealthResponse = Schemas['HealthResponse']
 export type HazardCode = Schemas['HazardCode']
 
@@ -43,6 +45,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(res.status, detail)
   }
+  if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
 
@@ -62,6 +65,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(title ? { title } : {}),
     }),
+  listConversations: () => request<ConversationSummary[]>('/api/conversations?limit=200'),
+  getConversation: (conversationId: string) =>
+    request<ConversationDetail>(`/api/conversations/${encodeURIComponent(conversationId)}`),
+  renameConversation: (conversationId: string, title: string) =>
+    request<Conversation>(`/api/conversations/${encodeURIComponent(conversationId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
+  deleteConversation: (conversationId: string) =>
+    request<void>(`/api/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' }),
   sendMessage: (conversationId: string, text: string) =>
     request<RunView>(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
       method: 'POST',

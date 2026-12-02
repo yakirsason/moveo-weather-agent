@@ -69,8 +69,16 @@ class Dominant(_Loose):
 
 class ResultContext(_Loose):
     kind: str
-    # ranking/comparison: hub_id -> dominant hazard; hub_breakdown: the hub's single dominant hazard
-    dominant: dict[str, Dominant] | Dominant | None = None
+    # ranking: hub_id -> dominant hazard; comparison: column key -> hub_id -> dominant hazard;
+    # hub_breakdown: the hub's single dominant hazard
+    dominant: dict[str, Dominant] | dict[str, dict[str, Dominant]] | Dominant | None = None
+
+    def for_hub(self, hub_id: str) -> Dominant | None:
+        """A ranking's dominant hazard for one hub (None for other result kinds)."""
+        if isinstance(self.dominant, dict):
+            found = self.dominant.get(hub_id)
+            return found if isinstance(found, Dominant) else None
+        return None
 
 
 class ResultView(_Loose):
@@ -230,8 +238,7 @@ def _ranking_answer(result: ToolResult) -> AgentAnswer:
     city = top.hub_name.split(",")[0]
     text = f"**{top.hub_name}** ranks first on the {label} ({eid})"
     text += f", followed by {second}." if second else "."
-    by_hub = view.context.dominant if view.context else None
-    dominant = by_hub.get(top.hub_id) if isinstance(by_hub, dict) else None
+    dominant = view.context.for_hub(top.hub_id) if view.context else None
     if dominant:
         text += f" Its largest single contributor is {HAZARD_LABELS[dominant.hazard]}."
     text += (
@@ -260,8 +267,7 @@ def _why_answer(hub: HubRef, result: ToolResult) -> AgentAnswer:
             [_component("breakdown", eid), _component("table", eid)],
             [f"Compare {_city(hub)} and Miami", "Which distribution hubs are most at risk?"],
         )
-    by_hub = view.context.dominant if view.context else None
-    dominant = by_hub.get(hub.hub_id) if isinstance(by_hub, dict) else None
+    dominant = view.context.for_hub(hub.hub_id) if view.context else None
     driver = (
         f"Its largest single contributor is **{HAZARD_LABELS[dominant.hazard]}** (share shown in the table)."
         if dominant

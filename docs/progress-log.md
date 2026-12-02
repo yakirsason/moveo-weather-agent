@@ -380,3 +380,20 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 ## 2026-12-02 M8a merged; D37–D43 approved
 - **M8a merged** (`7949e83`, merge `423ba39`): `run-evals` deterministic scorer adapted to M2/M6 contracts (breakdown context, `Exclusion.cells`, `not_comparable`, chart points = evidence) and to the central price table; all 16 cases ready (dry run, ~70 calls ≈ $1.40). Strict full check 8/8, 619 tests.
 - **Owner approved D37–D43**, with conditions: D40 safe in-flight handling (M4b); D42 any tool producing correct, suitable evidence while each case still checks its original intent (M8); D43 95 % is provisional, reviewed against the full live evaluation (M8).
+
+## 2026-12-02 M4b - Conversations and evidence reuse (agent + UI)
+- **Done:**
+  - History replay: `agent._load_history` replays partial/failed runs too; each run's messages are repaired (`repair_messages`) so a run cut off between a tool call and its result no longer breaks every later question (previously `UserError` → INTERNAL); unfinished turns get a short model note.
+  - Evidence index (`engine.summarize`): hubs in row order, excluded hubs, readable labels per column key, effective period (with clipping) and partial coverage.
+  - Instructions: QA-08 reuse rules (no tool-call limits, proactive checks kept), QA-10 wording, QA-12 effective period / no "until yesterday".
+  - Output validator: QA-10 identifier check and QA-12 recency check (`grounding.internal_identifiers`, `grounding.recency_claims`) next to D36; all text problems in one corrective message (one repair).
+  - D40 (approved, option b): run_events writes and `start_run` check the run/conversation inside their transaction (`store.RunMissingError`, nothing written); the agent marks the run gone and makes no further writes and no `finish_run`; the API answers 404.
+  - Reused tool events show the evidence id in the trace.
+  - Scripted model: states the effective (clipped) period; "this year / so far" → `year_to_date`; fixed "Compare Miami and Houston" without hazards (nested comparison `dominant` failed to parse; found in the UI run).
+  - Frontend: Linear-style navigation column (`ConversationSidebar.tsx`) with New analysis, views, conversation list (title + last activity), resume, inline rename, delete with confirmation, loading/empty/error states, drawer below `md`; `ChatView` resumes stored RunViews; `time.ts` labels.
+- **How:** view options (`columns`, `top_n`, `sort`, `hub_ids`) already existed from M6 and needed no contract change; no API contract change in M4b (no type regeneration needed).
+- **Evidence:** `backend/tests/test_conversation_reuse.py` (37 tests: acceptance items, D40, QA-08/10/12); `frontend/src/test/time.test.ts`; strict full check 8/8, 657 tests. Manual scripted-mode UI run (backend 8026, Vite 5196): ranking → reload → resume from the sidebar → "Show only the top three as a bar chart" (1 step, no tool call) → rename → delete → new analysis; Hubs switch keeps the conversation. Gemini: $0.
+- **Deviations from plan:** none. Phone-width layout not screenshot-verified (the browser window would not shrink); built with the standard `md` breakpoint.
+- **Follow-ups / blockers:** orchestrator live check (≤ 6 Gemini calls); partial-run error text shows a raw validation message (M5b degraded answers); proposed D44–D46.
+- **Commits:** see the `M4:` commits on `m4b-conversations-reuse`.
+

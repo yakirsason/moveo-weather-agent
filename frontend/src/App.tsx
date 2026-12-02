@@ -1,63 +1,132 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { api, isNetworkError } from './api/client'
 import { ChatView } from './components/ChatView'
+import {
+  ConversationSidebar,
+  type ConversationList,
+  type ViewId,
+} from './components/ConversationSidebar'
 import { HubsView } from './views/HubsView'
 
-type ViewId = 'analyst' | 'hubs'
+// Layout (M4b, ui-design.md): a Linear-style navigation column (product, "New analysis", views, conversations)
+// beside one workspace. Below `md` the column becomes a drawer opened from a slim top bar.
 
-const VIEWS: { id: ViewId; label: string }[] = [
-  { id: 'analyst', label: 'Analyst' },
-  { id: 'hubs', label: 'Hubs' },
-]
+/** `key` remounts the chat workspace (new analysis or a resumed conversation); a conversation created by the
+ * first question only updates `id`, so the pending answer stays on screen. */
+type Session = { key: number; id: string | null; resume: string | null }
 
 export default function App() {
   const [view, setView] = useState<ViewId>('analyst')
-  const [session, setSession] = useState(0) // bumping it starts a new conversation
+  const [session, setSession] = useState<Session>({ key: 0, id: null, resume: null })
+  const [list, setList] = useState<ConversationList>({ state: 'loading' })
+  const [drawer, setDrawer] = useState(false)
+
+  const refresh = useCallback(() => {
+    api
+      .listConversations()
+      .then((items) => setList({ state: 'ready', items }))
+      .catch((err: unknown) =>
+        setList({
+          state: 'error',
+          message: isNetworkError(err)
+            ? 'the backend is not reachable'
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        }),
+      )
+  }, [])
+
+  useEffect(refresh, [refresh])
+
+  function open(id: string | null) {
+    setSession((s) => ({ key: s.key + 1, id, resume: id }))
+    setView('analyst')
+    setDrawer(false)
+  }
+
+  function show(next: ViewId) {
+    setView(next)
+    setDrawer(false)
+  }
+
+  async function rename(id: string, title: string) {
+    await api.renameConversation(id, title)
+    refresh()
+  }
+
+  async function remove(id: string) {
+    await api.deleteConversation(id)
+    if (session.id === id) open(null)
+    refresh()
+  }
+
+  const sidebar = (
+    <ConversationSidebar
+      view={view}
+      onView={show}
+      list={list}
+      activeId={session.id}
+      onSelect={(id) => (id === session.id ? show('analyst') : open(id))}
+      onNew={() => open(null)}
+      onRename={rename}
+      onDelete={remove}
+      onRetry={() => {
+        setList({ state: 'loading' })
+        refresh()
+      }}
+    />
+  )
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">AI Weather Risk Analyst</h1>
-            <p className="text-xs text-slate-500">
-              Weather and hazard risk across your distribution network
-            </p>
-          </div>
-          <nav className="flex items-center gap-1 text-sm" aria-label="Main">
-            {VIEWS.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setView(v.id)}
-                aria-current={v.id === view ? 'page' : undefined}
-                className={`rounded-md px-3 py-1.5 ${
-                  v.id === view
-                    ? 'bg-slate-100 text-slate-900'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-            {view === 'analyst' && (
-              <button
-                type="button"
-                onClick={() => setSession((s) => s + 1)}
-                className="ml-2 rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:border-slate-400"
-              >
-                New analysis
-              </button>
-            )}
-          </nav>
-        </div>
+    <div className="min-h-screen bg-slate-50 text-slate-900 md:flex">
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-slate-100/60 md:block">
+        <div className="sticky top-0 h-screen">{sidebar}</div>
+      </aside>
+      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-2.5 md:hidden">
+        <button
+          type="button"
+          onClick={() => setDrawer(true)}
+          aria-label="Open navigation and conversations"
+          aria-expanded={drawer}
+          className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-700"
+        >
+          Menu
+        </button>
+        <p className="text-sm font-semibold tracking-tight">AI Weather Risk Analyst</p>
       </header>
-      <div className="mx-auto max-w-5xl px-6 py-8">
-        {/* The analyst view stays mounted so switching to Hubs keeps the conversation. */}
-        <div hidden={view !== 'analyst'}>
-          <ChatView key={session} />
+      {drawer && (
+        <div
+          className="fixed inset-0 z-30 md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation"
+        >
+          <button
+            type="button"
+            aria-label="Close navigation"
+            onClick={() => setDrawer(false)}
+            className="absolute inset-0 bg-slate-900/30"
+          />
+          <div className="absolute inset-y-0 left-0 w-72 max-w-[85%] bg-slate-50 shadow-lg">
+            {sidebar}
+          </div>
         </div>
-        {view === 'hubs' && <HubsView />}
-      </div>
-    </main>
+      )}
+      <main className="min-w-0 flex-1">
+        <div className="mx-auto max-w-4xl px-4 py-6 md:px-8 md:py-8">
+          {/* The analyst view stays mounted so switching to Hubs keeps the conversation. */}
+          <div hidden={view !== 'analyst'}>
+            <ChatView
+              key={session.key}
+              initialConversationId={session.resume}
+              onConversationCreated={(id) => setSession((s) => ({ ...s, id }))}
+              onActivity={refresh}
+            />
+          </div>
+          {view === 'hubs' && <HubsView />}
+        </div>
+      </main>
+    </div>
   )
 }

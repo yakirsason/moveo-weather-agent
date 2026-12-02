@@ -26,13 +26,67 @@ function Pending({ startedAt }: { startedAt: number }) {
   )
 }
 
-/** The chat workspace of one conversation. Empty conversation = the welcome screen (§9.5). */
-export function ChatView() {
-  const [conversationId, setConversationId] = useState<string | null>(null)
+type Props = {
+  /** Resume this conversation (its RunViews are loaded once on mount); null starts a new one. */
+  initialConversationId?: string | null
+  /** The first question created the conversation. */
+  onConversationCreated?: (id: string) => void
+  /** A question was answered (or failed): the sidebar refreshes its order and previews. */
+  onActivity?: () => void
+}
+
+type Loading = { state: 'idle' } | { state: 'loading' } | { state: 'error'; message: string }
+
+function turnsFrom(runs: RunView[]): Turn[] {
+  return runs.map((run) => ({ id: run.run_id, text: run.user_text, startedAt: 0, run }))
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (isNetworkError(err)) return fallback
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** The chat workspace of one conversation. Empty conversation = the welcome screen (§9.5). Resuming loads
+ * the stored RunViews (M4b), so follow-ups continue with the restored history on the server. */
+export function ChatView({
+  initialConversationId = null,
+  onConversationCreated,
+  onActivity,
+}: Props) {
+  const [conversationId, setConversationId] = useState<string | null>(initialConversationId)
   const [turns, setTurns] = useState<Turn[]>([])
+  const [loading, setLoading] = useState<Loading>(
+    initialConversationId ? { state: 'loading' } : { state: 'idle' },
+  )
+  const [attempt, setAttempt] = useState(0)
   const [draft, setDraft] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
   const pending = turns.some((t) => !t.run && !t.error)
+
+  useEffect(() => {
+    if (!initialConversationId) return
+    let cancelled = false
+    api
+      .getConversation(initialConversationId)
+      .then((detail) => {
+        if (cancelled) return
+        setTurns(turnsFrom(detail.runs ?? []))
+        setLoading({ state: 'idle' })
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setLoading({
+          state: 'error',
+          message: errorMessage(
+            err,
+            'Cannot reach the backend. Check that it is running, then retry.',
+          ),
+        })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [initialConversationId, attempt])
 
   // follow the conversation: scroll when a question is added and when its answer or error arrives
   const progress = turns.map((t) => `${t.id}:${t.run ? 'r' : t.error ? 'e' : 'p'}`).join(',')
@@ -46,17 +100,19 @@ export function ChatView() {
       if (!cid) {
         cid = (await api.createConversation(question.slice(0, 80))).id
         setConversationId(cid)
+        onConversationCreated?.(cid)
       }
       const view = await api.sendMessage(cid, question)
       setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, run: view } : t)))
     } catch (err) {
       const network = isNetworkError(err)
-      const message = network
-        ? 'Cannot reach the backend. Check that it is running, then retry.'
-        : err instanceof Error
-          ? err.message
-          : String(err)
+      const message = errorMessage(
+        err,
+        'Cannot reach the backend. Check that it is running, then retry.',
+      )
       setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, error: { message, network } } : t)))
+    } finally {
+      onActivity?.()
     }
   }
 
@@ -84,6 +140,31 @@ export function ChatView() {
     send(draft)
   }
 
+  if (loading.state !== 'idle') {
+    return loading.state === 'loading' ? (
+      <p className="text-sm text-slate-500" role="status" aria-busy="true">
+        Loading conversation…
+      </p>
+    ) : (
+      <div
+        role="alert"
+        className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+      >
+        <p>Could not open this conversation: {loading.message}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoading({ state: 'loading' })
+            setAttempt((a) => a + 1)
+          }}
+          className="mt-2 rounded-md border border-red-300 bg-white px-3 py-1 hover:bg-red-100"
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-8">
       {turns.length === 0 && <WelcomeView onAsk={send} disabled={pending} />}
@@ -92,7 +173,13 @@ export function ChatView() {
           <p className="ml-auto w-fit max-w-[80%] rounded-lg bg-slate-800 px-4 py-2 text-white">
             {t.text}
           </p>
-          {t.run && (
+          {t.run && t.run.status === 'running' && (
+            <p className="text-sm text-slate-500" role="status">
+              This question was still running when the conversation was opened. Reopen it later to
+              see the answer.
+            </p>
+          )}
+          {t.run && t.run.status !== 'running' && (
             <AnswerView run={t.run} busy={pending} onSuggestion={send} onRetry={() => retry(t)} />
           )}
           {t.error && (

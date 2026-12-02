@@ -256,6 +256,14 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D42 | **Eval readiness:** a case needing an unmerged tool/metric/component is `not_ready` and not run (no cost) unless `--force`; M8 acceptance needs zero `not_ready`. Plus question: may E03/E06/E14 also accept `rank_hubs` (it already produces the correct Denver evidence)? | M8a agent. **Approved on condition that each case still verifies its original intent:** a case accepts any tool that produces correct, suitable evidence (so E03/E06/E14 may also accept `rank_hubs`), while its evidence rules keep checking the intended metric, hubs, period and values. Applied in M8 |
 | D43 | **`snowfall_percentage` minimum coverage = 95 %** under D34 (normalized metric rule; per metric in the registry, not universal). Value chosen by the agent; owner to confirm or set | M2 agent. **Approved with a reservation:** the 95 % value is provisional. Keep the rationale next to the registry entry, report how many hubs it excludes in the full live evaluation (M8), and revisit it if it excludes hubs whose coverage is analytically adequate |
 
+### Proposed (awaiting owner): M4b
+
+| ID | Proposal | Source |
+|---|---|---|
+| D44 | **Scope of the QA-10 identifier check (deterministic, low false positives):** rejected in answer, premise check, caveats, component titles and suggestions: known snake_case identifiers anywhere (metric ids, hub ids with `_`, period tokens, tool names, matrix kinds, cell statuses, hence column keys), any snake_case or `key:value` token in inline code, a known identifier in inline code, and a bare hub id in parentheses/brackets. Not rejected: lowercase single-word hub ids in plain prose (a user-added hub such as "reading" or "mobile" is also an English word), hazard codes such as HRCN (often given next to the hazard name), and evidence ids (E1, kept for traceability) | M4b agent |
+| D45 | **History replay:** the latest 20 runs are replayed (no token-based trimming yet); stored messages stay as recorded and are repaired on load (`repair_messages`); a run that ended without an answer gets a short synthetic model note ("ended without a final answer"), so the next question is not read as its continuation | M4b agent |
+| D46 | **Evidence index content:** hub ids (model-facing, needed for `hub_ids` view options) in row order, readable labels, effective period and coverage, computed when the evidence is written (`run_events.summary`). Evidence stored before M4b keeps its shorter summary (no backfill) | M4b agent |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:

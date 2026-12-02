@@ -172,15 +172,18 @@ Dynamic instructions are generated per run from the registries and the store. Th
 - **Reference date** (`clock.today`) and the supported data ranges.
 - **Active hubs:** id, name, state, region, county. New hubs appear automatically (P3).
 - **Metric catalog** from the registry: id, dimension, unit, params, key limitation.
-- **Evidence index:** the latest ≤ 20 evidence items in *this* conversation. Each line gives `E#`, kind, metrics, hubs and period; for example `E4 time_series total_snowfall [denver] 2021–2025 by year`.
+- **Evidence index:** the latest ≤ 20 evidence items in *this* conversation. Each line gives `E#`, kind, metrics, hubs and period; for example `E4 time_series total_snowfall [denver] 2021–2025 by year`. [M4b] Implemented as `engine.summarize` (stored in `run_events.summary` when the evidence is written): `kind | column keys | N hubs | … | hubs <ids in row order, ≤ 10 + "+k more"> | excluded <ids> | labels <key> = "<readable label>" (<unit>); … | effective period <start>..<end> [(clipped; requested to <end>)] | partial coverage`. Row order is the rank order for rankings, so "the top three" needs no tool call; the readable labels let answers avoid internal ids (QA-10); the effective period and coverage are the computed ones (D33, QA-12).
 - **Rules:**
   - Keep the two dimensions separate; never fabricate.
   - Challenge unsupported premises.
   - Reference evidence by ID. To change a presentation, reference existing evidence instead of calling tools again.
+  - [M4b, QA-08] Check the evidence index before calling a tool; when existing evidence covers the question (same metric, hubs and period), answer from it; call tools only for data the conversation does not hold yet. No tool-call limit is imposed; proactive checks stay allowed.
+  - [M4b, QA-10] User-facing text uses hub names, readable metric labels and plain periods; never hub/metric ids, column keys, period tokens or tool names (evidence ids such as E1 are allowed).
+  - [M4b, QA-12] State the effective period from the evidence and its coverage; never "until today/yesterday" or "up to date" (ERA5 lags about 5 days).
   - At most one extra relevant check for proactive insight (P8).
   - Recommendations follow §4.4.
 
-Message history (Pydantic AI `message_history`, serialised with `ModelMessagesTypeAdapter`) gives conversational continuity. The evidence index makes references robust even when the transcript is long. **There is no other memory mechanism** (no summaries, vectors or RAG).
+Message history (Pydantic AI `message_history`, serialised with `ModelMessagesTypeAdapter`) gives conversational continuity. [M4b] `agent._load_history` replays the latest 20 runs' stored messages (`store.load_history_runs`, one query) including partial and failed runs; each run's messages go through `pydantic_ai.messages.repair_messages` (a run stopped between a tool call and its result would otherwise make Pydantic AI refuse the next prompt), and a run that ended without a final answer gets a short model note saying so. Stored messages are kept unchanged (audit); the repair happens on load. The evidence index makes references robust even when the transcript is long. **There is no other memory mechanism** (no summaries, vectors or RAG).
 
 ### 4.3 Hub Registry and onboarding (P3)
 
@@ -346,9 +349,10 @@ Implemented (M6) as **one** component model (`contracts.TableComponent`, name ke
 - evidence IDs and their conversation scope;
 - that component types are compatible: `line_chart` needs `time_series`; `breakdown` needs `hub_breakdown`; charts and cards need metric columns; `metric_cards` shows at most 12 values (`presentation.component_problem`, called by the validator);
 - that referenced columns exist;
-- size limits.
+- size limits;
+- [M4b] wording (`grounding.internal_identifiers`, `grounding.recency_claims`) over the answer, premise check, caveats, component titles and suggestions: **QA-10** rejects known snake_case identifiers anywhere (metric ids, hub ids such as `st_louis`, period tokens such as `last_n_years`, tool names, matrix kinds, cell statuses, and therefore column keys `metric:period`), any snake_case or `key:value` token in inline code, a known identifier in inline code (`` `denver` ``) and a bare hub id in parentheses or brackets (`(denver)`); hub names and evidence ids pass. **QA-12** rejects "until/through/up to/as of today|yesterday|now" and "up to date" when the cited evidence has weather columns.
 
-On failure it raises `ModelRetry`, allowing one repair.
+On failure it raises `ModelRetry`, allowing one repair. All text problems (wording and D36 grounding) are returned in **one** corrective message, because the output gets a single repair.
 
 **"Show as a table" / "only the top three"** is answered with an `AgentAnswer` that references the earlier `E#` with new view options. It needs **no tool call and no source request** (P6).
 
@@ -391,7 +395,8 @@ ResolvedTable = {type, title, subtitle?, evidence_id, matrix_kind, axis_label,
 |---|---|
 | A source fails for some hubs | Rows are marked `unavailable` with a warning. The rest of the evidence stays valid and the agent explains the gap |
 | Run-level failure: `RunTimedOut`, `UsageLimitExceeded`, a provider error after SDK retries, or output repair exhausted | Status is `partial` if any evidence exists. Components are built from the stored evidence by `presentation.build_degraded()`, with a fixed explanation and **no LLM text**. Otherwise status is `failed` with an error code |
-| Messages on failure | Kept: `RunTimedOut.all_messages()` / `capture_run_messages()` are stored in `runs.model_messages_json`, so a follow-up can continue |
+| Messages on failure | Kept: `RunTimedOut.all_messages()` / `capture_run_messages()` are stored in `runs.model_messages_json`, so a follow-up can continue ([M4b] repaired on replay, §4.2) |
+| [M4b] Conversation deleted while its question runs (D40, approved option b) | The delete stands. Every run_events write checks, in its own transaction, that the run still exists (`store.RunMissingError`, nothing written); the agent marks the run gone, stops at that point and makes no further writes (no error events, no `finish_run`); `start_run` refuses a deleted conversation the same way. `POST …/messages` answers **404** "Conversation not found (deleted during the analysis)"; nothing of the conversation is recreated |
 
 [M5] **Source error codes** (`contracts.SourceErrorCode`, carried by `SourceError.code`; not part of the HTTP API until M5b puts them in the trace):
 
@@ -467,7 +472,8 @@ CREATE TABLE hub_revisions (               -- append-only: every revision of eve
 - **Versioning:** `result_json` embeds the hub snapshots (with revision) and dataset versions.
 - **Reuse:** the same `request_key` within the conversation gives `status = reused` (no new evidence). A key built from a different hub revision or dataset version never matches.
 - **Isolation:** every lookup filters by `conversation_id`.
-- **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched.
+- **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched. A run in flight at that moment stops at its next write and recreates nothing (D40, §5.6).
+- **Traceable reuse (M4b):** a `reused` tool event stores the evidence id it returned in `payload_json`; the RunView trace shows it as the event's `evidence_id`.
 - **Schema management:** `CREATE TABLE IF NOT EXISTS` at startup. No ORM and no migration framework (local, single user). **Why SQLite:** zero-ops, transactional, inspectable, enough for local single-user use.
 
 ## 7. Data sources, cache, availability and freshness
@@ -560,6 +566,8 @@ The visual style is professional, quiet and data-focused: neutral palette, one a
 ### 9.3 Conversation sidebar
 - New conversation, list (newest first), select to resume **[P1]**.
 - Rename and delete with confirmation **[P2]**.
+
+[M4b] Implemented as one Linear-style navigation column (`ConversationSidebar.tsx`, 16 rem, left): product name, "New analysis", the Analyst/Hubs views, then the conversations (title + last activity: time today, "Yesterday", weekday within a week, else the date; full timestamp in the tooltip; latest question as the item tooltip). Rename is inline (Enter saves, Escape cancels); delete asks for confirmation inline (focus on Cancel). Rename and delete buttons appear on hover or keyboard focus. The active conversation is a soft tinted fill with a faint ring. States: loading rows, empty ("No conversations yet. Ask a question to start one."), error with Retry. Below the `md` breakpoint the column becomes a drawer opened from a slim top bar. Resuming loads `GET /api/conversations/{id}` (all RunViews; loading and error states in the workspace); the list refreshes after every answer; deleting the open conversation starts a new analysis. The analyst view stays mounted when switching to Hubs.
 
 ### 9.4 Hub management [P2]
 A Hubs view with these functions:

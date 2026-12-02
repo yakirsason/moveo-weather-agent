@@ -137,6 +137,17 @@ def test_top_three_as_bar_chart_needs_no_tool_and_no_source_request(env_factory)
     assert first["components"][0]["rows"][:3] == chart["rows"]
 
 
+def test_scripted_compare_without_hazards_then_table(env_factory):
+    """Found in the M4b UI run: the welcome starter "Compare Miami and Houston" (an aggregate comparison,
+    whose context nests the dominant hazard per column) failed in scripted mode."""
+    env = env_factory()
+    cid = env.new()
+    view = env.ask(cid, "Compare Miami and Houston")
+    assert view["status"] == "complete", view["error"]
+    table = env.ask(cid, "Show this as a table instead")
+    assert table["status"] == "complete" and all(k != "tool_call" for k, _ in kinds(table))
+
+
 # --------------------------------------------------------------------------- history replay (D18, A4)
 
 
