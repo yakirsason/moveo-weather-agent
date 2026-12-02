@@ -50,7 +50,10 @@ test('J5: reopen a conversation, continue it with earlier evidence, rename, resu
   await expect(follow.answer.getByRole('table')).toBeVisible()
 
   // Rename inline (Enter saves).
-  const item = conversationItem(reopened, titled(QUESTION))
+  // The open conversation is the active item (other journeys' conversations may share its first words).
+  const item = nav(reopened)
+    .getByRole('listitem')
+    .filter({ has: reopened.locator('[aria-current="true"]') })
   await item.hover()
   await item.getByRole('button', { name: `Rename “${QUESTION}”` }).click()
   const name = nav(reopened).getByRole('textbox', { name: 'Conversation name' })
@@ -58,7 +61,8 @@ test('J5: reopen a conversation, continue it with earlier evidence, rename, resu
   await name.press('Enter')
   const renamed = conversationItem(reopened, titled(RENAMED))
   await expect(renamed).toBeVisible()
-  await expect(conversationItem(reopened, titled(QUESTION))).toHaveCount(0)
+  await expect(item).toContainText(RENAMED) // the same (still open) conversation, now renamed
+  await expect(item).not.toContainText(QUESTION)
 
   // A new analysis is isolated: the same presentation request finds no evidence to re-present.
   await nav(reopened).getByRole('button', { name: 'New analysis' }).click()
