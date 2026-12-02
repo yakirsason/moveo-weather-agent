@@ -266,7 +266,7 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | Restore an archived hub (API + Hubs UI; earlier evidence unchanged; restore follows the D37 revision rules) | M7b (after M6b) |
 | Model cost and tokens hidden from the end-user view; still available in the trace details | M5b |
 
-### Proposed (awaiting owner): M4b
+### Proposed (awaiting owner): M4b, M6b, M8b
 
 | ID | Proposal | Source |
 |---|---|---|
@@ -275,6 +275,12 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | D47 | **Evidence index content:** hub ids (model-facing, needed for `hub_ids` view options) in row order, readable labels, effective period and coverage, computed when the evidence is written (`run_events.summary`). Evidence stored before M4b keeps its shorter summary (no backfill) | M4b agent |
 | D48 | **Comparison check (D36 gap) kept narrow:** only sentences naming exactly two hubs with one "a vs b" pair are checked (values attributed to the wrong hub, or a comparative word contradicting the values). Free-form comparisons are instructed, not parsed; residual risk reported | M4b agent |
 | D49 | **Display text for the model:** compact tool results carry `shown` per cell (Python mirror of the UI formatter: 3 significant digits for `%/yr`, metric decimals otherwise, en-US grouping) so narrative = table; the UI formatter stays the source of truth for rendering | M4b agent |
+| D50 | **Breakdown context visible:** add an additive `ResolvedTable.breakdown` (hub index cell + index rank; per hazard share and rank among active hubs) so ranks and shares cited from `HubBreakdownContext` are shown and verifiable (QA-16); contract + §5 + OpenAPI | M6b agent (implementation → M5b) |
+| D51 | **Readable period labels:** `period_label` reads "1 Jan–1 Dec 2026" instead of `2026-01-01..2026-12-01`, and exclusion reasons use readable statuses, so copied text and CSV match the UI | M6b agent (→ M5b with QA-18) |
+| D52 | **No risk-severity colour ramp** until the engine supplies a classification (FEMA `_RISKR` stays forbidden); warm colours are reserved for data-quality and failure states | M6b agent |
+| D53 | **Chart orientation:** category bar charts horizontal (full hub names), period bar charts vertical | M6b agent |
+| D54 | **`scripts/check.py --e2e`:** an opt-in flag that runs the Playwright suite after the frontend steps; used before merging milestones that touch the UI or agent, and before delivery (not in the default gate) | M8b agent |
+| D55 | **E2E asserts only recorded source values;** unrecorded archive days are served synthetic data in the E2E launcher and never asserted | M8b agent |
 
 ## Open owner decisions
 

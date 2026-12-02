@@ -450,3 +450,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Chat UX:** a new question scrolls its turn to the top (never behind the sticky input); a reload lands on the last open conversation (localStorage, guarded; a deleted one falls back to a new analysis); navigation no longer shifts between Analyst and Hubs ("New analysis" lives in the sidebar).
 - **Evidence:** new tests in `tests/test_grounding.py` (`test_st_louis_rank_claim_is_not_split_at_the_abbreviation`, `test_common_abbreviations_do_not_end_a_sentence`, `test_hub_name_with_a_period_keeps_its_sentence`, `test_denver_breakdown_rank_and_share_claims`, `test_rank_hint_lists_the_ranks_of_the_named_hub`) and `tests/test_conversation_reuse.py` (comparisons, display text, hazard names, recency, instructions). Gemini: $0.
 
+
+## 2026-12-02 M8b, M6b, M4b merged
+- **M8b** (`b77bc8e`, merge `96af6f9`): Playwright 1.65.2 (system Chrome, scripted mode, recorded fixtures) J1–J4, J6–J8 passing on its branch, J5 fixme; D42 applied to E03/E06/E14 with an intent test. 622 tests.
+- **M6b** (`756c698`, merge `47e3476`): design tokens (`@theme static`), restyled data components, Welcome and Hubs, D44 value labels, Hubs QA-19 items. Full check 8/8. The E2E suite on the merged code: 1 passed, 7 failed on changed display text/structure (coverage chip, horizontal bars, disclosure titles, archive confirm, no hub ids). Realignment is scheduled after M4b.
+- **M4b** (`fd7cab3`…`b237910`, merge `fecae13`): history replay with `repair_messages` (fixes a real INTERNAL after interrupted tool calls), evidence index, view options, reuse tracing, D40 safe delete, QA-10/12/14/15 deterministic checks, conversation sidebar (J5 in scripted mode). Full check 8/8, 687 tests. Gemini $0.
+- **Proposed decisions** D45–D55 recorded (M4b D45–D49, M6b D50–D53, M8b D54–D55).
