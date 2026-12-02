@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import date
 
 import httpx
 import pytest
@@ -17,7 +18,8 @@ from app import agent, store
 from app.config import Settings
 from app.contracts import Matrix
 from app.main import create_app
-from tests.fema_fixture import fema_transport
+from tests.fema_fixture import fema_handler, fema_transport
+from tests.openmeteo_fixture import is_openmeteo, openmeteo_handler
 
 GOLDEN = ["houston", "miami", "st_louis", "denver", "dallas", "chicago", "minneapolis", "detroit"]
 
@@ -25,8 +27,16 @@ GOLDEN = ["houston", "miami", "st_louis", "denver", "dallas", "chicago", "minnea
 @pytest.fixture
 def scripted(tmp_path):
     log: list[httpx.Request] = []
-    settings = Settings(db_path=tmp_path / "app.db", model_id="function:scripted")
-    with TestClient(create_app(settings, transport=fema_transport(log))) as client:
+    weather, fema = openmeteo_handler(), fema_handler()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        log.append(request)
+        return weather(request) if is_openmeteo(request) else fema(request)
+
+    settings = Settings(
+        db_path=tmp_path / "app.db", model_id="function:scripted", today_override=date(2026, 12, 2)
+    )
+    with TestClient(create_app(settings, transport=httpx.MockTransport(handler))) as client:
         yield client, settings, log
 
 
@@ -129,13 +139,34 @@ def test_view_change_top_three_as_bar_chart(scripted):
     assert [p["label"] for p in chart["series"][0]["points"]] == ["Houston, TX", "Miami, FL", "St. Louis, MO"]
 
 
-def test_j3_weather_without_weather_tools_gives_no_numbers(scripted):
-    """Until M3 adds weather metrics, the scripted model says so and shows no components or numbers."""
-    client, _, _ = scripted
-    view = ask(client, new_conversation(client), "What percentage of days in Denver last year had snowfall?")
+def test_j3_denver_snowfall_last_year_then_2024_then_five_years(scripted):
+    client, settings, _ = scripted
+    cid = new_conversation(client)
+    view = ask(client, cid, "What percentage of days in Denver last year had snowfall?")
     assert view["status"] == "complete"
-    assert view["components"] == [] and tool_events(view) == []
-    assert "not available" in view["answer_markdown"]
+    assert tool_events(view) == [("rank_hubs", "ok")]
+    card = by_type(view, "metric_cards")[0]["cards"][0]
+    assert card["hub_id"] == "denver" and card["label"].startswith("Snow")
+    assert "snowfall_percentage" not in card["label"]  # D35: readable label, never the machine key
+    assert abs(card["cell"]["value"] - 9.315068493150685) < 1e-9  # golden E03 (9.32%)
+    assert card["cell"]["coverage"] == {"valid_days": 365, "expected_days": 365}
+    assert {"MODELLED_WEATHER"} <= {lim["code"] for lim in view["limitations"]}
+    assert any("Open-Meteo" in s["name"] for s in view["sources"])
+
+    y2024 = ask(client, cid, "And 2024?")
+    assert y2024["status"] == "complete" and tool_events(y2024) == [("rank_hubs", "ok")]
+    card24 = by_type(y2024, "metric_cards")[0]["cards"][0]
+    assert card24["hub_id"] == "denver" and "2024" in card24["label"]
+    stored = Matrix.model_validate_json(store.get_evidence(settings.db_path, cid, ["E2"])["E2"])
+    assert card24["cell"] == stored.rows[0].cells[stored.columns[0].key].model_dump(mode="json")
+
+    # Yearly grouping needs compare_hubs (M2); until it exists the scripted model says so, without numbers.
+    five = ask(client, cid, "Show the last five years")
+    assert five["status"] == "complete"
+    if five["components"]:
+        assert by_type(five, "line_chart")
+    else:
+        assert "not available" in five["answer_markdown"]
 
 
 def test_csv_export_matches_component_view(scripted):

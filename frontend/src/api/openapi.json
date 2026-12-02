@@ -26,6 +26,18 @@
               }
             ],
             "title": "Value"
+          },
+          "value_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Date"
           }
         },
         "required": [
@@ -393,7 +405,8 @@
           "IFLD_DOMINANT",
           "INCOMPLETE_DATA",
           "DESCRIPTIVE_NOT_TREND",
-          "MODELLED_WEATHER"
+          "MODELLED_WEATHER",
+          "PARTIAL_COVERAGE"
         ],
         "title": "LimitationCode",
         "type": "string"
@@ -719,6 +732,13 @@
             },
             "title": "Excluded",
             "type": "array"
+          },
+          "hub_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Hub Names",
+            "type": "object"
           },
           "matrix_kind": {
             "anyOf": [

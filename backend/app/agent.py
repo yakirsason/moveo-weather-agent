@@ -34,7 +34,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
 
-from app import engine, metrics, presentation, scripted, store
+from app import engine, metrics, presentation, scripted, store, weather
 from app.config import Settings
 from app.contracts import (
     AgentAnswer,
@@ -45,13 +45,17 @@ from app.contracts import (
     HubSnapshot,
     Matrix,
     MetricRequest,
+    PeriodSpec,
     Region,
     RunError,
     RunStatus,
 )
 from app.hubs import HubRegistry, UnknownHubError
+from app.periods import PeriodError, ResolvedPeriod, resolve_period
 from app.sources import SourceError
 from app.sources.fema import FEMA_EXPECTED_VERSION, FemaClient
+from app.sources.openmeteo import MODEL as WEATHER_MODEL
+from app.sources.openmeteo import OpenMeteoClient
 
 T = TypeVar("T")
 
@@ -170,6 +174,7 @@ class Deps:
     run_id: str
     today: date
     request_started: tuple[str, float] | None = None  # set by the before_model_request hook
+    weather: OpenMeteoClient | None = None  # [M3] historical weather source
 
 
 async def _db(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -216,7 +221,13 @@ Rules:
 - Never give shutdown probabilities, delay estimates, costs, returns or budget amounts.
 - To change only how earlier results are shown, reference the existing evidence id
   instead of calling tools again.
-- Keep answers concise and explain the key drivers and limitations."""
+- Keep answers concise and explain the key drivers and limitations.
+- Weather metrics need a period. Use relative tokens for relative wording ("last year" =
+  last_calendar_year, "the last five years" = last_n_years with n=5) and explicit start/end dates for
+  named years or dates; never compute relative dates yourself. Follow-ups keep the earlier metric and
+  hubs unless the user changes them. Weather values are modelled ERA5 reanalysis, not station
+  measurements: say so, and mention coverage when it is below 100%. If a period is unavailable
+  (e.g. before 1940), explain the availability instead of giving numbers."""
 
 
 def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot]:
@@ -237,6 +248,20 @@ def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot
             f"Too many hubs ({len(hubs)}); the maximum per result is {deps.settings.max_matrix_hubs}."
         )
     return [deps.registry.snapshot(h.hub_id) for h in hubs]
+
+
+def _resolve_weather_period(deps: Deps, spec: PeriodSpec | None) -> ResolvedPeriod:
+    """[M3] Resolve a weather period against the run's clock; unsupported periods become corrections."""
+    if spec is None:
+        raise ModelRetry(f"Weather metrics need a 'period'. {metrics.PERIOD_HELP}")
+    try:
+        return resolve_period(spec, deps.today, max_years=deps.settings.max_weather_years)
+    except PeriodError as exc:
+        raise ModelRetry(str(exc)) from None
+
+
+def _weather_targets(deps: Deps, hubs: list[HubSnapshot]) -> list[weather.WeatherTarget]:
+    return [weather.WeatherTarget(h, deps.registry.get(h.hub_id).timezone) for h in hubs]
 
 
 async def _run_tool(
@@ -514,7 +539,7 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         """Rank distribution hubs by one metric (deterministic, equal values share a rank).
 
         Args:
-            metric: The metric to rank by (see the metric catalog).
+            metric: The metric to rank by (see the metric catalog). Weather metrics need a 'period'.
             hubs: Optional hub selection (specific hubs or a Census region); default is all active hubs.
             order: 'desc' for highest first (default) or 'asc'.
             limit: Optional number of top hubs to return.
@@ -532,6 +557,9 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
             except metrics.MetricValidationError as exc:
                 raise ModelRetry(str(exc)) from None
             selected = _selected_hubs(deps, hubs)
+            period = (
+                _resolve_weather_period(deps, metric.period) if metrics.is_weather(metric.metric_id) else None
+            )
         except ModelRetry as exc:
             await _record(
                 deps,
@@ -542,6 +570,30 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
                 error=str(exc),
             )
             raise
+
+        if period is not None:  # [M3] weather metric over a resolved period
+            client = deps.weather
+            if client is None:
+                raise RuntimeError("the weather source is not configured")
+
+            async def compute_weather() -> tuple[Matrix, list[str]]:
+                return await weather.ranking(
+                    client,
+                    metric=metric,
+                    period=period,
+                    targets=_weather_targets(deps, selected),
+                    order=order,
+                    limit=limit,
+                    today=deps.today,
+                )
+
+            weather_payload = {
+                **args,
+                "hubs": [(h.hub_id, h.revision) for h in selected],
+                "period": [period.start.isoformat(), period.end.isoformat()],
+                "dataset": WEATHER_MODEL,
+            }
+            return await _run_tool(deps, "rank_hubs", args, weather_payload, compute_weather)
 
         async def compute() -> tuple[Matrix, list[str]]:
             warnings: list[str] = []
@@ -614,6 +666,7 @@ async def run_question(
     fema: FemaClient,
     model: Model | None = None,
     today: date | None = None,
+    weather: OpenMeteoClient | None = None,
 ) -> str:
     """Run one user question end to end; everything (answer, messages, usage, events, errors) is persisted.
     Returns the run id; presentation builds the RunView from the store."""
@@ -626,6 +679,7 @@ async def run_question(
         conversation_id=conversation_id,
         run_id=run_id,
         today=today or settings.today_override or date.today(),
+        weather=weather,
     )
     history = await _db(_load_history, db_path, conversation_id)
     status, answer_json, error, usage_json, model_id = RunStatus.FAILED, None, None, None, settings.model_id

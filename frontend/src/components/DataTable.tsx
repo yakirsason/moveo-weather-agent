@@ -71,7 +71,7 @@ export function DataTable({ component }: { component: ResolvedTable }) {
       </table>
       {partialCoverage && (
         <p className="px-4 py-1 text-xs text-amber-700">
-          * Incomplete coverage: some days in the period have no data (hover for counts).
+          Values marked (valid/expected days) cover only part of the period.
         </p>
       )}
     </div>

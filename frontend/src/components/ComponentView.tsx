@@ -30,7 +30,7 @@ export function ComponentView({ component }: { component: ResolvedTable }) {
   }
   const notes = component.notes ?? []
   const excluded = component.excluded ?? []
-  const names = new Map(component.rows.map((r) => [r.hub_id, r.hub_name]))
+  const names = new Map(Object.entries(component.hub_names ?? {}))
 
   return (
     <figure className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -59,10 +59,16 @@ export function ComponentView({ component }: { component: ResolvedTable }) {
       {(notes.length > 0 || excluded.length > 0) && (
         <div className="space-y-1 border-t border-slate-200 px-4 py-2 text-xs text-amber-800">
           {excluded.length > 0 && (
-            <p>
-              Not ranked or shown:{' '}
-              {excluded.map((e) => `${names.get(e.hub_id) ?? e.hub_id} (${e.reason})`).join('; ')}
-            </p>
+            <div>
+              <p className="font-medium">Not ranked ({excluded.length})</p>
+              <ul className="list-disc pl-5">
+                {excluded.map((e) => (
+                  <li key={e.hub_id}>
+                    {names.get(e.hub_id) ?? e.hub_id}: {e.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {notes.map((n, i) => (
             <p key={i}>{n}</p>

@@ -298,7 +298,9 @@ def _weather_answer(result: ToolResult) -> AgentAnswer:
     single = len(view.rows) * len(view.columns) <= 4
     return _answer(
         f"Modelled ERA5 weather for {hubs} ({eid}); coverage is shown with each value.",
-        [_component("metric_cards" if single else "table", eid)],
+        [_component("metric_cards", eid)]
+        if single
+        else [_component("bar_chart", eid), _component("table", eid)],
         ["And in 2024?", "Show the last five years"],
     )
 
@@ -344,40 +346,68 @@ def _period(prompt: str) -> tuple[dict[str, object] | None, str | None]:
     return None, None
 
 
+def _weather_request(result: ToolResult) -> tuple[dict[str, object], object] | None:
+    """(metric request, hub selector) of an earlier weather call (rank_hubs or compare_hubs), if any."""
+    if result.result is None or result.tool not in ("rank_hubs", "compare_hubs"):
+        return None
+    args = json.loads(result.args_json)
+    metric = args.get("metric") or next(iter(args.get("metrics") or []), None)
+    if not isinstance(metric, dict) or "period" not in metric:
+        return None
+    return metric, args.get("hubs")
+
+
+def _previous_weather(turn: ScriptTurn) -> tuple[dict[str, object], object] | None:
+    return next((w for r in reversed(turn.earlier) if (w := _weather_request(r))), None)
+
+
 def _is_weather_question(turn: ScriptTurn, prompt: str) -> bool:
     if any(_has_word(prompt, word) for word, _ in _WEATHER_METRICS):
         return True
-    previous = next((r for r in reversed(turn.earlier) if r.tool == "compare_hubs" and r.result), None)
-    return previous is not None and _period(prompt)[0] is not None
+    return _previous_weather(turn) is not None and _period(prompt)[0] is not None
 
 
 def _weather_plan(turn: ScriptTurn, prompt: str, hubs: list[HubRef]) -> ToolCalls | AgentAnswer:
-    """compare_hubs with a weather metric; follow-ups reuse the previous weather request's metric and hubs."""
+    """A weather metric over a period via rank_hubs (one value per hub); grouped history (line chart) via
+    compare_hubs with group_by when that tool exists. Follow-ups ("And 2024?", "the last five years")
+    reuse the previous weather request's metric and hubs with the new period."""
     metric_id = _weather_metric(prompt, turn.metric_ids)
     period, group_by = _period(prompt)
-    previous = next(
-        (r for r in reversed(turn.earlier) if r.tool == "compare_hubs" and r.result is not None), None
-    )
-    if "compare_hubs" not in turn.tools or (metric_id is None and (previous is None or period is None)):
+    previous = _previous_weather(turn)
+    if metric_id is not None:
+        metric: dict[str, object] = {"metric_id": metric_id}
+        selector: object = {"hub_ids": [h.hub_id for h in hubs]} if hubs else None
+    elif previous is not None and period is not None:
+        metric, selector = previous
+        if hubs:
+            selector = {"hub_ids": [h.hub_id for h in hubs]}
+    else:
+        metric, selector = {}, None
+    if not metric or "rank_hubs" not in turn.tools:
         return _answer(
             "Historical weather analysis is not available in this build yet, so no weather numbers are "
             "shown.",
             [],
             STARTERS[:2],
         )
-    if metric_id is not None:
-        args: dict[str, object] = {
-            "hubs": {"hub_ids": [h.hub_id for h in hubs]} if hubs else {},
-            "metrics": [{"metric_id": metric_id, "period": period or {"relative": "last_calendar_year"}}],
-        }
-    else:
-        assert previous is not None and period is not None
-        args = json.loads(previous.args_json)
-        args["metrics"] = [{**m, "period": period} for m in args.get("metrics", [])]
-        args.pop("group_by", None)
+    metric = {k: v for k, v in metric.items() if k != "period"}
+    metric["period"] = period or {"relative": "last_calendar_year"}
     if group_by:
-        args["group_by"] = group_by
-    return ToolCalls(calls=[_call("compare_hubs", args)])
+        if "compare_hubs" not in turn.tools:
+            return _answer(
+                "Grouping a weather metric by year (for a line chart) needs the comparison tool, which is "
+                "not available in this build yet, so no yearly values are shown.",
+                [],
+                ["And in 2024?", "Which distribution hubs are most at risk?"],
+            )
+        args: dict[str, object] = {"metrics": [metric], "group_by": group_by}
+        if selector:
+            args["hubs"] = selector
+        return ToolCalls(calls=[_call("compare_hubs", args)])
+    args = {"metric": metric}
+    if selector:
+        args["hubs"] = selector
+    return ToolCalls(calls=[_call("rank_hubs", args)])
 
 
 def _ranking_call(prompt: str) -> ToolCallPlan:

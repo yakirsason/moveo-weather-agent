@@ -21,6 +21,14 @@
         "reason": "no comparable value (insufficient_data)"
       }
     ],
+    "hub_names": {
+      "chicago": "Chicago, IL",
+      "denver": "Denver, CO",
+      "detroit": "Detroit, MI",
+      "houston": "Houston, TX",
+      "miami": "Miami, FL",
+      "st_louis": "St. Louis, MO"
+    },
     "matrix_kind": "ranking",
     "notes": [],
     "rows": [
@@ -29,7 +37,8 @@
           "aggregate_building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.1894784115786227
+            "value": 0.1894784115786227,
+            "value_date": null
           }
         },
         "dominant_hazard": "IFLD",
@@ -46,7 +55,8 @@
           "aggregate_building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.16371354366511184
+            "value": 0.16371354366511184,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -63,7 +73,8 @@
           "aggregate_building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.14186180460779274
+            "value": 0.14186180460779274,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -80,7 +91,8 @@
           "aggregate_building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.30000000000000004
+            "value": 0.30000000000000004,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -97,7 +109,8 @@
           "aggregate_building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 1e-07
+            "value": 1e-07,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -114,7 +127,8 @@
           "aggregate_building_loss_rate": {
             "coverage": null,
             "status": "zero",
-            "value": 0.0
+            "value": 0.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -167,6 +181,10 @@
     "csv_url": "/api/conversations/parity/evidence/E2.csv?view=%7B%22type%22%3A%22table%22%2C%22evidence_id%22%3A%22E2%22%7D",
     "evidence_id": "E2",
     "excluded": [],
+    "hub_names": {
+      "houston": "Houston, TX",
+      "miami": "Miami, FL"
+    },
     "matrix_kind": "comparison",
     "notes": [],
     "rows": [
@@ -175,17 +193,20 @@
           "building_loss_rate:HRCN": {
             "coverage": null,
             "status": "value",
-            "value": 0.08069312333480552
+            "value": 0.08069312333480552,
+            "value_date": null
           },
           "building_loss_rate:IFLD": {
             "coverage": null,
             "status": "value",
-            "value": 0.012345678901234
+            "value": 0.012345678901234,
+            "value_date": null
           },
           "hazard_frequency:HRCN": {
             "coverage": null,
             "status": "value",
-            "value": 0.6
+            "value": 0.6,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -202,17 +223,20 @@
           "building_loss_rate:HRCN": {
             "coverage": null,
             "status": "value",
-            "value": 0.05102848699428368
+            "value": 0.05102848699428368,
+            "value_date": null
           },
           "building_loss_rate:IFLD": {
             "coverage": null,
             "status": "value",
-            "value": 0.11
+            "value": 0.11,
+            "value_date": null
           },
           "hazard_frequency:HRCN": {
             "coverage": null,
             "status": "not_applicable",
-            "value": null
+            "value": null,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -250,6 +274,10 @@
     "csv_url": "/api/conversations/parity/evidence/E3.csv?view=%7B%22type%22%3A%22line_chart%22%2C%22evidence_id%22%3A%22E3%22%7D",
     "evidence_id": "E3",
     "excluded": [],
+    "hub_names": {
+      "denver": "Denver, CO",
+      "miami": "Miami, FL"
+    },
     "matrix_kind": "time_series",
     "notes": [],
     "rows": [
@@ -261,7 +289,8 @@
               "valid_days": 365
             },
             "status": "value",
-            "value": 100.0
+            "value": 100.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -281,7 +310,8 @@
               "valid_days": 365
             },
             "status": "value",
-            "value": 103.25
+            "value": 103.25,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -301,7 +331,8 @@
               "valid_days": 365
             },
             "status": "value",
-            "value": 106.5
+            "value": 106.5,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -321,7 +352,8 @@
               "valid_days": 365
             },
             "status": "value",
-            "value": 109.75
+            "value": 109.75,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -341,7 +373,8 @@
               "valid_days": 360
             },
             "status": "value",
-            "value": 113.0
+            "value": 113.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -361,7 +394,8 @@
               "valid_days": 365
             },
             "status": "zero",
-            "value": 0.0
+            "value": 0.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -381,7 +415,8 @@
               "valid_days": 365
             },
             "status": "zero",
-            "value": 0.0
+            "value": 0.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -401,7 +436,8 @@
               "valid_days": 365
             },
             "status": "zero",
-            "value": 0.0
+            "value": 0.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -421,7 +457,8 @@
               "valid_days": 365
             },
             "status": "zero",
-            "value": 0.0
+            "value": 0.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -441,7 +478,8 @@
               "valid_days": 360
             },
             "status": "zero",
-            "value": 0.0
+            "value": 0.0,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -468,7 +506,8 @@
                 "valid_days": 365
               },
               "status": "value",
-              "value": 100.0
+              "value": 100.0,
+              "value_date": null
             },
             "label": "2021"
           },
@@ -479,7 +518,8 @@
                 "valid_days": 365
               },
               "status": "value",
-              "value": 103.25
+              "value": 103.25,
+              "value_date": null
             },
             "label": "2022"
           },
@@ -490,7 +530,8 @@
                 "valid_days": 365
               },
               "status": "value",
-              "value": 106.5
+              "value": 106.5,
+              "value_date": null
             },
             "label": "2023"
           },
@@ -501,7 +542,8 @@
                 "valid_days": 365
               },
               "status": "value",
-              "value": 109.75
+              "value": 109.75,
+              "value_date": null
             },
             "label": "2024"
           },
@@ -512,7 +554,8 @@
                 "valid_days": 360
               },
               "status": "value",
-              "value": 113.0
+              "value": 113.0,
+              "value_date": null
             },
             "label": "2025"
           }
@@ -531,7 +574,8 @@
                 "valid_days": 365
               },
               "status": "zero",
-              "value": 0.0
+              "value": 0.0,
+              "value_date": null
             },
             "label": "2021"
           },
@@ -542,7 +586,8 @@
                 "valid_days": 365
               },
               "status": "zero",
-              "value": 0.0
+              "value": 0.0,
+              "value_date": null
             },
             "label": "2022"
           },
@@ -553,7 +598,8 @@
                 "valid_days": 365
               },
               "status": "zero",
-              "value": 0.0
+              "value": 0.0,
+              "value_date": null
             },
             "label": "2023"
           },
@@ -564,7 +610,8 @@
                 "valid_days": 365
               },
               "status": "zero",
-              "value": 0.0
+              "value": 0.0,
+              "value_date": null
             },
             "label": "2024"
           },
@@ -575,7 +622,8 @@
                 "valid_days": 360
               },
               "status": "zero",
-              "value": 0.0
+              "value": 0.0,
+              "value_date": null
             },
             "label": "2025"
           }
@@ -603,6 +651,9 @@
     "csv_url": "/api/conversations/parity/evidence/E4.csv?view=%7B%22type%22%3A%22breakdown%22%2C%22evidence_id%22%3A%22E4%22%7D",
     "evidence_id": "E4",
     "excluded": [],
+    "hub_names": {
+      "houston": "Houston, TX"
+    },
     "matrix_kind": "hub_breakdown",
     "notes": [
       "No value to plot: Cold Wave (insufficient data)"
@@ -613,7 +664,8 @@
           "building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.117
+            "value": 0.117,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -630,7 +682,8 @@
           "building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.051
+            "value": 0.051,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -647,7 +700,8 @@
           "building_loss_rate": {
             "coverage": null,
             "status": "value",
-            "value": 0.004
+            "value": 0.004,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -664,7 +718,8 @@
           "building_loss_rate": {
             "coverage": null,
             "status": "insufficient_data",
-            "value": null
+            "value": null,
+            "value_date": null
           }
         },
         "dominant_hazard": null,
@@ -688,7 +743,8 @@
             "cell": {
               "coverage": null,
               "status": "value",
-              "value": 0.117
+              "value": 0.117,
+              "value_date": null
             },
             "label": "Inland Flooding"
           },
@@ -696,7 +752,8 @@
             "cell": {
               "coverage": null,
               "status": "value",
-              "value": 0.051
+              "value": 0.051,
+              "value_date": null
             },
             "label": "Hurricane"
           },
@@ -704,7 +761,8 @@
             "cell": {
               "coverage": null,
               "status": "value",
-              "value": 0.004
+              "value": 0.004,
+              "value_date": null
             },
             "label": "Tornado"
           },
@@ -712,7 +770,8 @@
             "cell": {
               "coverage": null,
               "status": "insufficient_data",
-              "value": null
+              "value": null,
+              "value_date": null
             },
             "label": "Cold Wave"
           }

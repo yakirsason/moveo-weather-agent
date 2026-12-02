@@ -7,18 +7,24 @@ const BADGE: Partial<Record<Cell['status'], string>> = {
   unavailable: 'bg-red-50 text-red-700',
 }
 
-/** A cell's display: the formatted number, or a status badge for missing data (never a 0). */
+/** A cell's display: the formatted number, or a status badge for missing data (never a 0). Coverage below
+ * 100% is shown next to the value (D34), and an extreme's date (e.g. maximum wind gust) when present. */
 export function CellText({ cell, spec }: { cell: Cell | undefined; spec: NumberSpec }) {
   const text = formatCell(cell, spec)
   const badge = cell ? BADGE[cell.status] : undefined
-  if (badge) return <span className={`rounded px-1.5 py-0.5 text-xs ${badge}`}>{text}</span>
-  const coverage = formatCoverage(cell)
+  const coverage = isIncompleteCoverage(cell) ? formatCoverage(cell) : null
   return (
     <>
-      {text}
-      {isIncompleteCoverage(cell) && (
-        <span className="ml-1 text-xs text-amber-700" title={`Coverage: ${coverage}`}>
-          *
+      {badge ? <span className={`rounded px-1.5 py-0.5 text-xs ${badge}`}>{text}</span> : text}
+      {cell?.value_date && (
+        <span className="ml-1 text-xs text-slate-500">on {cell.value_date}</span>
+      )}
+      {coverage && (
+        <span
+          className="ml-1 whitespace-nowrap text-xs text-amber-700"
+          title="Coverage: days with data"
+        >
+          ({coverage})
         </span>
       )}
     </>

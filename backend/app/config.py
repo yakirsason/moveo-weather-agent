@@ -37,6 +37,8 @@ class Settings(BaseModel):
     max_matrix_hubs: int = Field(50, ge=1)
     max_metric_columns: int = Field(8, ge=1)
     model_rows_cap: int = Field(20, ge=1)  # rows sent to the model per result (full matrix is stored)
+    max_weather_years: int = Field(30, ge=1)  # [M3] longest weather period per request
+    max_group_months: int = Field(60, ge=1)  # [M3] longest period for group_by=month
     db_path: Path = BACKEND_DIR / "data" / "app.db"
     today_override: date | None = None
 
@@ -66,6 +68,8 @@ _ENV_FIELDS = {
     "MAX_MATRIX_HUBS": "max_matrix_hubs",
     "MAX_METRIC_COLUMNS": "max_metric_columns",
     "MODEL_ROWS_CAP": "model_rows_cap",
+    "MAX_WEATHER_YEARS": "max_weather_years",
+    "MAX_GROUP_MONTHS": "max_group_months",
     "DB_PATH": "db_path",
     "TODAY_OVERRIDE": "today_override",
 }

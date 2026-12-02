@@ -106,6 +106,8 @@ export interface components {
             status: components["schemas"]["CellStatus"];
             /** Value */
             value?: number | null;
+            /** Value Date */
+            value_date?: string | null;
         };
         /**
          * CellStatus
@@ -260,7 +262,7 @@ export interface components {
          * @description Texts live in the Metric Registry (metrics.LIMITATION_TEXT).
          * @enum {string}
          */
-        LimitationCode: "BUILDING_INDEX_NOT_DISRUPTION" | "RELEASE_BASED_ESTIMATE" | "COUNTY_LEVEL_PROXY" | "POTENTIAL_HAZARD_OVERLAP" | "NOT_APPLICABLE_COUNTED_AS_ZERO" | "IFLD_DOMINANT" | "INCOMPLETE_DATA" | "DESCRIPTIVE_NOT_TREND" | "MODELLED_WEATHER";
+        LimitationCode: "BUILDING_INDEX_NOT_DISRUPTION" | "RELEASE_BASED_ESTIMATE" | "COUNTY_LEVEL_PROXY" | "POTENTIAL_HAZARD_OVERLAP" | "NOT_APPLICABLE_COUNTED_AS_ZERO" | "IFLD_DOMINANT" | "INCOMPLETE_DATA" | "DESCRIPTIVE_NOT_TREND" | "MODELLED_WEATHER" | "PARTIAL_COVERAGE";
         /** LimitationView */
         LimitationView: {
             code: components["schemas"]["LimitationCode"];
@@ -364,6 +366,10 @@ export interface components {
             evidence_id: string;
             /** Excluded */
             excluded?: components["schemas"]["Exclusion"][];
+            /** Hub Names */
+            hub_names?: {
+                [key: string]: string;
+            };
             matrix_kind?: components["schemas"]["MatrixKind"] | null;
             /** Notes */
             notes?: string[];

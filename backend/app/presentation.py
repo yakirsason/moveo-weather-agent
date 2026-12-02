@@ -57,13 +57,13 @@ CSV_FIELDS = (
     "hub_name",
     "hazard",
     "period",
-    "column_key",
-    "column_label",
+    "metric",
     "unit",
     "value",
     "status",
     "valid_days",
     "expected_days",
+    "value_date",
 )
 
 
@@ -285,6 +285,10 @@ def resolve_component(
         ],
         rows=_resolved_rows(matrix, rows, keys),
         excluded=excluded,
+        hub_names={
+            **{h.hub_id: h.name for h in matrix.hub_snapshots},
+            **{r.hub_id: r.hub_name for r in matrix.rows},
+        },
         matrix_kind=matrix.kind,
         subtitle=_subtitle(matrix, columns),
         axis_label=_axis_label(matrix),
@@ -343,13 +347,13 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
                     r.hub_name,
                     r.hazard.value if r.hazard else "",
                     r.period_label or "",
-                    c.key,
-                    c.label,
+                    c.label,  # D35: readable label; the machine key is in the "# Column" header line
                     c.unit,
                     _csv_value(cell.value),
                     cell.status.value,
                     "" if cell.coverage is None else cell.coverage.valid_days,
                     "" if cell.coverage is None else cell.coverage.expected_days,
+                    "" if cell.value_date is None else cell.value_date.isoformat(),
                 )
             )
     return out.getvalue()
@@ -386,6 +390,7 @@ _LIMITATION_PHRASES: dict[LimitationCode, tuple[str, ...]] = {
     LimitationCode.INCOMPLETE_DATA: ("insufficient data", "unavailable"),
     LimitationCode.DESCRIPTIVE_NOT_TREND: ("descriptive", "not a trend", "established trend"),
     LimitationCode.MODELLED_WEATHER: ("era5", "reanalysis", "station"),
+    LimitationCode.PARTIAL_COVERAGE: ("coverage", "missing days", "not yet available"),
 }
 
 

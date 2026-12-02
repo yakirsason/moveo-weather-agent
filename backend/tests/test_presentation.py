@@ -206,6 +206,7 @@ def test_table_view_copies_evidence_and_keeps_exclusions():
     ]
     assert t.rows[0].dominant_hazard == HazardCode.IFLD and t.rows[0].dominant_share == 0.62
     assert t.excluded == m.excluded
+    assert t.hub_names["houston"] == "Houston, TX"
     assert t.matrix_kind == MatrixKind.RANKING
     assert t.subtitle == "%/yr | FEMA NRI December 2025"
     assert t.csv_url is not None and t.csv_url.startswith("/api/conversations/c1/evidence/E1.csv?view=")
@@ -313,7 +314,7 @@ def test_csv_follows_the_component_view_and_keeps_status_and_coverage():
     text = presentation.matrix_csv(comparison(), comp("table", "E2", hub_ids=["houston"]))
     rows = _csv_rows(text)
     assert {r["hub_id"] for r in rows} == {"houston"}
-    na = next(r for r in rows if r["column_key"] == "hazard_frequency:HRCN")
+    na = next(r for r in rows if r["metric"] == "Hurricane frequency")
     assert na["value"] == "" and na["status"] == "not_applicable"
     ts = _csv_rows(presentation.matrix_csv(time_series(), comp("line_chart", "E3")))
     assert ts[4]["period"] == "2025" and (ts[4]["valid_days"], ts[4]["expected_days"]) == ("360", "365")
@@ -369,3 +370,49 @@ def test_caveats_that_repeat_a_shown_limitation_are_dropped():
     assert presentation.dedupe_caveats(["Trends are descriptive only."], lims) == [
         "Trends are descriptive only."
     ]
+
+
+def test_real_m3_time_series_resolves_to_a_line_chart():
+    """Against the real M3 engine output: houston/miami/st_louis total snowfall by year, 2021-2025."""
+    from app import engine
+    from app.contracts import GroupBy, MetricRequest, PeriodSpec, RelativePeriod, WeatherVariable
+    from app.hubs import load_registry
+    from tests.openmeteo_fixture import weather
+
+    registry = load_registry()
+    hubs = ["houston", "miami", "st_louis"]
+    data = {}
+    for h in hubs:
+        early, late = (
+            weather(h, date(2021, 1, 1), date(2024, 12, 31)),
+            weather(h, date(2025, 1, 1), date(2025, 12, 31)),
+        )
+        data[h] = early.model_copy(
+            update={
+                "dates": early.dates + late.dates,
+                "values": {v: early.values[v] + late.values[v] for v in WeatherVariable},
+            }
+        )
+    request = MetricRequest(
+        metric_id="total_snowfall", period=PeriodSpec(relative=RelativePeriod.LAST_N_YEARS, n=5)
+    )
+    m = engine.build_time_series(
+        requests=[request],
+        period=PeriodRange(start=date(2021, 1, 1), end=date(2025, 12, 31)),
+        group_by=GroupBy.YEAR,
+        hubs=[registry.snapshot(h) for h in hubs],
+        weather=data,
+        generated_at=GENERATED,
+        sources=[],
+    ).model_copy(update={"evidence_id": "E2"})
+    assert presentation.component_problem(m, comp("line_chart", "E2")) is None
+    chart = presentation.resolve_component(m, comp("line_chart", "E2"), "c1")
+    assert [s.hub_id for s in chart.series] == hubs
+    assert [p.label for p in chart.series[0].points] == ["2021", "2022", "2023", "2024", "2025"]
+    key = m.columns[0].key
+    assert [p.cell for p in chart.series[2].points] == [
+        r.cells[key] for r in m.rows if r.hub_id == "st_louis"
+    ]
+    assert chart.subtitle and "2021-01-01 to 2025-12-31" in chart.subtitle and "by year" in chart.subtitle
+    rows = _csv_rows(presentation.matrix_csv(m, comp("line_chart", "E2")))
+    assert len(rows) == 15 and rows[0]["period"] == "2021"

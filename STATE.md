@@ -8,7 +8,7 @@
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
 | M1 Vertical slice (FEMA ranking end to end) | **done** | `main` | Live golden ranking reproduced; 3 Gemini calls ($0.03); 261 tests pass on `main` |
 | M2 FEMA analytics + filters/top-N | todo | — | After M1 |
-| M3 Historical weather + grouping/trends (critical path) | todo | — | After M1 |
+| M3 Historical weather + grouping/trends (critical path) | **review** | `m3-weather` | Weather client + year-chunk cache, periods, 6 weather metrics, ranking/comparison/time_series; Denver 2025 = 9.32 % live; compare_hubs wiring after M2 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |
 | M5 Reliability + Analysis Trace | todo | — | After M1; completes after M2–M4 |
 | M6 Presentation + UX (incl. CSV, suggestions) | todo | — | After M1 |
@@ -17,12 +17,13 @@
 | M9 Delivery (README, design doc, session export) | todo | — | Last |
 
 ## Active work (one row per parallel track)
+- M3 (`m3-weather` worktree): implementation committed, awaiting orchestrator review; then `git merge main` after M2 and wire `compare_hubs` (group_by, multi-period, time_series).
 None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in parallel worktrees under `.claude/worktrees/` (created manually; automatic isolation fails on the `c:`/`C:` path case).
 
 ## Next 3 actions
 1. Launch wave 2: M2 (FEMA analytics + filters), M3 (weather + periods + grouping; weather cache completeness rule), M6 (presentation + UX), M7 (hub management).
 2. Per agent: review → strict full `check.py` → merge → push (standing approval).
-3. Then M4 → M5; then M8 (run evals + E2E) → M9.
+3. Then M4 → M5; then M8 (run evals + E2E) → M9. Owner QA findings QA-01–09 (impl-plan §6.2) are acceptance checks for M2, M4, M5, M6.
 
 ## Blockers / waiting on owner
 - None for merges: standing approval granted 2026-12-02 (orchestrator merges and pushes after review + green checks).

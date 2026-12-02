@@ -50,7 +50,7 @@ for (const component of components) {
         const line = exported.find(
           (e) =>
             e.hub_id === row.hub_id &&
-            e.column_key === col.key &&
+            e.metric === col.label &&
             e.hazard === (row.hazard ?? '') &&
             e.period === (row.period_label ?? ''),
         )
