@@ -21,11 +21,11 @@
 
 ## Next 3 actions
 1. UI integration: realign the E2E specs to the M6b/M4b UI, un-fixme J5, apply the design tokens to the shell, chat, answer and sidebar, and QA-05 at answer level.
-2. M5b (trace QA-09/11/13, degraded answers, QA-17/18, D44 hide cost, D50/D51 if approved) and M7b (hub restore, D44), in parallel.
+2. M5b (trace QA-09/11/13, degraded answers, QA-17/18, D44 hide cost, D50/D51) and M7b (hub restore, D44), in parallel.
 3. Then M8: full live evaluation + E2E → owner review. M9 on hold.
 
 ## Blockers / waiting on owner
-- Proposed decisions D45–D55 (`decisions.md`).
+- None. D45–D55 approved 2026-12-02 (D50/D51 → M5b).
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment

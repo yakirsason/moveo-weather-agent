@@ -456,3 +456,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **M6b** (`756c698`, merge `47e3476`): design tokens (`@theme static`), restyled data components, Welcome and Hubs, D44 value labels, Hubs QA-19 items. Full check 8/8. The E2E suite on the merged code: 1 passed, 7 failed on changed display text/structure (coverage chip, horizontal bars, disclosure titles, archive confirm, no hub ids). Realignment is scheduled after M4b.
 - **M4b** (`fd7cab3`…`b237910`, merge `fecae13`): history replay with `repair_messages` (fixes a real INTERNAL after interrupted tool calls), evidence index, view options, reuse tracing, D40 safe delete, QA-10/12/14/15 deterministic checks, conversation sidebar (J5 in scripted mode). Full check 8/8, 687 tests. Gemini $0.
 - **Proposed decisions** D45–D55 recorded (M4b D45–D49, M6b D50–D53, M8b D54–D55).
+
+## 2026-12-02 Live check of M4b on `main`; D45–D55 approved
+- **Live (Gemini, 10 requests, about $0.23):** "most at risk" complete, direct answer first, no ids, display precision; "top three as a bar chart" 0 tool calls (QA-08); resume restores both runs; "Rank hubs by tornado risk" complete (QA-14 fixed); "Denver 2027" states the latest requestable day and the ERA5 delay, no recency claim (QA-12). Note: numbers rendered as inline code → M5b instruction line.
+- **Owner approved D45–D55.** D50 (breakdown ranks/shares visible) and D51 (readable period labels) sent to M5b.
