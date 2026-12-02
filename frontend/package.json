@@ -9,9 +9,11 @@
     "typecheck": "tsc -b",
     "test": "node --experimental-strip-types --no-warnings --test src/test/*.test.ts",
     "lint": "oxlint",
-    "format": "prettier --write src",
+    "format": "prettier --write src e2e playwright.config.ts",
     "preview": "vite preview",
-    "gen:api": "npx --yes -p openapi-typescript@7.13.0 -p typescript@5.9.3 openapi-typescript src/api/openapi.json -o src/api/schema.d.ts"
+    "gen:api": "npx --yes -p openapi-typescript@7.13.0 -p typescript@5.9.3 openapi-typescript src/api/openapi.json -o src/api/schema.d.ts",
+    "e2e": "playwright test",
+    "e2e:headed": "playwright test --headed"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -19,6 +21,7 @@
     "recharts": "3.11.3"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
