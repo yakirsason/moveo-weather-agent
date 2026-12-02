@@ -538,3 +538,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - **Spec vs approved decisions:** E11 forbids any non-%/yr percentage, but D50 now shows hazard shares ("68.4 % of the index"), which are grounded. E03/E06 require a `snowfall_days` cell although the question asks for the percentage (D42 "intent" condition). E15 requires a fixed phrase around Dallas's "29".
   - **Model quality (flash-lite):** a different metric chosen for E02 (no `building_loss_rate` cells); missing required mentions (E01, E10); empty premise check (E04#1); a county-level `$` EAL quoted in the investment answer (E07#2); repairs not recovered (E07#1, E08#1, E09#1). E09 passed when reproduced.
 - **Comparison:** on hydrogen, all 10 runs that reached the model passed (interim report `evals-20261202T161859Z`).
+
+## 2026-12-02 D61 merged; D63 approved
+- **M8d / D61** (`bb95abe`, merge `5e5e78a`): normalized metrics are rankable at ≥ min coverage, or when every compared hub has identical `(valid_days, expected_days)` (all-or-nothing); 7 tests; 726 tests in total, 8/8.
+- **Owner approved D63:** eval rules aligned to D42/D50 (E03/E06/E11/E15); final acceptance on hydrogen, all 16 cases × 1. The validator date false positive (E13) is fixed in M8e.

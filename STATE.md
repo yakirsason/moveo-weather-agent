@@ -13,16 +13,15 @@
 | M5 Reliability + Analysis Trace | **done** | `main` | M5a sources + M5b: trace with arguments/tokens/sources/cache, truthful tool status, source issues, degraded answers, readable run errors, D44 hidden cost, D50/D51, QA-05/09/11/13/17/18; M5 acceptance table passes |
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
-| M8 Final evaluation + E2E | runner + Playwright suite **done**; full live run todo | `main` | `run-evals` 16/16 ready; Playwright 10/10 (J1–J8 incl. J5, J7b) in scripted mode, 2 consecutive green runs; design tokens across the shell/chat/answer/sidebar (M8c); full live eval after M5b |
+| M8 Final evaluation + E2E | runner, Playwright (10/10), D61 done; evaluation in progress | `main` | hydrogen interim 10/10 runs passed before the cap; flash-lite 4/16 (validator date bug + spec drift + model quality); D63 fixes, then the final hydrogen run |
 | M9 Delivery | **on hold** | — | Not started until the owner's full approval (2026-12-02) |
 
 ## Active work (one row per parallel track)
-- M8 live evaluation on `gemini-3.5-flash-lite` (D62): all 16 cases × 2.
-- M8d (`m8d-d61` worktree): D61 comparability rule.
+- M8e (`m8e-eval-fixes` worktree): D36 date false positive + D63 eval rule alignment.
 
 ## Next 3 actions
-1. Live check of M5b on `main`.
-2. M8: `warm-cache`, full live `run-evals` (2 repeats, `--max-cost`), E2E, D43 coverage review → evaluation report for the owner.
+1. Merge M8e; regression run on flash-lite (cheap).
+2. Final acceptance: all 16 cases × 1 on hydrogen (D63, about $1, capped) → evaluation report for the owner.
 3. Owner review. M9 on hold until the owner's full approval.
 
 ## Blockers / waiting on owner

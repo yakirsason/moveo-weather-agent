@@ -15,6 +15,7 @@
 | D57–D60: M5b implementation decisions | **Approved** 2026-12-02 |
 | D61: D43 revision (≥95 % or identical observed days) | **Approved** 2026-12-02 |
 | D62: development/evaluation model gemini-3.5-flash-lite; product stays hydrogen | **Approved** 2026-12-02 |
+| D63: eval rules aligned to D42/D50; final acceptance 16 cases × 1 on hydrogen | **Approved** 2026-12-02 |
 | C1–C12: consolidation and workflow proposals | **C1 approved** (D24). **C4/C5 approved in direction** (D25, D27). **C7 superseded** (D26). **C9 obsolete** (D22). The rest are listed under *Open owner decisions* or treated as implementation details of approved decisions |
 
 **Superseded items** (kept below for history, marked ~~struck~~ or "superseded"):
@@ -324,6 +325,14 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 | ID | Decision | Effect |
 |---|---|---|
 | D62 | **Development, QA and regression evaluation runs use `google:gemini-3.5-flash-lite`** ($0.30 / $2.50 per 1M tokens, about 3–5× cheaper), passed as `MODEL_ID` to the test process only (`.env` untouched). **The product default stays `google:gemini-4-hydrogen` (D22).** Before delivery, one short confirmation run on hydrogen (5–6 key cases) | `config.MODEL_PRICES` has both models; evaluation reports state the model used |
+
+### D63: Eval cases aligned to later decisions; final acceptance on hydrogen
+
+**Approved** by the owner on 2026-12-02 after the flash-lite evaluation.
+
+| ID | Decision | Effect |
+|---|---|---|
+| D63 | **Eval matching rules follow the decisions approved after they were written:** E11 allows hazard shares that are present in the evidence (D50); E03/E06 require the percentage, while the snow-day count is checked only when it appears (D42 intent); E15 checks that Dallas and 29 appear together, not a fixed phrase. Prompts and golden values are unchanged. **The final acceptance evaluation runs all 16 cases once on `gemini-4-hydrogen`** (the product model; amends D62's "5–6 key cases"); development and regression runs stay on flash-lite | `backend/evals/product_cases.json` rules; final run with `--repeats 1` on hydrogen |
 
 ## Open owner decisions
 
