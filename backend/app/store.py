@@ -202,6 +202,17 @@ def finish_run(
         )
 
 
+def fail_interrupted_runs(db_path: Path, error_json: str) -> int:
+    """[M9, D72] At startup: runs still `running` were cut off by a crash or restart (no other process
+    shares the database, docs/deploy.md), so mark them `failed` with `error_json`. One statement; returns the
+    number of runs marked."""
+    with connect(db_path) as conn:
+        return conn.execute(
+            "UPDATE runs SET status = 'failed', error_json = ?, finished_at = ? WHERE status = 'running'",
+            (error_json, now_iso()),
+        ).rowcount
+
+
 def get_run(db_path: Path, run_id: str) -> sqlite3.Row | None:
     with connect(db_path) as conn:
         return conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()

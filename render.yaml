@@ -1,0 +1,40 @@
+# Render Blueprint (docs/deploy.md §3): one Docker web service with a persistent disk for SQLite.
+# Keys follow the Render Blueprint spec (render.com/docs/blueprint-spec). No secret is in this file: the two
+# `sync: false` variables are entered by the owner in the Render Dashboard when the Blueprint is created.
+services:
+  - type: web
+    name: weather-risk-analyst
+    runtime: docker
+    # The 0.5 CPU / 512 MB paid instance (Render's former "Starter" type; current plan ID). A paid plan is
+    # needed for the persistent disk; a service with a disk runs as a single instance, which SQLite needs.
+    plan: 0.5c-512mb
+    # Frankfurt for browser latency (owner, 2026-12-02); source and model APIs are mostly US, and most of an
+    # answer's time is the model.
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    # Deploy manually until the first deploy is verified (`autoDeployTrigger`; Render rejects it alongside the
+    # deprecated `autoDeploy`).
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: MODEL_ID
+        value: google:gemini-3.6-flash
+      - key: THINKING_LEVEL
+        value: LOW
+      - key: DB_PATH
+        value: /data/app.db
+      - key: STATIC_DIR
+        value: /srv/frontend
+      - key: API_DOCS
+        value: "false"
+      # Fail closed (D72): without ACCESS_TOKEN every route except /api/health returns 503.
+      - key: REQUIRE_ACCESS_TOKEN
+        value: "true"
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: ACCESS_TOKEN
+        sync: false

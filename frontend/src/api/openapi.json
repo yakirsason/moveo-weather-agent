@@ -921,6 +921,16 @@
       },
       "HealthResponse": {
         "properties": {
+          "access": {
+            "default": "open",
+            "enum": [
+              "open",
+              "token_required",
+              "token_not_configured"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
           "api_key_configured": {
             "title": "Api Key Configured",
             "type": "boolean"

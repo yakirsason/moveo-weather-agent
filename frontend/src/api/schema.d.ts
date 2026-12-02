@@ -613,6 +613,12 @@ export interface components {
         };
         /** HealthResponse */
         HealthResponse: {
+            /**
+             * Access
+             * @default open
+             * @enum {string}
+             */
+            access: "open" | "token_required" | "token_not_configured";
             /** Api Key Configured */
             api_key_configured: boolean;
             /** Model Id */

@@ -14,7 +14,7 @@
 | M6 Presentation + UX | **done** (+ M6b design foundation) | `main` | Components, CSV parity, chips, scripted model; M6b: design tokens, restyled data components, Welcome and Hubs, D44 bar labels, QA-16/19 UI parts (breakdown ranks need D50) |
 | M7 Hub management | **done** (+ M7b restore, D44/D56) | `main` | DB registry + revisions, resolver (Open-Meteo Geocoding, Census), 7 validation checks, hub API + HubsView |
 | M8 Final evaluation + E2E | **done; awaiting owner review** | `main` | flash-lite (D65 default) 12/16, $0.16, median 3.4 s; 4 failures are model quality (no product defect); hydrogen 14/16 (both failures fixed by D64); E2E 10/10; 757 tests |
-| M9 Delivery | **preparation in progress** (owner, 2026-12-02); submission needs owner approval | `m9a-deploy`, `m9b-docs` | Deploy preparation (no deploy), README/design/submission materials; final review, UI/UX review, bonus assessment running |
+| M9 Delivery | **deployed for cloud QA; submission needs owner approval** | `main` | Render (Frankfurt, Starter 0.5c-512mb, 1 GB disk, auto-deploy off): https://weather-risk-analyst-hr6l.onrender.com, deploy `dep-dc88jbe7bikc738pnnb0` @ 9e80c6c; access token required; gemini-3.6-flash LOW |
 
 ## Active work (one row per parallel track)
 - M8: 9-config evaluation, 2 runs per case (budget $8 incl. holdout), then the holdout set H01–H16 on the strongest.
@@ -23,7 +23,7 @@
 - M9b (`m9b-docs`): README, design.md, submission checklist, evaluation summary placeholders, demo script.
 - UI/UX final review (read-only, scripted instance).
 - Bonus assessment (plan only): Voice, Alerts, Streaming.
-- M11 Alerts (`m11-alerts`, D70 A1): done on the branch (loading refactor + rules/check/API/CLI/Alerts view, J10); checks 8/8, E2E 11/11; awaiting review and merge.
+- M9c (`m9c-security`): D71 default `gemini-3.6-flash` LOW, D72 security hardening and `render.yaml` (Render Blueprint, frankfurt); checks and E2E green; awaiting review and merge (not deployed).
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
@@ -35,7 +35,7 @@
 - Optional practices: GitHub Actions check; PR per milestone.
 
 ## Environment
-- **Model:** default `google:gemini-3.8-flash`, `THINKING_LEVEL=MEDIUM` (D66); verified at runtime (provider model name `gemini-3.8-flash`; thinking tokens in responses). Prices $0.75/$3.75/$0.075 per 1M through 2026-12-31, doubling from 2027-01-01. No routing/fallback; no model change without the owner's approval.
+- **Model:** default `google:gemini-3.6-flash`, `THINKING_LEVEL=LOW` (D71; compat 4/4, round 3 32/32, holdout 30/32, live UI 6/6). Anthropic for evaluation only (D67). No routing/fallback.
 - **Credentials:** configured by the owner in `backend/.env` (git-ignored, never read or printed by Claude).
 - **Backend:** `backend/.venv`, Python 3.13, pinned deps (pydantic-ai-slim[google] 2.77.0, fastapi 0.165.0, uvicorn 0.55.0, httpx 0.29.0).
 - **Frontend:** Vite 8, React 19, TS 7, Tailwind 4.3.5, Recharts 3.11.3. Dev URL `http://localhost:5173` (listens on `::1`); `/api` is proxied to `127.0.0.1:8000`.

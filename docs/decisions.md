@@ -396,6 +396,27 @@ C10–C12 come from [dev-workflow.md](dev-workflow.md).
 |---|---|---|
 | D70 | **Voice (V1):** browser speech recognition dictates into the question box; the user reviews and presses Ask (never auto-sends); hidden where unsupported; disclosure that Chrome/Edge send audio to their speech service; no new dependency, frontend only. **Alerts (A1):** deterministic alert rules (one metric over a set of hubs, never a merged score, D8) recomputed by the engine with no LLM; alert on a change in displayed value, rank, status or hub revision; a failed source never alerts and never overwrites the last good snapshot (D10); triggers `POST /api/alerts/check` and `python -m app.cli check-alerts`; delivery via `GET /api/alerts` and an Alerts panel. Prerequisite: move source-data loading out of `agent.py` into a pydantic-ai-free module with no behaviour change. **Streaming: not built** (token streaming would show numbers before D36 grounding) | Plan: bonus assessment 2026-12-02 |
 
+### D71: Default model `gemini-3.6-flash`, thinking LOW (supersedes D66)
+
+**Approved** by the owner on 2026-12-02.
+
+| ID | Decision | Evidence |
+|---|---|---|
+| D71 | Application default `MODEL_ID=google:gemini-3.6-flash`, `THINKING_LEVEL=LOW` (`config.py`, `.env.example`, `render.yaml`). Gemini stays the only application provider; Anthropic stays evaluation-only (D67); no routing or fallback. The owner's own `backend/.env` is unchanged | Compat check 4/4; evaluation round 3 32/32; holdout 30/32; live UI check 6/6 complete, median about 13 s. D66's `gemini-3.8-flash` MEDIUM had a median of 56.5 s and timed out at the 90 s deadline on E04/E07 |
+
+### D72: Security hardening for the deployment (M9c)
+
+**Approved** under the owner's instruction of 2026-12-02 (security fixes plus a Render deployment). Source: the final review (items 6, 7 and 9; S-7, S-13 and S-14).
+
+| ID | Decision | Tests |
+|---|---|---|
+| D72 S1 | **Hub names are untrusted text.** Create and rename accept only one printable line of at most 80 characters (no line breaks, tabs, control or format characters such as bidi overrides): `hubs.check_hub_name`, 422. In the model instructions every hub name is reduced to one line, capped at 80 characters and quoted as a JSON string (`agent.hub_catalog_text`), under a header saying names are data, never instructions (`HUB_CATALOG_HEADER`). County and state text is single-lined as well. Tool results carry names inside JSON | `test_crafted_hub_name_cannot_break_out_of_its_instruction_line`, `test_hub_names_are_capped_and_stripped_of_control_and_format_characters`, `test_the_instructions_say_hub_names_are_data`, `test_check_hub_name_*`, `test_create_and_rename_reject_crafted_names_with_422` |
+| D72 S2 | **CSV formula injection (OWASP).** Text cells starting with `= + - @`, tab or CR get a `'` prefix, and line breaks inside them become spaces; numeric cells are unchanged. Untrusted text in `#` lines (hub names, exclusion reasons) is single-line, and a comma-separated part starting with a formula character (also inside quotes) gets the same prefix. CSV parity is unchanged | `test_csv_text_cells_starting_with_formula_characters_are_escaped`, `test_csv_numeric_cells_are_not_altered`, `test_csv_comment_lines_stay_single_line_and_formula_free`, `test_csv_export_endpoint_escapes_a_formula_hub_name` |
+| D72 S3 | **Interrupted runs.** At startup (lifespan, after `init_db`), `store.fail_interrupted_runs` (one `UPDATE`) marks runs still `running` as `failed`: `ErrorCode.INTERNAL` (no contract change), `retryable: true`, "The analysis was interrupted because the server restarted before it finished. Ask again." The UI then shows the failure banner with Retry instead of "still running". Assumes one process per database | `test_fail_interrupted_runs_is_one_statement`, `test_startup_marks_runs_left_running_as_failed` |
+| D72 S4 | **Fail-closed access.** `REQUIRE_ACCESS_TOKEN` (default false; `render.yaml` sets true): without `ACCESS_TOKEN`, every route except `/api/health` returns 503 "Access token not configured". `HealthResponse.access` (additive): `open`, `token_required` or `token_not_configured`; never the token | `test_require_access_token_*`, `test_health_without_key` |
+| D72 S5 | **Cross-site state-changing requests (always on).** Browsers resend Basic credentials on cross-site form posts, so the token alone does not stop CSRF (the body-less `POST /api/hubs/{id}/restore` was a "simple request"). `RequestGuard` refuses POST/PUT/PATCH/DELETE with 403 when `Sec-Fetch-Site` is not `same-origin`/`none`, or, without that header, when `Origin` names a different host than `Host`; and with 415 for form content types (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`). The frontend already sends same-origin JSON; scripts and tests send neither header | `test_body_less_restore_is_refused_cross_site_even_with_browser_credentials`, `test_same_origin_and_non_browser_requests_pass` |
+| D72 S6 | `.gitattributes`: `Dockerfile` and `*.sh` keep LF. `render.yaml` (Render Blueprint): one Docker web service, plan `0.5c-512mb` (the Starter-size paid instance), region `frankfurt` (owner, for browser latency), auto-deploy off, health check `/api/health`, a 1 GB disk at `/data`, `REQUIRE_ACCESS_TOKEN=true`; `GOOGLE_API_KEY` and `ACCESS_TOKEN` with `sync: false` (entered by the owner) | `test_render_blueprint_declares_the_service_and_no_secret_values` |
+
 ## Open owner decisions
 
 These are the only items that still need the owner:

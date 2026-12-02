@@ -12,7 +12,7 @@
 **Priority tags:** **[P1]** core (must ship) · **[P2]** product completeness · **[P3]** optional bonus. They show product priority (P9). The implementation **order** is in the roadmap; all approved P1–P9 capabilities are in scope (D23). Filters and top-N are built with M2, grouping, trends and line charts with M3 (D25), and hub management after M1 (D26).
 
 **Phase 3 review (D22–D30):**
-- **Google Gemini is the sole provider** (`google:gemini-4-hydrogen` to start; identifier verified in M0).
+- **Google Gemini is the application's provider** (D22). The model started as `google:gemini-4-hydrogen`; the current default is `google:gemini-3.6-flash` with `THINKING_LEVEL=LOW` (D71, superseding D66 `gemini-3.8-flash` MEDIUM). Anthropic models are selectable for evaluation runs only (D67). Evaluation results: [submission/evaluation-summary.md](submission/evaluation-summary.md).
 - The unified `Matrix` result is approved (D24).
 - Hub management is done through the UI (D26).
 
@@ -75,8 +75,10 @@ flowchart LR
 
 ```text
 backend/
-  pyproject.toml          # pydantic-ai-slim[google]==2.77.0, fastapi, uvicorn, httpx (pinned)
-  .env.example            # MODEL_ID=google:gemini-4-hydrogen, Gemini key variable (name verified in M0; value set by owner), thinking settings, limits, DB_PATH, TODAY_OVERRIDE
+  pyproject.toml          # pydantic-ai-slim[google,anthropic]==2.77.0 (anthropic extra: evaluation runs only, D67),
+                          # fastapi, uvicorn, httpx (all pinned)
+  .env.example            # MODEL_ID=google:gemini-3.6-flash, THINKING_LEVEL=LOW (D71), GOOGLE_API_KEY (value set by
+                          # owner), optional ANTHROPIC_API_KEY (evaluation only), limits, DB_PATH, TODAY_OVERRIDE
   app/
     main.py               # FastAPI app, routes, error mapping
     config.py             # settings (env); every limit configurable
@@ -146,7 +148,7 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 
 ```python
 agent = Agent(
-    settings.model_id,                         # "google:gemini-4-hydrogen" (D22); configurable
+    settings.model_id,                         # default "google:gemini-3.6-flash" (D71); configurable
     deps_type=Deps,                            # store, sources, hub registry, clock, conversation_id, run_id
     output_type=AgentAnswer,
     retries={"tools": 1, "output": 1},         # A6: one corrective retry; one output repair
@@ -233,7 +235,7 @@ All contracts are defined once in `contracts.py` (D19). FastAPI publishes them i
 
 | Method and path | Purpose | Priority |
 |---|---|---|
-| `GET /api/health` | Status, version, active model ID, `api_key_configured` (never the key) since M0; NRI version and cache-warm status are added with the sources (M1/M3) | P1 |
+| `GET /api/health` | Status, version, active model ID, `api_key_configured` (never the key) since M0; NRI version and cache-warm status are added with the sources (M1/M3). [M9, D72] `access`: `open` · `token_required` · `token_not_configured` (the access gate; never the token) | P1 |
 | `GET /api/hubs` | Active hubs (`?include_archived=true` adds archived ones); the welcome overview is computed from this | P1 |
 | `GET /api/metrics` | Metric catalog | P1 |
 | `POST /api/conversations` · `GET /api/conversations` · `GET /api/conversations/{id}` | Create · list (`ConversationSummary[]`: title, `last_activity_at`, `run_count`, `last_question` preview; newest activity first; `?limit=1..200` (default 50) `&offset`) · detail (`ConversationDetail`: the conversation + all `RunView`s by `seq`, for resume; 2 SQL statements whatever the run count) | P1 |
@@ -424,6 +426,7 @@ ResolvedTable = {type, title, subtitle?, evidence_id, matrix_kind, axis_label,
 | A source fails for some hubs | Rows are marked `unavailable` with a warning. The rest of the evidence stays valid and the agent explains the gap. [M5b, QA-17] The cells carry `Cell.source_error` (the `SourceErrorCode`), an exclusion reads "unavailable: Open-Meteo did not respond in time; try again later" (a source that answered without data still reads "no weather data for the period"), `RunView.source_issues` gives the answer's warning, and the tool event is `partial` / `failed` (`engine.apply_source_failures`, pure, after the builder) |
 | Run-level failure: `RunTimedOut`, `UsageLimitExceeded`, a provider error after SDK retries, or output repair exhausted | Status is `partial` if the run produced **or reused** evidence ([M5b] a run whose only tool call was `reused` is partial too). Components are built from that evidence by `presentation.build_degraded()` (titles "Partial result: <metric labels>"), with a fixed, readable status message and **no LLM text**. Otherwise status is `failed` with an error code |
 | Messages on failure | Kept: `RunTimedOut.all_messages()` / `capture_run_messages()` are stored in `runs.model_messages_json`, so a follow-up can continue ([M4b] repaired on replay, §4.2) |
+| [M9, D72] Process stopped mid-run (crash, restart, redeploy) | At startup, `store.fail_interrupted_runs` (one `UPDATE`) marks every run still `running` as `failed` with `ErrorCode.INTERNAL`, `retryable: true` and the message "The analysis was interrupted because the server restarted before it finished. Ask again." (`agent.INTERRUPTED_RUN_ERROR`). The resumed conversation shows the failure banner with Retry, never a pending answer. Assumes one process per database (single instance) |
 | [M4b] Conversation deleted while its question runs (D40, approved option b) | The delete stands. Every run_events write checks, in its own transaction, that the run still exists (`store.RunMissingError`, nothing written); the agent marks the run gone, stops at that point and makes no further writes (no error events, no `finish_run`); `start_run` refuses a deleted conversation the same way. `POST …/messages` answers **404** "Conversation not found (deleted during the analysis)"; nothing of the conversation is recreated |
 
 [M5] **Source error codes** (`contracts.SourceErrorCode`, carried by `SourceError.code`; not part of the HTTP API until M5b puts them in the trace):
@@ -445,7 +448,7 @@ Source failures are row-level by design (`unavailable` + warning). [M5b, D41] No
 - **Test invariant:** formatting a CSV value gives exactly the displayed value.
 - A header comment line carries the evidence ID, dataset version, period and FEMA/Open-Meteo attribution.
 
-Implemented (M6, revised in M5b for QA-18/D39/D50): `GET /api/conversations/{id}/evidence/{eid}.csv?view=<component JSON>`; each component's `csv_url` carries its view. One line per (row, column): `rank, hub_name, hazard, period, metric, unit, value, status, valid_days, expected_days, value_date, share_of_index, rank_among_hubs`. Data rows are readable: hub names, hazard names, `metric` labels (D35), statuses `Value | Zero | Not applicable | Insufficient data | Unavailable` (a failed source adds ": source failed (...); try again later"). Machine keys appear only in the header lines: `# Column <key>: <label> [unit] | source <name and version, not repeated> | period | display precision` and `# Hub <hub_id>: <name>`. Values are plain decimals with the digits of `repr(float)` (shortest round-trip, never scientific notation). Hub breakdowns add `# Building-loss index of <hub>: <value> %/yr | rank 1 of 8 among active hubs` and, on loss-rate lines, `share_of_index` (0..1, full precision) and `rank_among_hubs` ("1 of 8"). The parity test spans both languages: `backend/tests/test_presentation.py` writes/checks fixtures under `frontend/src/test/fixtures/`, and `frontend/src/test/csv-parity.test.ts` (`npm test`) formats CSV values and displayed cells with the shared formatter and requires identical text.
+Implemented (M6, revised in M5b for QA-18/D39/D50): `GET /api/conversations/{id}/evidence/{eid}.csv?view=<component JSON>`; each component's `csv_url` carries its view. One line per (row, column): `rank, hub_name, hazard, period, metric, unit, value, status, valid_days, expected_days, value_date, share_of_index, rank_among_hubs`. Data rows are readable: hub names, hazard names, `metric` labels (D35), statuses `Value | Zero | Not applicable | Insufficient data | Unavailable` (a failed source adds ": source failed (...); try again later"). Machine keys appear only in the header lines: `# Column <key>: <label> [unit] | source <name and version, not repeated> | period | display precision` and `# Hub <hub_id>: <name>`. [M9, D72] Text cells are formula-safe: a leading `= + - @`, tab or CR gets a `'` prefix and line breaks become spaces (numeric cells are unchanged); untrusted text in `#` lines is single-line, and a comma-separated part starting with a formula character gets the same prefix. Values are plain decimals with the digits of `repr(float)` (shortest round-trip, never scientific notation). Hub breakdowns add `# Building-loss index of <hub>: <value> %/yr | rank 1 of 8 among active hubs` and, on loss-rate lines, `share_of_index` (0..1, full precision) and `rank_among_hubs` ("1 of 8"). The parity test spans both languages: `backend/tests/test_presentation.py` writes/checks fixtures under `frontend/src/test/fixtures/`, and `frontend/src/test/csv-parity.test.ts` (`npm test`) formats CSV values and displayed cells with the shared formatter and requires identical text.
 
 ## 6. Persistence (SQLite, stdlib `sqlite3`; C2)
 
@@ -511,7 +514,7 @@ CREATE TABLE alert_events (id TEXT PRIMARY KEY, rule_id TEXT, checked_at TEXT, h
 - **Isolation:** every lookup filters by `conversation_id`.
 - **Deletion:** deleting a conversation cascades to its runs and events. `source_cache` and `hubs` are untouched. A run in flight at that moment stops at its next write and recreates nothing (D40, §5.6).
 - **Traceable reuse (M4b):** a `reused` tool event stores the evidence id it returned in `payload_json`; the RunView trace shows it as the event's `evidence_id`.
-- **Schema management:** `CREATE TABLE IF NOT EXISTS` at startup. No ORM and no migration framework (local, single user). **Why SQLite:** zero-ops, transactional, inspectable, enough for local single-user use.
+- **Schema management:** `store.init_db` applies a versioned, append-only `MIGRATIONS` list at startup, tracked with `PRAGMA user_version` (each migration in its own transaction; applied migrations are never edited). No ORM and no external migration framework such as Alembic (local, single user). **Why SQLite:** zero-ops, transactional, inspectable, enough for local single-user use.
 
 ## 7. Data sources, cache, availability and freshness
 
@@ -606,6 +609,8 @@ The visual style is professional, quiet and data-focused: neutral palette, one a
 
 **Message actions:** copy the answer as text **[P1]**, and CSV download per table or chart **[P2]**.
 
+**Voice input (M10, D70 V1).** Frontend only; the backend, contracts and agent are unchanged, because a dictated question is ordinary `MessageRequest.text`. `frontend/src/speech.ts` wraps the browser's `SpeechRecognition` / `webkitSpeechRecognition` (local constructor type, no dependency): availability detection, one `en-US` single-utterance session with interim results, start/stop/cancel, and a user message per error (`not-allowed`, `no-speech`, `network`, `aborted`, `audio-capture`). A mic button between the question box and Ask is rendered only when recognition exists (Firefox: no button). It is a toggle (`aria-pressed`, a visible listening state and an `aria-live` status line); Escape or a second click stops listening; it is disabled while an analysis is pending. Interim text replaces itself in the box after the existing draft; the final text stays, capped at the 2000-character limit. **It never sends:** the user reviews the text and presses Ask, so a misrecognition cannot start a paid run. Typing, sending or leaving the view cancels dictation, so no late result overwrites the box. Errors show inline under the input in the alert style. The privacy disclosure (the browser's speech service, Google in Chrome or Microsoft in Edge, processes the audio; the app never receives audio) is the button's accessible description (`aria-describedby`) and tooltip, and the visible status line shows it during the first listening session, so keyboard and touch users see it too; later sessions show a shorter review hint. It needs a secure context (`http://localhost` or HTTPS) and no `Permissions-Policy` that blocks the microphone. Tests: `src/test/speech.test.ts` (fake recognizer) and E2E J9 (fake recognizer injected before load).
+
 ### 9.3 Conversation sidebar
 - New conversation, list (newest first), select to resume **[P1]**.
 - Rename and delete with confirmation **[P2]**.
@@ -650,9 +655,10 @@ An **Alerts** view in the navigation column (`views/AlertsView.tsx`): a header w
 | Weather periods | `MAX_WEATHER_YEARS` (default 30) per period; `MAX_GROUP_MONTHS` (default 60) for `group_by=month`; both rejected with a `ModelRetry` correction |
 | Concurrency | `asyncio.Semaphore(5)` around each outbound source attempt, released during retry waits (Pydantic AI has no per-run tool concurrency cap) |
 | Telemetry and cost | [M5] `record_source_telemetry()` collects per-request attempts, retry reasons, durations, outcomes and client-reported cache hits/misses/expired/stale; `usage.py` estimates USD cost from `config.MODEL_PRICES` (kept equal to the genai-prices data Pydantic AI uses, by test). [M5b] Wired: one telemetry scope per tool call (stored in the tool event), token usage per model request (hook) and for the run (`usage_view`, every outcome); see §5.5 |
-| Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
+| Fallback model | None: one model per run, no routing and no fallback (D66, D71). The trace hook still records `fallback` events if a fallback is ever configured |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
 | Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |
+| Deployment (M9a prepared; M9c Render Blueprint `render.yaml`, not deployed) | One container (`Dockerfile`): FastAPI serves the built frontend from `STATIC_DIR` at `/` with SPA fallback (`app/web.py`, outside the OpenAPI schema), SQLite at `DB_PATH` on a persistent volume, single instance. `RequestGuard`: bodies over `MAX_REQUEST_BYTES` → 413; optional `ACCESS_TOKEN` gate (HTTP Basic/Bearer, off by default; `/api/health` open); [D72] `REQUIRE_ACCESS_TOKEN=true` without a token → 503 on every route except health (fail closed); state-changing requests marked cross-site by the browser (`Sec-Fetch-Site`, else `Origin` vs `Host`) → 403 and form content types → 415 (always on); `API_DOCS=false` in the container. All unset in development. See [deploy.md](deploy.md) |
 | Reproducibility | `TODAY_OVERRIDE` for evaluations and tests; pinned dependency versions |
 
 ## 11. Testing (summary)

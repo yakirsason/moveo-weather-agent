@@ -839,6 +839,9 @@ class HealthResponse(BaseModel):
     version: str
     model_id: str
     api_key_configured: bool
+    # [M9, D72] additive: the access gate (never the token). token_not_configured: REQUIRE_ACCESS_TOKEN is
+    # set without ACCESS_TOKEN, so every route except /api/health returns 503.
+    access: Literal["open", "token_required", "token_not_configured"] = "open"
 
 
 class Conversation(BaseModel):
