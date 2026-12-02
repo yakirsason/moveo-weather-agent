@@ -9,7 +9,8 @@
     "typecheck": "tsc -b",
     "lint": "oxlint",
     "format": "prettier --write src",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gen:api": "npx --yes -p openapi-typescript@7.13.0 -p typescript@5.9.3 openapi-typescript src/api/openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

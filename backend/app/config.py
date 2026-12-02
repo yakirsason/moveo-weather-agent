@@ -33,6 +33,10 @@ class Settings(BaseModel):
     source_timeout_s: float = Field(10, gt=0)
     source_max_retries: int = Field(2, ge=0)
     source_concurrency: int = Field(5, ge=1)
+    # Matrix size bounds. Never derived from the initial hub count: users add hubs (P3).
+    max_matrix_hubs: int = Field(50, ge=1)
+    max_metric_columns: int = Field(8, ge=1)
+    model_rows_cap: int = Field(20, ge=1)  # rows sent to the model per result (full matrix is stored)
     db_path: Path = BACKEND_DIR / "data" / "app.db"
     today_override: date | None = None
 
@@ -59,6 +63,9 @@ _ENV_FIELDS = {
     "SOURCE_TIMEOUT_S": "source_timeout_s",
     "SOURCE_MAX_RETRIES": "source_max_retries",
     "SOURCE_CONCURRENCY": "source_concurrency",
+    "MAX_MATRIX_HUBS": "max_matrix_hubs",
+    "MAX_METRIC_COLUMNS": "max_metric_columns",
+    "MODEL_ROWS_CAP": "model_rows_cap",
     "DB_PATH": "db_path",
     "TODAY_OVERRIDE": "today_override",
 }

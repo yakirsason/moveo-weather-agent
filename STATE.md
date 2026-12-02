@@ -6,7 +6,7 @@
 | Planning (Phases 1–3) | done | `main` | Decisions D1–D30, A1–A8, P1–P9 |
 | Dev workflow setup (S0) | done | `main` | Hooks verified firing (ruff, prettier) |
 | M0 Environment, Gemini config, compat check | **done** | `main` | Gemini 4 Hydrogen verified live; compat 4/4 PASS ($0.02) |
-| M1 Vertical slice (FEMA ranking end to end) | in progress (agent A) | `m1-vertical-slice` (worktree) | Wave 1, critical path |
+| M1 Vertical slice (FEMA ranking end to end) | **done — awaiting orchestrator review + merge** | `m1-vertical-slice` (worktree) | Live acceptance passed (golden ranking, 3 Gemini calls, ≈$0.03); checks 6/6 PASS |
 | M2 FEMA analytics + filters/top-N | todo | — | After M1 |
 | M3 Historical weather + grouping/trends (critical path) | todo | — | After M1 |
 | M4 Conversations + evidence reuse | todo | — | After M1 (M2 for richer reuse) |

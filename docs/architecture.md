@@ -48,7 +48,7 @@ flowchart LR
     EN[engine.py<br/>Matrix engine: select · filter ·<br/>compute · group · rank · analyze]
     MR[metrics.py<br/>Metric Registry]
     HR[hubs.py<br/>Hub Registry + onboarding resolver]
-    SRC[sources.py<br/>FEMA · Open-Meteo archive ·<br/>geocoding clients · cache · dedupe]
+    SRC[sources/<br/>FEMA · Open-Meteo archive ·<br/>geocoding clients · cache · dedupe]
     ST[store.py<br/>SQLite]
   end
   LLM[(LLM provider:<br/>one configured model)]
@@ -67,7 +67,7 @@ flowchart LR
 - `main → agent → engine → (metrics, hubs, sources) → store`.
 - `presentation` reads `store` and `metrics`.
 - **Only `agent.py` imports Pydantic AI** (A1 condition).
-- **Only `sources.py` makes outbound HTTP calls.**
+- **Only modules under `app/sources/` make outbound HTTP calls** (enforced by `tests/test_architecture.py`).
 - No module depends on the frontend.
 
 ## 3. Repository structure
@@ -83,17 +83,25 @@ backend/
     hubs.json             # 8 verified seed hubs (Phase 1)
     hubs.py               # Hub Registry; region table; [P2] onboarding resolver + SQLite-backed hubs
     metrics.py            # Metric Registry: definitions, params, units, sources, limitations, calc fns
-    engine.py             # Matrix engine + period resolution (pure, deterministic)
-    sources.py            # FEMA, Open-Meteo archive, [P2] Open-Meteo geocoding + Census clients; cache
+    engine.py             # Matrix engine (pure, deterministic)
+    periods.py            # [M3] period resolution against the clock (pure; created when needed)
+    sources/              # the ONLY place that makes outbound HTTP (architecture test)
+      __init__.py         # SourceError, SourceHttp, Transport
+      http.py             # shared client: 10 s timeout, <=2 retries (timeout/429/5xx, Retry-After),
+                          # Semaphore(5), in-flight de-duplication, source-cache access
+      fema.py             # FEMA NRI counties: consolidated POST, error-in-200, D10 mapping, cache
+      openmeteo.py        # [M3] historical weather (archive API)
+      geocoding.py        # [M7] hub location resolution (Open-Meteo geocoding + Census)
     agent.py              # Pydantic AI agent, tools, dynamic instructions, output validator, Hooks → run_events
     presentation.py       # Matrix → render payloads; CSV; sources/attribution; limitations; degraded answer
     store.py              # SQLite schema + queries (stdlib sqlite3)
-    cli.py                # warm-cache · compat-check (M0 live Gemini check) · run-evals (product suite)
+    cli.py                # compat-check (M0 live Gemini check) · export-openapi · [later] warm-cache, run-evals
   tests/                  # unit + integration; fixtures/ reuse research/ raw evidence
   evals/
     product_cases.yaml    # final product evaluation (live tools)
 frontend/
-  package.json            # react, vite, typescript, tailwind, recharts, react-markdown; dev: openapi-typescript
+  package.json            # react, vite, typescript, tailwind; `gen:api` runs openapi-typescript 7.13.0 via npx
+                          # (pinned, with typescript 5.9.3: TS 7 has no JS API); [M6] charts
   src/
     api/                  # generated OpenAPI types + thin fetch client
     views/                # WelcomeView, ChatView, HubsView [P2]
@@ -108,10 +116,13 @@ research/                 # Phase 1 + onboarding feasibility evidence (read-only
 | `contracts.py` | Every schema; single source for LLM tool schemas, API, OpenAPI and TypeScript | Logic | Pydantic models | Schema snapshot |
 | `hubs.py` | Active hubs, region selection, snapshots; [P2] persistence, revisions, archive, onboarding workflow | Weather or risk numbers | `list_active(region?)`, `get(id)`, `snapshot(id)`, [P2] `resolve_candidates(q)`, `create_from_candidate(...)`, `rename`, `archive` | Unit + recorded geocoding fixtures |
 | `metrics.py` | Metric definitions and calc functions; validation of metric requests | HTTP, persistence | `REGISTRY`, `catalog_text()`, `validate(MetricRequest)` | Unit |
-| `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)`; filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics; `resolve_period(spec, clock)` | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
-| `sources.py` | Fetch, normalise and validate source data; FEMA status mapping (D10); weather null → coverage; cache; in-flight de-duplication; 10 s timeout; ≤2 transient retries; `Semaphore(5)` | Ranking | `fema_counties(fips)`, `daily_weather(lat, lon, tz, start, end)`, [P2] `geocode_place(q)`, `census_address(a)`, `census_county(lat, lon)` | Integration with recorded JSON; `-m live` |
-| `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, clock) -> RunOutcome` | `FunctionModel` / `TestModel` |
-| `presentation.py` | `AgentAnswer` + evidence → `RunView` components; CSV; sources and attribution; limitations; degraded answer | LLM, HTTP | `build_run_view(run)`, `matrix_csv(evidence, view)` | Unit (rendered = CSV = evidence) |
+| `engine.py` | `build_matrix(selector, metric_requests, group_by, sort, limit)` (M1: `build_ranking`, `build_hub_list`); filters; ranking with equal-rank ties; dominant hazard; descriptive period statistics | LLM, HTTP, persistence | Pure functions | Unit with fixtures + fixed clock |
+| `sources/http.py` | Shared outbound HTTP: 10 s timeout; ≤2 retries on timeout/429/5xx (Retry-After honoured, capped); retry on upstream errors reported inside HTTP 200 (callback); `Semaphore(5)`; in-flight de-duplication; cache access | Source-specific parsing | `SourceHttp.post_json/get_json(url, …, retry_on_body)`, `dedupe(key, factory)`, `cache_get/put` | MockTransport |
+| `sources/fema.py` | FEMA NRI county records: one consolidated query; ArcGIS error-in-200; D10 status mapping; cache keyed county × NRI version, written only for COMPLETE validated responses (partial responses are returned, never cached) | Ranking | `FemaClient.counties(fips) -> (records, SourceRef)` | MockTransport + recorded fixture; `-m live` |
+| `sources/openmeteo.py`, `sources/geocoding.py` | [M3/M7] Open-Meteo archive; hub location resolution | Ranking | `daily_weather(...)`, `geocode_place(q)`, `census_county(lat, lon)` | Recorded JSON; `-m live` |
+| `periods.py` | [M3] `resolve_period(spec, clock)` (pure) | HTTP, persistence | Pure functions | Unit with fixed clock |
+| `agent.py` | Agent configuration, tool wrappers (validate → engine → evidence), instructions, output validator, limits, Hooks trace, error → outcome | Numbers, rendering | `async run_question(conversation_id, text, …) -> run_id` (the RunView is built from the store) | `FunctionModel` / `TestModel` |
+| `presentation.py` | `AgentAnswer` + evidence → `RunView` components; CSV; sources and attribution; limitations; degraded answer | LLM, HTTP | `build_run_view(db_path, run_id)`, [M6] `matrix_csv(evidence, view)` | Unit (rendered = CSV = evidence) |
 | `store.py` | Schema and queries; cascade deletes; evidence lookup scoped to a conversation | Domain rules | Small functions per entity | Integration (temp DB) |
 
 ## 4. Agent
@@ -252,7 +263,7 @@ Matrix = {
 }
 ```
 
-- The model receives the compact form: no snapshots or sources, and rows capped at 20.
+- The model receives the compact form: no snapshots or sources, and rows capped at `MODEL_ROWS_CAP` (default 20; `rows_truncated` tells the model how many were left out). The full matrix is stored and rendered.
 - The UI, CSV and follow-ups use the stored full form.
 - **Filtering never drops data silently.** A hub whose filter value is `unavailable` goes to `excluded` with its reason.
 - `period_stats` are descriptive only. Every time series carries the limitation `DESCRIPTIVE_NOT_TREND` (P4).
@@ -496,7 +507,8 @@ A Hubs view with these functions:
 | Output repair | `retries={'output': 1}` |
 | Deadline | `run(timeout=90)` → `RunTimedOut` with completed messages → `partial` |
 | Model retries | Provider SDK only: `ModelSettings.max_retries=2`, explicit for every provider |
-| Data retries | `sources.py` only: ≤2 retries on timeout, 429 and 5xx, honouring `Retry-After`, within `ctx.remaining_time()`; 10 s timeout |
+| Data retries | `sources/http.py` only: ≤2 retries on timeout, 429 and 5xx, honouring `Retry-After`, within `ctx.remaining_time()`; 10 s timeout |
+| Result size | `MAX_MATRIX_HUBS` (default 50) and `MAX_METRIC_COLUMNS` (default 8) per result, never derived from the seed hub count; a larger request is rejected with a `ModelRetry` correction |
 | Concurrency | `asyncio.Semaphore(5)` around outbound source requests (Pydantic AI has no per-run tool concurrency cap) |
 | Fallback model | Optional `ModelFallback` capability, **off** by default; attempts traced from `failed_attempts` |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |

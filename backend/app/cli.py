@@ -1,6 +1,7 @@
 """Command-line entry points: `python -m app.cli <command>` (run from backend/).
 
-compat-check   Minimal live Gemini compatibility check (M0). Makes a handful of PAID calls.
+compat-check     Minimal live Gemini compatibility check (M0). Makes a handful of PAID calls.
+export-openapi   Write the OpenAPI schema to frontend/src/api/openapi.json (input of `npm run gen:api`).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from app.agent import describe_model, run_compat_check
 from app.config import BACKEND_DIR, load_settings
 
 REPORTS_DIR = BACKEND_DIR / "reports"
+OPENAPI_FILE = BACKEND_DIR.parent / "frontend" / "src" / "api" / "openapi.json"
 
 
 def _compat_check() -> int:
@@ -51,14 +53,28 @@ def _compat_check() -> int:
     return 0 if summary["passed"] == summary["total"] else 1
 
 
+def _export_openapi() -> int:
+    from app.config import Settings
+    from app.main import create_app
+
+    schema = create_app(Settings()).openapi()  # no lifespan: nothing is opened or called
+    OPENAPI_FILE.parent.mkdir(parents=True, exist_ok=True)
+    OPENAPI_FILE.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Wrote {OPENAPI_FILE}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # suppress the library's promotional banner
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("compat-check", help="Minimal live Gemini compatibility check (paid calls)")
+    sub.add_parser("export-openapi", help="Write the OpenAPI schema for frontend type generation")
     args = parser.parse_args(argv)
     if args.command == "compat-check":
         return _compat_check()
+    if args.command == "export-openapi":
+        return _export_openapi()
     return 2
 
 

@@ -1,14 +1,448 @@
-"""All API, tool and agent contracts (single schema source for the LLM, OpenAPI and TypeScript).
+"""All API, tool and agent contracts: the single schema source for the LLM, OpenAPI and TypeScript.
 
-M0 contains only the health contract; the analytical contracts (Matrix, AgentAnswer, RunView)
-arrive in M1 (docs/architecture.md §5).
+Design: docs/architecture.md §5. `Matrix` is the one strongly typed analytical result shape (D24).
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# --------------------------------------------------------------------------- enums
+
+
+class HazardCode(StrEnum):
+    WNTW = "WNTW"  # Winter Weather
+    CWAV = "CWAV"  # Cold Wave
+    ISTM = "ISTM"  # Ice Storm
+    IFLD = "IFLD"  # Inland Flooding
+    CFLD = "CFLD"  # Coastal Flooding
+    HRCN = "HRCN"  # Hurricane
+    TRND = "TRND"  # Tornado
+    HAIL = "HAIL"  # Hail
+    SWND = "SWND"  # Strong Wind
+    HWAV = "HWAV"  # Heat Wave
+
+
+class Category(StrEnum):
+    WINTER = "Winter"
+    FLOOD = "Flood"
+    HURRICANE = "Hurricane"
+    SEVERE_STORM = "Severe Storm"
+    HEAT = "Heat"
+
+
+class Dimension(StrEnum):
+    PHYSICAL_ASSET_RISK = "physical_asset_risk"
+    DISRUPTION_EXPOSURE = "disruption_exposure"
+
+
+class CellStatus(StrEnum):
+    VALUE = "value"
+    ZERO = "zero"  # FEMA "No Expected Annual Losses" or a reported 0: a real zero
+    NOT_APPLICABLE = "not_applicable"  # FEMA "Not Applicable" (D10)
+    INSUFFICIENT_DATA = "insufficient_data"  # FEMA "Insufficient Data": never 0 (D10)
+    UNAVAILABLE = "unavailable"  # source failure or inconsistent source record
+
+
+class MatrixKind(StrEnum):
+    RANKING = "ranking"
+    COMPARISON = "comparison"
+    TIME_SERIES = "time_series"
+    HUB_BREAKDOWN = "hub_breakdown"
+    HUB_LIST = "hub_list"
+
+
+class GroupBy(StrEnum):
+    YEAR = "year"
+    MONTH = "month"
+
+
+class LimitationCode(StrEnum):
+    """Texts live in the Metric Registry (metrics.LIMITATION_TEXT)."""
+
+    BUILDING_INDEX_NOT_DISRUPTION = "BUILDING_INDEX_NOT_DISRUPTION"
+    RELEASE_BASED_ESTIMATE = "RELEASE_BASED_ESTIMATE"
+    COUNTY_LEVEL_PROXY = "COUNTY_LEVEL_PROXY"
+    POTENTIAL_HAZARD_OVERLAP = "POTENTIAL_HAZARD_OVERLAP"
+    NOT_APPLICABLE_COUNTED_AS_ZERO = "NOT_APPLICABLE_COUNTED_AS_ZERO"
+    IFLD_DOMINANT = "IFLD_DOMINANT"
+    INCOMPLETE_DATA = "INCOMPLETE_DATA"
+    DESCRIPTIVE_NOT_TREND = "DESCRIPTIVE_NOT_TREND"
+    MODELLED_WEATHER = "MODELLED_WEATHER"
+
+
+Region = Literal["Northeast", "Midwest", "South", "West"]
+FipsCode = Annotated[str, Field(pattern=r"^\d{5}$")]
+HubId = Annotated[str, Field(pattern=r"^[a-z0-9_]+$", max_length=40)]
+
+# --------------------------------------------------------------------------- hubs
+
+
+class Hub(BaseModel):
+    """A distribution hub in the Hub Registry."""
+
+    hub_id: HubId
+    name: str
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    county_fips: FipsCode
+    county_name: str
+    state: str = Field(pattern=r"^[A-Z]{2}$")
+    census_region: Region
+    census_division: str
+    timezone: str
+    status: Literal["active", "archived"] = "active"
+    revision: int = Field(1, ge=1)
+
+
+class HubSnapshot(BaseModel):
+    """Immutable copy of a hub stored inside evidence, so later hub edits never change history."""
+
+    hub_id: HubId
+    revision: int
+    name: str
+    lat: float
+    lon: float
+    county_fips: FipsCode
+    county_name: str
+    state: str
+    census_region: Region
+
+
+# --------------------------------------------------------------------------- source data (normalised)
+
+
+class FemaHazardValues(BaseModel):
+    """One hazard of one county, normalised from FEMA NRI with the D10 status mapping."""
+
+    status: CellStatus
+    alrb: float | None = None  # building expected annual loss rate, fraction per year
+    ealb: float | None = None  # building expected annual loss, USD per year
+    expb: float | None = None  # building exposure, USD
+    afreq: float | None = None  # annualized frequency (unit depends on the hazard)
+    ealr_label: str | None = None
+
+
+class FemaCountyRecord(BaseModel):
+    stcofips: FipsCode
+    county: str
+    state: str
+    nri_version: str
+    building_value: float
+    hazards: dict[HazardCode, FemaHazardValues]
+
+
+# --------------------------------------------------------------------------- Matrix (D24)
+
+
+class PeriodRange(BaseModel):
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def _ordered(self) -> PeriodRange:
+        if self.end < self.start:
+            raise ValueError("period end is before start")
+        return self
+
+
+class Coverage(BaseModel):
+    valid_days: int = Field(ge=0)
+    expected_days: int = Field(ge=0)
+
+
+class SourceRef(BaseModel):
+    name: str
+    dataset_version: str | None = None
+    url: str
+    accessed_at: datetime | None = None
+    attribution_text: str
+    stale: bool = False
+
+
+class Column(BaseModel):
+    key: str
+    metric_id: str
+    label: str
+    unit: str
+    dimension: Dimension
+    hazard: HazardCode | None = None
+    category: Category | None = None
+    period: PeriodRange | None = None
+    group_by: GroupBy | None = None
+    source: str
+    dataset_version: str | None = None
+    decimals: int = Field(4, ge=0, le=10)
+
+
+class Cell(BaseModel):
+    value: float | None = None
+    status: CellStatus
+    coverage: Coverage | None = None
+
+    @model_validator(mode="after")
+    def _status_matches_value(self) -> Cell:
+        if self.status == CellStatus.VALUE and self.value is None:
+            raise ValueError("status 'value' requires a value")
+        if self.status == CellStatus.ZERO and self.value != 0:
+            raise ValueError("status 'zero' requires value 0")
+        if self.status in (CellStatus.NOT_APPLICABLE, CellStatus.INSUFFICIENT_DATA, CellStatus.UNAVAILABLE):
+            if self.value is not None:
+                raise ValueError(f"status '{self.status}' must not carry a value")
+        return self
+
+
+class Row(BaseModel):
+    hub_id: HubId
+    hub_name: str
+    hazard: HazardCode | None = None
+    period_label: str | None = None
+    rank: int | None = Field(None, ge=1)
+    tied_with: list[str] = Field(default_factory=list)
+    cells: dict[str, Cell]
+
+
+class Exclusion(BaseModel):
+    hub_id: HubId
+    reason: str = Field(min_length=1)
+
+
+class DominantHazard(BaseModel):
+    hazard: HazardCode
+    share: float = Field(ge=0, le=1)
+
+
+class RankingContext(BaseModel):
+    kind: Literal[MatrixKind.RANKING] = MatrixKind.RANKING
+    sort_column: str
+    order: Literal["desc", "asc"] = "desc"
+    limit: int | None = Field(None, ge=1)
+    dominant: dict[str, DominantHazard] = Field(default_factory=dict)  # hub_id -> dominant hazard
+
+
+class HubListContext(BaseModel):
+    kind: Literal[MatrixKind.HUB_LIST] = MatrixKind.HUB_LIST
+    region: Region | None = None
+
+
+class ComparisonContext(BaseModel):  # completed in M2
+    kind: Literal[MatrixKind.COMPARISON] = MatrixKind.COMPARISON
+
+
+class TimeSeriesContext(BaseModel):  # completed in M3
+    kind: Literal[MatrixKind.TIME_SERIES] = MatrixKind.TIME_SERIES
+    group_by: GroupBy
+
+
+class HubBreakdownContext(BaseModel):  # completed in M2
+    kind: Literal[MatrixKind.HUB_BREAKDOWN] = MatrixKind.HUB_BREAKDOWN
+    hub_id: HubId
+
+
+MatrixContext = Annotated[
+    RankingContext | HubListContext | ComparisonContext | TimeSeriesContext | HubBreakdownContext,
+    Field(discriminator="kind"),
+]
+
+
+class Matrix(BaseModel):
+    """The single typed analytical result (D24). `evidence_id` is assigned when stored."""
+
+    evidence_id: str | None = None
+    kind: MatrixKind
+    columns: list[Column]
+    rows: list[Row]
+    context: MatrixContext
+    excluded: list[Exclusion] = Field(default_factory=list)
+    limitation_codes: list[LimitationCode] = Field(default_factory=list)
+    hub_snapshots: list[HubSnapshot] = Field(default_factory=list)
+    sources: list[SourceRef] = Field(default_factory=list)
+    generated_at: datetime
+
+    @model_validator(mode="after")
+    def _invariants(self) -> Matrix:
+        if self.context.kind != self.kind:
+            raise ValueError("context kind does not match matrix kind")
+        keys = {c.key for c in self.columns}
+        if len(keys) != len(self.columns):
+            raise ValueError("duplicate column keys")
+        for row in self.rows:
+            unknown = set(row.cells) - keys
+            if unknown:
+                raise ValueError(f"row {row.hub_id} has cells for unknown columns {sorted(unknown)}")
+            if row.rank is not None and self.kind != MatrixKind.RANKING:
+                raise ValueError("rank is only allowed in ranking matrices")
+            if row.period_label is not None and self.kind != MatrixKind.TIME_SERIES:
+                raise ValueError("period_label is only allowed in time_series matrices")
+        return self
+
+
+# --------------------------------------------------------------------------- tool requests (LLM -> app)
+
+
+class MetricRequest(BaseModel):
+    metric_id: str = Field(description="Metric id from the catalog, e.g. 'aggregate_building_loss_rate'")
+    hazard: HazardCode | None = Field(None, description="Required for per-hazard metrics")
+    category: Category | None = Field(None, description="Optional hazard category for aggregate metrics")
+
+
+class HubSelector(BaseModel):
+    hub_ids: list[HubId] | None = Field(None, description="Specific hubs; omit for all active hubs")
+    region: Region | None = Field(None, description="US Census region filter")
+
+
+# --------------------------------------------------------------------------- final response (LLM -> app)
+
+
+class SortSpec(BaseModel):
+    column: str
+    order: Literal["desc", "asc"] = "desc"
+
+
+class TableComponent(BaseModel):
+    """Render an evidence result as a table. References only - never numbers."""
+
+    type: Literal["table"] = "table"
+    evidence_id: str = Field(description="Evidence id returned by a tool, e.g. 'E1'")
+    columns: list[str] | None = Field(None, description="Subset of column keys to show")
+    top_n: int | None = Field(None, ge=1, description="Show only the first N rows")
+    sort: SortSpec | None = None
+    hub_ids: list[HubId] | None = Field(None, description="Show only these hubs")
+    title: str | None = None
+
+
+# Extension point: M4/M6 add bar_chart, line_chart, metric_cards and breakdown as a discriminated
+# union on `type`. In M1 the only component is the table.
+Component = TableComponent
+
+
+class AgentAnswer(BaseModel):
+    """Final structured answer. Numbers shown to users come from the referenced evidence only."""
+
+    answer: str = Field(min_length=1, description="Markdown explanation for the user")
+    evidence_ids: list[str] = Field(description="Every evidence id the answer relies on")
+    components: list[Component] = Field(default_factory=list, max_length=4)
+    caveats: list[str] = Field(default_factory=list, max_length=5)
+    premise_check: str | None = Field(None, description="Set when the user's assumption is not supported")
+
+
+# --------------------------------------------------------------------------- run view (app -> UI)
+
+
+class RunStatus(StrEnum):
+    RUNNING = "running"
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+    FAILED = "failed"
+
+
+class EventKind(StrEnum):
+    MODEL_REQUEST = "model_request"
+    TOOL_CALL = "tool_call"
+    TOOL_VALIDATION = "tool_validation"
+    OUTPUT_REPAIR = "output_repair"
+    FALLBACK = "fallback"
+    RUN_ERROR = "run_error"
+
+
+class EventStatus(StrEnum):
+    OK = "ok"
+    REJECTED = "rejected"
+    ERROR = "error"
+    REUSED = "reused"
+
+
+class ErrorCode(StrEnum):
+    DEADLINE = "DEADLINE"
+    LIMIT = "LIMIT"
+    PROVIDER = "PROVIDER"
+    OUTPUT_INVALID = "OUTPUT_INVALID"
+    INTERNAL = "INTERNAL"
+
+
+class ResolvedColumn(BaseModel):
+    key: str
+    label: str
+    unit: str
+    decimals: int
+
+
+class ResolvedRow(BaseModel):
+    hub_id: str
+    hub_name: str
+    rank: int | None = None
+    tied_with: list[str] = Field(default_factory=list)
+    dominant_hazard: HazardCode | None = None
+    dominant_share: float | None = None
+    cells: dict[str, Cell]
+
+
+class ResolvedTable(BaseModel):
+    type: Literal["table"] = "table"
+    title: str
+    evidence_id: str
+    columns: list[ResolvedColumn]
+    rows: list[ResolvedRow]
+    excluded: list[Exclusion] = Field(default_factory=list)
+
+
+class LimitationView(BaseModel):
+    code: LimitationCode
+    text: str
+
+
+class TraceEvent(BaseModel):
+    seq: int
+    kind: EventKind
+    name: str | None = None
+    status: EventStatus
+    started_at: datetime | None = None
+    duration_ms: int | None = None
+    detail: str | None = None
+    evidence_id: str | None = None
+
+
+class UsageView(BaseModel):
+    model_id: str | None = None
+    requests: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
+
+
+class TraceView(BaseModel):
+    events: list[TraceEvent] = Field(default_factory=list)
+    usage: UsageView | None = None
+    duration_ms: int | None = None
+
+
+class RunError(BaseModel):
+    code: ErrorCode
+    message: str
+    retryable: bool
+
+
+class RunView(BaseModel):
+    run_id: str
+    conversation_id: str
+    seq: int
+    user_text: str
+    status: RunStatus
+    answer_markdown: str | None = None
+    premise_check: str | None = None
+    caveats: list[str] = Field(default_factory=list)
+    components: list[ResolvedTable] = Field(default_factory=list)
+    sources: list[SourceRef] = Field(default_factory=list)
+    limitations: list[LimitationView] = Field(default_factory=list)
+    trace: TraceView = Field(default_factory=TraceView)
+    error: RunError | None = None
+
+
+# --------------------------------------------------------------------------- API
 
 
 class HealthResponse(BaseModel):
@@ -16,3 +450,20 @@ class HealthResponse(BaseModel):
     version: str
     model_id: str
     api_key_configured: bool
+
+
+class Conversation(BaseModel):
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CreateConversationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(None, max_length=200)
+
+
+class MessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=2000)

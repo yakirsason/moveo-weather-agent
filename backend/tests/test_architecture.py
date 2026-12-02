@@ -1,4 +1,4 @@
-"""Architecture boundary rules, enforced as tests (docs/dev-workflow.md §5)."""
+"""Architecture boundary rules, enforced as tests (docs/dev-workflow.md §5, docs/architecture.md §3)."""
 
 import ast
 from pathlib import Path
@@ -6,7 +6,13 @@ from pathlib import Path
 import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
-MODULES = sorted(APP.glob("*.py"))
+MODULES = sorted(APP.rglob("*.py"))
+SOURCES_DIR = APP / "sources"
+PURE_CORE = ["engine.py", "metrics.py", "periods.py"]
+
+
+def _id(path: Path) -> str:
+    return path.relative_to(APP).as_posix()
 
 
 def imported_modules(path: Path) -> set[str]:
@@ -23,23 +29,42 @@ def _uses(path: Path, package: str) -> bool:
     return any(m == package or m.startswith(package + ".") for m in imported_modules(path))
 
 
-@pytest.mark.parametrize("path", MODULES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", MODULES, ids=_id)
 def test_only_agent_imports_pydantic_ai(path: Path) -> None:
-    if path.name != "agent.py":
-        assert not _uses(path, "pydantic_ai"), f"{path.name} must not import pydantic_ai (A1 boundary)"
+    if _id(path) != "agent.py":
+        assert not _uses(path, "pydantic_ai"), f"{_id(path)} must not import pydantic_ai (A1 boundary)"
 
 
-@pytest.mark.parametrize("path", MODULES, ids=lambda p: p.name)
-def test_only_sources_does_outbound_http(path: Path) -> None:
-    if path.name != "sources.py":
-        for package in ("httpx", "urllib.request", "requests", "aiohttp"):
-            assert not _uses(path, package), f"{path.name} must not import {package} (HTTP boundary)"
+@pytest.mark.parametrize("path", MODULES, ids=_id)
+def test_only_sources_package_does_outbound_http(path: Path) -> None:
+    if SOURCES_DIR in path.parents:
+        return
+    for package in ("httpx", "urllib.request", "requests", "aiohttp", "http.client"):
+        assert not _uses(path, package), (
+            f"{_id(path)} must not import {package} (HTTP boundary: app/sources/)"
+        )
 
 
-@pytest.mark.parametrize("name", ["engine.py", "metrics.py"])
+def test_sources_package_exists() -> None:
+    assert (SOURCES_DIR / "__init__.py").exists()
+    assert not (APP / "sources.py").exists(), "sources is a package (app/sources/), not a module"
+
+
+@pytest.mark.parametrize("name", PURE_CORE)
 def test_deterministic_core_is_pure(name: str) -> None:
     path = APP / name
     if not path.exists():
         pytest.skip(f"{name} not created yet")
-    for forbidden in ("app.store", "app.agent", "app.main", "app.sources"):
+    for forbidden in (
+        "app.store",
+        "app.agent",
+        "app.main",
+        "app.sources",
+        "app.presentation",
+        "sqlite3",
+        "anyio",
+        "fastapi",
+        "pydantic_ai",
+        "httpx",
+    ):
         assert not _uses(path, forbidden), f"{name} must not import {forbidden}"

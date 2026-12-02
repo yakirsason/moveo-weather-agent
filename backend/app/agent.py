@@ -1,29 +1,58 @@
 """Pydantic AI integration. This is the ONLY module that imports `pydantic_ai` (A1 boundary).
 
-M0 scope:
-- `build_model` / `build_model_settings`: Gemini model from `Settings` (D22).
-- `run_compat_check`: the minimal live compatibility check (docs/implementation-plan.md §5.1).
-  It uses deterministic FIXTURE tools (Phase 1 values), not live data sources, so the check
-  measures model/contract compatibility only: tool calling, structured output, parallel calls,
-  sequential dependency, and a two-turn follow-up with message history.
+- Production analyst agent (M1): tools `get_hubs`, `rank_hubs`; dynamic instructions with an evidence index;
+  output validator (conversation-scoped evidence); `Hooks` capability writing run_events (C3); limits (A6).
+- Gemini model construction (D22) and the M0 compatibility check (fixture tools).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import Any, Literal
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal, TypeVar
 
+import anyio
 import pydantic_ai
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, ModelRetry, RunContext, UsageLimits
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai import Agent, ModelRetry, RunContext, UsageLimits, capture_run_messages
+from pydantic_ai.capabilities import Hooks
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    RunTimedOut,
+    UnexpectedModelBehavior,
+    UsageLimitExceeded,
+)
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
 
+from app import engine, metrics, store
 from app.config import Settings
+from app.contracts import (
+    AgentAnswer,
+    ErrorCode,
+    EventKind,
+    EventStatus,
+    HubSelector,
+    HubSnapshot,
+    Matrix,
+    MetricRequest,
+    Region,
+    RunError,
+    RunStatus,
+)
+from app.hubs import HubRegistry, UnknownHubError
+from app.sources import SourceError
+from app.sources.fema import FEMA_EXPECTED_VERSION, FemaClient
+
+T = TypeVar("T")
 
 
 class MissingApiKeyError(RuntimeError):
@@ -50,9 +79,567 @@ def build_model_settings(settings: Settings) -> GoogleModelSettings:
     return model_settings
 
 
-# --------------------------------------------------------------------------- compatibility check
+# =========================================================================== production analyst agent
 
-HubId = Literal["houston", "miami", "st_louis", "denver", "dallas", "chicago", "minneapolis", "detroit"]
+
+@dataclass
+class Deps:
+    settings: Settings
+    db_path: Path
+    registry: HubRegistry
+    fema: FemaClient
+    conversation_id: str
+    run_id: str
+    today: date
+    request_started: tuple[str, float] | None = None  # set by the before_model_request hook
+
+
+async def _db(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    return await anyio.to_thread.run_sync(lambda: fn(*args, **kwargs))
+
+
+def _now() -> tuple[str, float]:
+    return store.now_iso(), time.perf_counter()
+
+
+def _elapsed_ms(t0: float) -> int:
+    return round((time.perf_counter() - t0) * 1000)
+
+
+def _request_key(tool: str, payload: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps({"tool": tool, **payload}, sort_keys=True, default=str).encode()
+    ).hexdigest()
+
+
+def _for_model(matrix: Matrix, cap: int, warnings: list[str] | None = None) -> dict[str, Any]:
+    """Compact form sent to the model: no snapshots or source metadata; rows capped.
+    The full matrix is stored as evidence."""
+    data = matrix.model_dump(mode="json", exclude={"hub_snapshots", "sources", "generated_at"})
+    if len(data["rows"]) > cap:
+        data["rows_truncated"] = len(data["rows"]) - cap
+        data["rows"] = data["rows"][:cap]
+    if warnings:
+        data["warnings"] = warnings
+    return data
+
+
+SYSTEM_RULES = """\
+You are the AI Weather Risk Analyst for a US logistics company's distribution network.
+Rules:
+- Get every number from the tools. Never invent, estimate or recalculate numbers;
+  numbers in your text must come from tool results you cite in evidence_ids.
+- Show results with components that reference evidence ids (e.g. a table of E1).
+  Do not repeat full tables in text.
+- Physical Asset Risk (FEMA building-loss index) and Disruption Exposure are separate;
+  never merge them into one score.
+  The building-loss index is not a probability of disruption or shutdown and not the company's financial loss.
+- If the user's premise is not supported by the evidence, say so in premise_check.
+- Never give shutdown probabilities, delay estimates, costs, returns or budget amounts.
+- To change only how earlier results are shown, reference the existing evidence id
+  instead of calling tools again.
+- Keep answers concise and explain the key drivers and limitations."""
+
+
+def _selected_hubs(deps: Deps, selector: HubSelector | None) -> list[HubSnapshot]:
+    try:
+        if selector and selector.hub_ids:
+            hubs = [deps.registry.get(h) for h in dict.fromkeys(selector.hub_ids)]
+            if selector.region:
+                hubs = [h for h in hubs if h.census_region == selector.region]
+        else:
+            hubs = deps.registry.list_active(selector.region if selector else None)
+    except UnknownHubError as exc:
+        known = ", ".join(h.hub_id for h in deps.registry.list_active())
+        raise ModelRetry(f"Unknown hub id {exc.args[0]!r}. Registered hubs: {known}.") from None
+    if not hubs:
+        raise ModelRetry("The hub selection is empty; choose hub_ids or a region that has hubs.")
+    if len(hubs) > deps.settings.max_matrix_hubs:
+        raise ModelRetry(
+            f"Too many hubs ({len(hubs)}); the maximum per result is {deps.settings.max_matrix_hubs}."
+        )
+    return [deps.registry.snapshot(h.hub_id) for h in hubs]
+
+
+async def _run_tool(
+    deps: Deps,
+    name: str,
+    args: dict[str, Any],
+    request_payload: dict[str, Any],
+    compute: Callable[[], Any],
+) -> dict[str, Any]:
+    """Shared wrapper: reuse identical evidence, otherwise compute, store immutable evidence and record the
+    tool_call event. Rejections and errors are recorded and re-raised."""
+    started, t0 = _now()
+    args_json = json.dumps(args, default=str)
+    key = _request_key(name, request_payload)
+    try:
+        reused = await _db(store.find_reusable, deps.db_path, deps.conversation_id, key)
+        if reused is not None:
+            evidence_id, result_json = reused
+            await _db(
+                store.add_event,
+                deps.db_path,
+                run_id=deps.run_id,
+                conversation_id=deps.conversation_id,
+                kind=EventKind.TOOL_CALL.value,
+                status=EventStatus.REUSED.value,
+                name=name,
+                started_at=started,
+                duration_ms=_elapsed_ms(t0),
+                payload_json=json.dumps({"args": args, "evidence_id": evidence_id}),
+            )
+            return _for_model(Matrix.model_validate_json(result_json), deps.settings.model_rows_cap)
+        matrix, warnings = await compute()
+        if len(matrix.columns) > deps.settings.max_metric_columns:
+            raise ModelRetry(
+                f"Too many metric columns ({len(matrix.columns)}); the maximum per result is "
+                f"{deps.settings.max_metric_columns}."
+            )
+        evidence_id = await _db(
+            store.add_evidence,
+            deps.db_path,
+            run_id=deps.run_id,
+            conversation_id=deps.conversation_id,
+            name=name,
+            started_at=started,
+            duration_ms=_elapsed_ms(t0),
+            payload_json=json.dumps({"args": args, "warnings": warnings}),
+            request_key=key,
+            summary=engine.summarize(matrix),
+            result_json_for=lambda eid: matrix.model_copy(update={"evidence_id": eid}).model_dump_json(),
+        )
+        stored = matrix.model_copy(update={"evidence_id": evidence_id})
+        return _for_model(stored, deps.settings.model_rows_cap, warnings)
+    except ModelRetry as exc:
+        await _db(
+            store.add_event,
+            deps.db_path,
+            run_id=deps.run_id,
+            conversation_id=deps.conversation_id,
+            kind=EventKind.TOOL_CALL.value,
+            status=EventStatus.REJECTED.value,
+            name=name,
+            started_at=started,
+            duration_ms=_elapsed_ms(t0),
+            payload_json=args_json,
+            error=str(exc),
+        )
+        raise
+    except Exception as exc:
+        await _db(
+            store.add_event,
+            deps.db_path,
+            run_id=deps.run_id,
+            conversation_id=deps.conversation_id,
+            kind=EventKind.TOOL_CALL.value,
+            status=EventStatus.ERROR.value,
+            name=name,
+            started_at=started,
+            duration_ms=_elapsed_ms(t0),
+            payload_json=args_json,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+
+
+async def _record(deps: Deps, kind: EventKind, status: EventStatus, **kw: Any) -> None:
+    kw.setdefault("started_at", store.now_iso())
+    await _db(
+        store.add_event,
+        deps.db_path,
+        run_id=deps.run_id,
+        conversation_id=deps.conversation_id,
+        kind=kind.value,
+        status=status.value,
+        **kw,
+    )
+
+
+async def _answer_problem(
+    deps: Deps, output: AgentAnswer, ids: list[str], found: dict[str, str]
+) -> str | None:
+    unknown = [i for i in ids if i not in found]
+    if unknown:
+        index = await _db(store.evidence_index, deps.db_path, deps.conversation_id)
+        available = ", ".join(eid for eid, _ in index) or "none"
+        return f"Unknown evidence ids {unknown}. Evidence available in this conversation: {available}."
+    for component in output.components:
+        matrix = Matrix.model_validate_json(found[component.evidence_id])
+        keys = {c.key for c in matrix.columns}
+        bad_cols = [c for c in component.columns or [] if c not in keys]
+        if component.sort and component.sort.column not in keys:
+            bad_cols.append(component.sort.column)
+        if bad_cols:
+            return f"Unknown column keys {bad_cols} for {component.evidence_id}; valid: {sorted(keys)}."
+        row_ids = {r.hub_id for r in matrix.rows} | {e.hub_id for e in matrix.excluded}
+        bad_hubs = [h for h in component.hub_ids or [] if h not in row_ids]
+        if bad_hubs:
+            return f"Hubs {bad_hubs} are not in {component.evidence_id}."
+    return None
+
+
+def _trace_hooks() -> Hooks:
+    """C3: run_events for model requests, tool-argument rejections, output repairs, fallbacks and run errors.
+    Tool calls are recorded by the tool wrapper. Error hooks re-raise so normal handling continues."""
+
+    async def event(ctx: RunContext[Deps], kind: EventKind, status: EventStatus, **kw: Any) -> None:
+        await _db(
+            store.add_event,
+            ctx.deps.db_path,
+            run_id=ctx.deps.run_id,
+            conversation_id=ctx.deps.conversation_id,
+            kind=kind.value,
+            status=status.value,
+            **kw,
+        )
+
+    async def before_model_request(ctx: RunContext[Deps], request_context: Any) -> Any:
+        ctx.deps.request_started = _now()
+        return request_context
+
+    async def after_model_request(
+        ctx: RunContext[Deps], *, request_context: Any, response: ModelResponse
+    ) -> Any:
+        started, t0 = ctx.deps.request_started or _now()
+        tool_calls = [p.tool_name for p in response.parts if isinstance(p, ToolCallPart)]
+        payload = {
+            "model": response.model_name,
+            "input_tokens": response.usage.input_tokens,
+            "output_tokens": response.usage.output_tokens,
+            "tool_calls": tool_calls,
+        }
+        await event(
+            ctx,
+            EventKind.MODEL_REQUEST,
+            EventStatus.OK,
+            name=response.model_name,
+            started_at=started,
+            duration_ms=_elapsed_ms(t0),
+            payload_json=json.dumps(payload),
+        )
+        for attempt in response.failed_attempts or []:
+            await event(
+                ctx, EventKind.FALLBACK, EventStatus.ERROR, name=response.model_name, error=str(attempt)[:500]
+            )
+        return response
+
+    async def model_request_error(ctx: RunContext[Deps], *, request_context: Any, error: Exception) -> Any:
+        started, t0 = ctx.deps.request_started or _now()
+        await event(
+            ctx,
+            EventKind.MODEL_REQUEST,
+            EventStatus.ERROR,
+            started_at=started,
+            duration_ms=_elapsed_ms(t0),
+            error=f"{type(error).__name__}: {error}"[:500],
+        )
+        raise error
+
+    async def tool_validate_error(
+        ctx: RunContext[Deps], *, call: ToolCallPart, tool_def: Any, args: Any, error: Exception
+    ) -> Any:
+        await event(
+            ctx,
+            EventKind.TOOL_VALIDATION,
+            EventStatus.REJECTED,
+            name=call.tool_name,
+            started_at=store.now_iso(),
+            payload_json=json.dumps(args, default=str)[:2000],
+            error=str(error)[:500],
+        )
+        raise error
+
+    async def output_validate_error(
+        ctx: RunContext[Deps], *, output_context: Any, output: Any, error: Exception
+    ) -> Any:
+        await event(
+            ctx,
+            EventKind.OUTPUT_REPAIR,
+            EventStatus.REJECTED,
+            started_at=store.now_iso(),
+            error=str(error)[:500],
+        )
+        raise error
+
+    async def run_error(ctx: RunContext[Deps], *, error: BaseException) -> Any:
+        await event(
+            ctx,
+            EventKind.RUN_ERROR,
+            EventStatus.ERROR,
+            started_at=store.now_iso(),
+            error=f"{type(error).__name__}: {error}"[:500],
+        )
+        raise error
+
+    return Hooks(
+        before_model_request=before_model_request,
+        after_model_request=after_model_request,
+        model_request_error=model_request_error,
+        tool_validate_error=tool_validate_error,
+        output_validate_error=output_validate_error,
+        run_error=run_error,
+    )
+
+
+def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
+    agent: Agent[Deps, AgentAnswer] = Agent(
+        deps_type=Deps,
+        output_type=AgentAnswer,
+        instructions=SYSTEM_RULES,
+        retries={"tools": 1, "output": 1},
+        capabilities=[_trace_hooks()],
+    )
+
+    @agent.instructions
+    async def dynamic_context(ctx: RunContext[Deps]) -> str:
+        hubs = "\n".join(
+            f"- {h.hub_id}: {h.name} ({h.county_name}, {h.state}; {h.census_region})"
+            for h in ctx.deps.registry.list_active()
+        )
+        index = await _db(store.evidence_index, ctx.deps.db_path, ctx.deps.conversation_id)
+        evidence = "\n".join(f"- {eid}: {summary}" for eid, summary in index) or "- none yet"
+        return (
+            f"Today's date: {ctx.deps.today.isoformat()}.\n"
+            f"Active distribution hubs:\n{hubs}\n"
+            f"Metric catalog:\n{metrics.catalog_text()}\n"
+            f"Evidence available in this conversation:\n{evidence}"
+        )
+
+    @agent.tool
+    async def get_hubs(ctx: RunContext[Deps], region: Region | None = None) -> dict[str, Any]:
+        """List the active distribution hubs, optionally filtered by US Census region.
+
+        Args:
+            region: Optional Census region filter.
+        """
+        deps = ctx.deps
+        snapshots = [deps.registry.snapshot(h.hub_id) for h in deps.registry.list_active(region)]
+
+        async def compute() -> tuple[Matrix, list[str]]:
+            return engine.build_hub_list(hubs=snapshots, region=region, generated_at=datetime.now(UTC)), []
+
+        payload = {"region": region, "hubs": [(h.hub_id, h.revision) for h in snapshots]}
+        return await _run_tool(deps, "get_hubs", {"region": region}, payload, compute)
+
+    @agent.tool
+    async def rank_hubs(
+        ctx: RunContext[Deps],
+        metric: MetricRequest,
+        hubs: HubSelector | None = None,
+        order: Literal["desc", "asc"] = "desc",
+        limit: Annotated[int | None, Field(ge=1)] = None,
+    ) -> dict[str, Any]:
+        """Rank distribution hubs by one metric (deterministic, equal values share a rank).
+
+        Args:
+            metric: The metric to rank by (see the metric catalog).
+            hubs: Optional hub selection (specific hubs or a Census region); default is all active hubs.
+            order: 'desc' for highest first (default) or 'asc'.
+            limit: Optional number of top hubs to return.
+        """
+        deps = ctx.deps
+        args = {
+            "metric": metric.model_dump(mode="json"),
+            "hubs": hubs.model_dump(mode="json") if hubs else None,
+            "order": order,
+            "limit": limit,
+        }
+        try:
+            try:
+                metrics.validate(metric)
+            except metrics.MetricValidationError as exc:
+                raise ModelRetry(str(exc)) from None
+            selected = _selected_hubs(deps, hubs)
+        except ModelRetry as exc:
+            await _record(
+                deps,
+                EventKind.TOOL_CALL,
+                EventStatus.REJECTED,
+                name="rank_hubs",
+                payload_json=json.dumps(args),
+                error=str(exc),
+            )
+            raise
+
+        async def compute() -> tuple[Matrix, list[str]]:
+            warnings: list[str] = []
+            try:
+                records, source = await deps.fema.counties(h.county_fips for h in selected)
+                sources = [source]
+            except SourceError as exc:  # whole-source outage: every row becomes unavailable
+                records, sources = {}, []
+                warnings.append(f"FEMA NRI is unavailable: {exc}")
+            missing = [h.hub_id for h in selected if h.county_fips not in records]
+            if missing and not warnings:
+                warnings.append(f"FEMA NRI returned no record for: {', '.join(missing)}")
+            matrix = engine.build_ranking(
+                metric=metric,
+                hubs=selected,
+                records=records,
+                order=order,
+                limit=limit,
+                generated_at=datetime.now(UTC),
+                sources=sources,
+            )
+            return matrix, warnings
+
+        payload = {
+            **args,
+            "hubs": [(h.hub_id, h.revision) for h in selected],
+            "dataset": FEMA_EXPECTED_VERSION,
+        }
+        return await _run_tool(deps, "rank_hubs", args, payload, compute)
+
+    @agent.output_validator
+    async def validate_answer(ctx: RunContext[Deps], output: AgentAnswer) -> AgentAnswer:
+        """Evidence ids must exist in THIS conversation and be successful results;
+        components must fit them."""
+        ids = list(dict.fromkeys([*output.evidence_ids, *(c.evidence_id for c in output.components)]))
+        found = await _db(store.get_evidence, ctx.deps.db_path, ctx.deps.conversation_id, ids)
+        problem = await _answer_problem(ctx.deps, output, ids, found)
+        if problem:
+            await _record(ctx.deps, EventKind.OUTPUT_REPAIR, EventStatus.REJECTED, error=problem)
+            raise ModelRetry(problem)
+        return output.model_copy(update={"evidence_ids": ids})
+
+    return agent
+
+
+_ANALYST: Agent[Deps, AgentAnswer] | None = None
+
+
+def analyst_agent() -> Agent[Deps, AgentAnswer]:
+    global _ANALYST
+    if _ANALYST is None:
+        _ANALYST = build_analyst_agent()
+    return _ANALYST
+
+
+def _load_history(db_path: Path, conversation_id: str) -> list[ModelMessage]:
+    messages: list[ModelMessage] = []
+    for raw in store.load_history(db_path, conversation_id):
+        messages.extend(ModelMessagesTypeAdapter.validate_json(raw))
+    return messages
+
+
+async def run_question(
+    *,
+    conversation_id: str,
+    text: str,
+    settings: Settings,
+    db_path: Path,
+    registry: HubRegistry,
+    fema: FemaClient,
+    model: Model | None = None,
+    today: date | None = None,
+) -> str:
+    """Run one user question end to end; everything (answer, messages, usage, events, errors) is persisted.
+    Returns the run id; presentation builds the RunView from the store."""
+    run_id, _ = await _db(store.start_run, db_path, conversation_id, text)
+    deps = Deps(
+        settings=settings,
+        db_path=db_path,
+        registry=registry,
+        fema=fema,
+        conversation_id=conversation_id,
+        run_id=run_id,
+        today=today or settings.today_override or date.today(),
+    )
+    history = await _db(_load_history, db_path, conversation_id)
+    status, answer_json, error, usage_json, model_id = RunStatus.FAILED, None, None, None, settings.model_id
+    new_messages: list[ModelMessage] = []
+    try:
+        live = model is None
+        model_obj = model or build_model(settings)
+        model_id = settings.model_id if live else str(getattr(model_obj, "model_name", "test"))
+        with capture_run_messages() as captured:
+            try:
+                result = await analyst_agent().run(
+                    text,
+                    deps=deps,
+                    model=model_obj,
+                    message_history=history or None,
+                    model_settings=build_model_settings(settings) if live else None,
+                    usage_limits=UsageLimits(
+                        request_limit=settings.request_limit, tool_calls_limit=settings.tool_calls_limit
+                    ),
+                    timeout=settings.run_deadline_s,
+                )
+                status, answer_json = RunStatus.COMPLETE, result.output.model_dump_json()
+                new_messages = result.new_messages()
+                usage = result.usage
+                usage_json = json.dumps(
+                    {
+                        "model_id": model_id,
+                        "requests": usage.requests,
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "cost_usd": float(usage.cost) if usage.cost is not None else None,
+                    }
+                )
+            except RunTimedOut as exc:
+                new_messages = exc.all_messages()[len(history) :]
+                error = RunError(
+                    code=ErrorCode.DEADLINE, message="The analysis exceeded its time limit.", retryable=True
+                )
+            except UsageLimitExceeded as exc:
+                new_messages = captured[len(history) :]
+                error = RunError(
+                    code=ErrorCode.LIMIT, message=f"Execution limit reached: {exc}", retryable=False
+                )
+            except ModelAPIError as exc:
+                new_messages = captured[len(history) :]
+                error = RunError(
+                    code=ErrorCode.PROVIDER, message=f"The model provider failed: {exc}"[:500], retryable=True
+                )
+            except UnexpectedModelBehavior as exc:
+                new_messages = captured[len(history) :]
+                error = RunError(
+                    code=ErrorCode.OUTPUT_INVALID,
+                    message=f"Invalid model output: {exc}"[:500],
+                    retryable=True,
+                )
+    except MissingApiKeyError as exc:
+        error = RunError(code=ErrorCode.PROVIDER, message=str(exc), retryable=False)
+        await _db(
+            store.add_event,
+            db_path,
+            run_id=run_id,
+            conversation_id=conversation_id,
+            kind=EventKind.RUN_ERROR.value,
+            status=EventStatus.ERROR.value,
+            started_at=store.now_iso(),
+            error=str(exc),
+        )
+    except Exception as exc:  # never leave a run in 'running'
+        error = RunError(
+            code=ErrorCode.INTERNAL, message=f"{type(exc).__name__}: {exc}"[:500], retryable=False
+        )
+    if error is not None:
+        evidence = await _db(store.run_evidence_ids, db_path, run_id)
+        status = RunStatus.PARTIAL if evidence else RunStatus.FAILED
+    await _db(
+        store.finish_run,
+        db_path,
+        run_id,
+        status=status.value,
+        answer_json=answer_json,
+        model_messages_json=ModelMessagesTypeAdapter.dump_json(new_messages).decode()
+        if new_messages
+        else None,
+        model_id=model_id,
+        usage_json=usage_json,
+        error_json=error.model_dump_json() if error else None,
+    )
+    return run_id
+
+
+# =========================================================================== M0 compatibility check
+
+HubIdFixture = Literal[
+    "houston", "miami", "st_louis", "denver", "dallas", "chicago", "minneapolis", "detroit"
+]
 
 # Phase 1 values, used ONLY as deterministic fixtures for the compatibility check.
 FIXTURE_RANKING: list[dict[str, Any]] = [
@@ -127,7 +714,7 @@ def build_compat_agent(
         }
 
     @agent.tool
-    def snowfall_days(ctx: RunContext[CompatDeps], hub_id: HubId, year: int) -> dict:
+    def snowfall_days(ctx: RunContext[CompatDeps], hub_id: HubIdFixture, year: int) -> dict:
         """Number of days with modelled snowfall > 0 at one hub in one calendar year.
 
         Args:
@@ -171,6 +758,17 @@ COMPAT_SCENARIOS: tuple[CompatScenario, ...] = (
     ),
 )
 
+_COMPAT_TOOLS = ("rank_hubs", "snowfall_days")
+
+
+def mentions_number(text: str, number: str, unit_pattern: str | None = None) -> bool:
+    """True if `number` appears as a standalone number (not part of e.g. '20' or '12.5'), optionally followed
+    by a unit matching `unit_pattern`."""
+    pattern = rf"(?<![\d.]){re.escape(number)}(?![\d]|\.\d)"
+    if unit_pattern:
+        pattern += rf"\s*{unit_pattern}"
+    return re.search(pattern, text, flags=re.IGNORECASE) is not None
+
 
 def _tool_calls_by_response(messages: list[ModelMessage]) -> list[list[dict]]:
     """Function-tool calls grouped per model response (output-tool calls excluded)."""
@@ -180,7 +778,7 @@ def _tool_calls_by_response(messages: list[ModelMessage]) -> list[list[dict]]:
             calls = [
                 {"tool": p.tool_name, "args": p.args_as_dict()}
                 for p in msg.parts
-                if isinstance(p, ToolCallPart) and p.tool_name in ("rank_hubs", "snowfall_days")
+                if isinstance(p, ToolCallPart) and p.tool_name in _COMPAT_TOOLS
             ]
             if calls:
                 groups.append(calls)
@@ -191,16 +789,15 @@ def _output_mode(messages: list[ModelMessage]) -> str:
     last = next((m for m in reversed(messages) if isinstance(m, ModelResponse)), None)
     if last is None:
         return "none"
-    if any(
-        isinstance(p, ToolCallPart) and p.tool_name not in ("rank_hubs", "snowfall_days") for p in last.parts
-    ):
+    if any(isinstance(p, ToolCallPart) and p.tool_name not in _COMPAT_TOOLS for p in last.parts):
         return "tool_output"
     if any(isinstance(p, TextPart) for p in last.parts):
         return "native_or_prompted_text"
     return "unknown"
 
 
-def _check(scenario: str, groups: list[list[dict]], outputs: list[CompatAnswer]) -> dict[str, bool]:
+def check_scenario(scenario: str, groups: list[list[dict]], outputs: list[CompatAnswer]) -> dict[str, bool]:
+    """Deterministic checks; numbers must appear as standalone values (e.g. '20 snow days' is NOT '2')."""
     flat = [c for g in groups for c in g]
     final = outputs[-1]
     if scenario == "tool_call_structured_output":
@@ -213,6 +810,8 @@ def _check(scenario: str, groups: list[list[dict]], outputs: list[CompatAnswer])
         return {
             "queried_both_hubs": {"denver", "minneapolis"} <= hubs,
             "cites_both": {"S-denver-2025", "S-minneapolis-2025"} <= set(final.evidence_ids),
+            "states_9.32": mentions_number(final.answer, "9.32"),
+            "states_14.25": mentions_number(final.answer, "14.25"),
         }
     if scenario == "sequential_dependency":
         order = [c["tool"] for c in flat]
@@ -220,7 +819,7 @@ def _check(scenario: str, groups: list[list[dict]], outputs: list[CompatAnswer])
         return {
             "ranked_first": bool(order) and order[0] == "rank_hubs",
             "then_queried_top_hub": "houston" in snow,
-            "answer_mentions_2_days": "2" in final.answer,
+            "states_2_snow_days": mentions_number(final.answer, "2", r"(?:snow\s*)?days?\b"),
         }
     if scenario == "follow_up_with_history":
         return {
@@ -271,7 +870,9 @@ async def run_compat_check(settings: Settings, model: Model | None = None) -> di
             error = f"{type(exc).__name__}: {exc}"
         latency_ms = round((time.perf_counter() - start) * 1000)
         groups = _tool_calls_by_response(all_messages)
-        checks = _check(sc.name, groups, outputs) if outputs and len(outputs) == len(sc.prompts) else {}
+        checks = (
+            check_scenario(sc.name, groups, outputs) if outputs and len(outputs) == len(sc.prompts) else {}
+        )
         results.append(
             {
                 "scenario": sc.name,

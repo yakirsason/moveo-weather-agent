@@ -17,6 +17,7 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 ## Started
 - 2026-12-02 S0 dev workflow setup started on `planning/phase-2-3`
 - 2026-12-02 M0 started on `m0-environment`
+- 2026-12-02 M1 started on `m1-vertical-slice`
 
 ---
 
@@ -107,4 +108,25 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - Owner approval to push and merge `m0-environment`.
   - M1 must verify that the `Hooks` capability does not force streaming.
 - **Commits:** `01b601f` (M0 part 1) and the M0 closing commit on `m0-environment`.
+
+## 2026-12-02 M1 - Vertical slice (FEMA ranking end to end)
+- **Done:**
+  - "Which distribution hubs are most at risk?" → Gemini calls `rank_hubs` → live FEMA NRI → deterministic ranking → stored evidence E1 → rendered table with sources, limitations and analysis steps.
+  - Backend: typed contracts (Matrix D24, AgentAnswer, RunView, API), Hub Registry (8 hubs), Metric Registry, pure engine, SQLite store (C2 + C10 + C11), `app/sources/` package (shared HTTP client + FEMA), production agent (tools, dynamic instructions, output validator, Hooks trace, limits), presentation, API endpoints, `export-openapi` CLI.
+  - Frontend: generated OpenAPI types (`npm run gen:api`), ChatView, AnswerView, DataTable, safe Markdown subset (no new runtime dependency).
+- **How:**
+  - tool wrappers validate → reuse identical evidence (request key) → fetch → engine → immutable evidence; the model receives a compact, row-capped matrix;
+  - the output validator accepts only evidence ids of the current conversation and checks component columns and hubs; rejections are traced;
+  - FEMA cache stores only complete, validated responses; partial responses yield `unavailable`/excluded rows;
+  - result size bounds are configurable (`MAX_MATRIX_HUBS`, `MAX_METRIC_COLUMNS`, `MODEL_ROWS_CAP`); nothing assumes 8 hubs.
+- **Evidence:**
+  - `python scripts/check.py`: 6/6 PASS (104 backend tests offline, 1 skip for the future `periods.py`);
+  - `pytest -m live tests/test_live_fema.py`: PASS (live FEMA ranking = golden);
+  - live API run on port 8001: ranking Houston 0.1895 > Miami 0.1637 > St. Louis 0.1419 > Denver 0.1355 > Dallas 0.1226 > Chicago 0.1219 > Minneapolis 0.0894 > Detroit 0.0749 %/yr; follow-up "top 3" reused E1 with no tool call; 3 Gemini calls in total, ≈$0.030.
+- **Deviations from plan:**
+  - `openapi-typescript@7.13.0` is run through a pinned `npx` command with `typescript@5.9.3` instead of a devDependency: its peer range is TypeScript 5 and the project uses TypeScript 7, which has no JavaScript compiler API;
+  - `sources/http.py` retries are bounded by attempts and the run deadline, not yet by `ctx.remaining_time()` (M5);
+  - the `output_validate_error` hook does not fire for output-validator retries, so the validator records `output_repair` events itself.
+- **Follow-ups / blockers:** orchestrator review and merge; wave 2 (M2, M3, M6, M7).
+- **Commits:** the `M1:` commit on `m1-vertical-slice`.
 
