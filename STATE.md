@@ -23,7 +23,7 @@ None. Wave 1 (M1 + eval content) is merged. Wave 2 is next: M2, M3, M6, M7 in pa
 ## Next 3 actions
 1. Launch wave 2: M2 (FEMA analytics + filters), M3 (weather + periods + grouping; weather cache completeness rule), M6 (presentation + UX), M7 (hub management).
 2. Per agent: review → strict full `check.py` → merge → push (standing approval).
-3. Then M4 → M5; then M8 (run evals + E2E) → M9.
+3. Then M4 → M5; then M8 (run evals + E2E) → M9. Owner QA findings QA-01–09 (impl-plan §6.2) are acceptance checks for M2, M4, M5, M6.
 
 ## Blockers / waiting on owner
 - None for merges: standing approval granted 2026-12-02 (orchestrator merges and pushes after review + green checks).

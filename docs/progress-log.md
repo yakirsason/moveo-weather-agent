@@ -188,3 +188,8 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Deviations from plan:** `compare_hubs` wiring (group_by, multi-period, time_series) waits for M2 (it owns the tool); until then grouping is exercised at engine/`weather.py` level. Weather ranking is a separate engine builder (`build_weather_ranking`) so M2 can refactor `build_ranking` without conflicts.
 - **Follow-ups / blockers:** after M2 merges: wire `weather.comparison` / `weather.time_series` into `compare_hubs`, weather filters (E15) and `analyze_hub(weather_period)`; M6 renders `time_series` as a line chart.
 - **Commits:** the `M3:` commit on `m3-weather`.
+
+## 2026-12-02 M1 owner Product QA (manual, owner + ChatGPT)
+- **Result:** PASS, 5/5 scenarios (overall ranking 18.7s, Midwest tornado 12.0s, hurricane investigation 15.7s, unsupported shutdown-probability premise 22.7s, South hub listing 7.8s; average 15.4s). No numerical defects; architecture and model choice remain approved.
+- **Findings:** QA-01–QA-09, recorded with milestone owners in `implementation-plan.md` §6.2 (M2: QA-01–03; M6: QA-04–07; M4: QA-08; M5: QA-09). Performance baseline: about 87% of latency is Gemini requests; no optimisation project now.
+- **Actions:** QA-01–03 forwarded to the running M2 agent and QA-02/04–07 to the running M6 agent (no restart); M4/M5 pick theirs up at start. Re-verified at milestone acceptance and in M8.
