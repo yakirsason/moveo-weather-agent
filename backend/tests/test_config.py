@@ -70,3 +70,9 @@ def test_secret_never_leaks():
     redacted = s.redacted()
     assert FAKE_KEY not in json.dumps(redacted)
     assert redacted["google_api_key"] == "***configured***"
+
+
+def test_source_retry_wait_limit_is_configurable(tmp_path):
+    assert load_settings({}, env_file=tmp_path / "x").source_max_retry_wait_s == 5
+    s = load_settings({"SOURCE_MAX_RETRY_WAIT_S": "2.5"}, env_file=tmp_path / "x")
+    assert s.source_max_retry_wait_s == 2.5

@@ -712,6 +712,29 @@ class Conversation(BaseModel):
     updated_at: datetime
 
 
+# [M4] Conversation management: sidebar list, resume (detail), rename. Additive.
+
+
+class ConversationSummary(Conversation):
+    """One sidebar entry. `last_activity_at` is the start of the latest run (or `created_at` if none);
+    the list is ordered by it, newest first. Renaming updates `updated_at` but not the order."""
+
+    last_activity_at: datetime
+    run_count: int = Field(ge=0)
+    last_question: str | None = Field(None, description="Preview of the latest question (truncated)")
+
+
+class ConversationDetail(Conversation):
+    """A conversation with every run as a `RunView`, ordered by `seq` (resume after reload)."""
+
+    runs: list[RunView] = Field(default_factory=list)
+
+
+class RenameConversationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=200)
+
+
 class CreateConversationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(None, max_length=200)
@@ -832,3 +855,79 @@ class UpdateHubRequest(BaseModel):
         if self.name is None and self.candidate is None:
             raise ValueError("provide a new name, a new location candidate, or both")
         return self
+
+
+# --------------------------------------------------------------------------- [M5] source reliability
+# Typed outcome and telemetry of outbound source requests (sources/http.py). Not part of the HTTP API
+# yet; M5b turns them into Analysis Trace events (QA-09).
+
+
+class SourceErrorCode(StrEnum):
+    """Why a source request failed (docs/architecture.md §5.6). Run-level mapping: SOURCE_DEADLINE ->
+    `ErrorCode.DEADLINE`; any other source failure is row-level (`unavailable`), never a run error."""
+
+    TIMEOUT = "SOURCE_TIMEOUT"  # every attempt timed out
+    RATE_LIMITED = "SOURCE_RATE_LIMITED"  # HTTP 429 (or a Retry-After longer than the retry wait limit)
+    UNAVAILABLE = "SOURCE_UNAVAILABLE"  # 5xx, connection failure, upstream server error in a 200 body
+    REJECTED = "SOURCE_REJECTED"  # non-retryable 4xx (or an upstream client error in a 200 body)
+    INVALID_RESPONSE = "SOURCE_INVALID_RESPONSE"  # non-JSON, wrong shape, failed validation
+    DEADLINE = "SOURCE_DEADLINE"  # the run's remaining time cannot fit another attempt or wait
+
+
+class CacheOutcome(StrEnum):
+    HIT = "hit"  # fresh cached entry used, no request
+    MISS = "miss"  # nothing cached, fetched
+    EXPIRED = "expired"  # cached entry past `fresh_until`, re-fetched
+    STALE_SERVED = "stale_served"  # re-fetch failed, the expired entry was served (flagged stale)
+
+
+class SourceRetry(BaseModel):
+    attempt: int  # 1-based attempt that failed and was retried
+    reason: SourceErrorCode
+    detail: str
+    wait_ms: int  # backoff or Retry-After wait before the next attempt
+
+
+class SourceRequestTelemetry(BaseModel):
+    """One logical source request (all of its attempts)."""
+
+    source: str | None = None  # e.g. "fema_nri", "openmeteo_archive"
+    method: str
+    url: str  # without the query string
+    started_at: datetime
+    duration_ms: int
+    attempts: int  # HTTP attempts actually sent (0 when the deadline left no time)
+    retries: list[SourceRetry] = Field(default_factory=list)
+    status_code: int | None = None  # of the last response, if any
+    ok: bool
+    error_code: SourceErrorCode | None = None
+    error: str | None = None
+
+
+class SourceCacheEvent(BaseModel):
+    source: str
+    key: str
+    outcome: CacheOutcome
+
+
+class SourceTelemetry(BaseModel):
+    """Everything source-related recorded within one `record_source_telemetry()` scope (one run)."""
+
+    requests: list[SourceRequestTelemetry] = Field(default_factory=list)
+    cache: list[SourceCacheEvent] = Field(default_factory=list)
+    deduplicated: int = 0  # requests that joined another caller's identical in-flight request
+
+    @property
+    def attempts(self) -> int:
+        return sum(r.attempts for r in self.requests)
+
+    @property
+    def retries(self) -> int:
+        return sum(len(r.retries) for r in self.requests)
+
+    @property
+    def failures(self) -> int:
+        return sum(1 for r in self.requests if not r.ok)
+
+    def cache_count(self, outcome: CacheOutcome) -> int:
+        return sum(1 for c in self.cache if c.outcome == outcome)

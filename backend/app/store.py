@@ -180,6 +180,142 @@ def load_history(db_path: Path, conversation_id: str, max_runs: int = 20) -> lis
     return [r[0] for r in rows]
 
 
+# --------------------------------------------------------------------------- conversations (M4)
+# Sidebar list, resume (batched detail), rename, delete. Fixed statement counts per action, no N+1:
+#   list = 1 · detail = 2 (runs joined to the conversation; all of its events incl. evidence) · rename = 1 ·
+#   delete = 1 (the FK cascade conversations -> runs -> run_events needs `PRAGMA foreign_keys = ON`, set in
+#   `connect`; source_cache and other conversations are never touched).
+
+QUESTION_PREVIEW_CHARS = 120
+
+
+@dataclass(frozen=True)
+class ConversationSummaryRow:
+    id: str
+    title: str
+    created_at: str
+    updated_at: str
+    last_activity_at: str
+    run_count: int
+    last_question: str | None
+
+
+def _preview(text: str | None) -> str | None:
+    if text is None or len(text) <= QUESTION_PREVIEW_CHARS:
+        return text
+    return text[: QUESTION_PREVIEW_CHARS - 1].rstrip() + "…"
+
+
+def list_conversations(db_path: Path, limit: int = 50, offset: int = 0) -> list[ConversationSummaryRow]:
+    """Newest activity first (latest run start, else creation); ties broken by insertion order."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.title, c.created_at, c.updated_at, COUNT(r.id) AS run_count,"
+            " COALESCE(MAX(r.started_at), c.created_at) AS last_activity_at,"
+            " (SELECT l.user_text FROM runs l WHERE l.conversation_id = c.id ORDER BY l.seq DESC LIMIT 1)"
+            " AS last_question"
+            " FROM conversations c LEFT JOIN runs r ON r.conversation_id = c.id"
+            " GROUP BY c.id ORDER BY last_activity_at DESC, c.rowid DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+    return [
+        ConversationSummaryRow(
+            id=r["id"],
+            title=r["title"],
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+            last_activity_at=r["last_activity_at"],
+            run_count=r["run_count"],
+            last_question=_preview(r["last_question"]),
+        )
+        for r in rows
+    ]
+
+
+@dataclass(frozen=True)
+class ConversationRuns:
+    """One conversation's runs (ordered by seq), trace events and evidence, loaded in two statements.
+
+    Its read methods mirror the module functions `get_run`, `get_evidence`, `run_evidence_ids` and
+    `list_events` (same signatures, `db_path` ignored), so `presentation.build_run_view` can build every
+    RunView of the conversation from memory. Reads stay scoped to this conversation (isolation)."""
+
+    conversation: ConversationRow
+    runs: list[sqlite3.Row]
+    events_by_run: dict[str, list[sqlite3.Row]]
+    evidence: dict[str, str]  # evidence_id -> result_json
+
+    def get_run(self, db_path: Path, run_id: str) -> sqlite3.Row | None:
+        return next((r for r in self.runs if r["id"] == run_id), None)
+
+    def get_evidence(self, db_path: Path, conversation_id: str, evidence_ids: list[str]) -> dict[str, str]:
+        if conversation_id != self.conversation.id:
+            return {}
+        return {e: self.evidence[e] for e in evidence_ids if e in self.evidence}
+
+    def run_evidence_ids(self, db_path: Path, run_id: str) -> list[str]:
+        return [e["evidence_id"] for e in self.events_by_run.get(run_id, []) if e["evidence_id"] is not None]
+
+    def list_events(self, db_path: Path, run_id: str) -> list[sqlite3.Row]:
+        return self.events_by_run.get(run_id, [])
+
+
+def load_conversation_runs(db_path: Path, conversation_id: str) -> ConversationRuns | None:
+    """Everything needed to rebuild a conversation's RunViews: 2 statements, 1 for an unknown id."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT c.id AS c_id, c.title AS c_title, c.created_at AS c_created_at,"
+            " c.updated_at AS c_updated_at, r.*"
+            " FROM conversations c LEFT JOIN runs r ON r.conversation_id = c.id"
+            " WHERE c.id = ? ORDER BY r.seq",
+            (conversation_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        events = conn.execute(
+            "SELECT run_id, seq, kind, name, status, started_at, duration_ms, payload_json, error,"
+            " evidence_id, result_json FROM run_events WHERE conversation_id = ? ORDER BY run_id, seq",
+            (conversation_id,),
+        ).fetchall()
+    first = rows[0]
+    conversation = ConversationRow(
+        id=first["c_id"],
+        title=first["c_title"],
+        created_at=first["c_created_at"],
+        updated_at=first["c_updated_at"],
+    )
+    runs = [r for r in rows if r["id"] is not None]
+    known = {r["id"] for r in runs}
+    events_by_run: dict[str, list[sqlite3.Row]] = {}
+    evidence: dict[str, str] = {}
+    for e in events:
+        if e["run_id"] not in known:  # a run that started after the first statement
+            continue
+        events_by_run.setdefault(e["run_id"], []).append(e)
+        if e["evidence_id"] is not None:
+            evidence[e["evidence_id"]] = e["result_json"]
+    return ConversationRuns(
+        conversation=conversation, runs=runs, events_by_run=events_by_run, evidence=evidence
+    )
+
+
+def rename_conversation(db_path: Path, conversation_id: str, title: str) -> ConversationRow | None:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?"
+            " RETURNING id, title, created_at, updated_at",
+            (title, now_iso(), conversation_id),
+        ).fetchall()
+    return ConversationRow(**dict(rows[0])) if rows else None
+
+
+def delete_conversation(db_path: Path, conversation_id: str) -> bool:
+    """Delete one conversation; its runs and run_events (trace + evidence) go by FK cascade."""
+    with connect(db_path) as conn:
+        deleted = conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,)).rowcount
+    return deleted > 0
+
+
 # --------------------------------------------------------------------------- run events (trace + evidence)
 
 

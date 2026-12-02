@@ -11,9 +11,11 @@ from __future__ import annotations
 import csv
 import io
 import json
+import sqlite3
 from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import quote
 
 from app import metrics, store
@@ -22,6 +24,7 @@ from app.contracts import (
     ChartPoint,
     ChartSeries,
     Column,
+    ConversationDetail,
     Exclusion,
     LimitationCode,
     LimitationView,
@@ -69,6 +72,20 @@ CSV_FIELDS = (
 
 class RunNotFoundError(LookupError):
     pass
+
+
+class RunReader(Protocol):
+    """The store reads a RunView needs: the `store` module itself, or a preloaded `store.ConversationRuns`."""
+
+    def get_run(self, db_path: Path, run_id: str) -> sqlite3.Row | None: ...
+
+    def get_evidence(
+        self, db_path: Path, conversation_id: str, evidence_ids: list[str]
+    ) -> dict[str, str]: ...
+
+    def run_evidence_ids(self, db_path: Path, run_id: str) -> list[str]: ...
+
+    def list_events(self, db_path: Path, run_id: str) -> list[sqlite3.Row]: ...
 
 
 # --------------------------------------------------------------------------- views
@@ -435,10 +452,15 @@ def _limitations(matrices: list[Matrix]) -> list[LimitationView]:
 
 
 def _trace(
-    db_path: Path, run_id: str, usage_json: str | None, started: str, finished: str | None
+    db_path: Path,
+    run_id: str,
+    usage_json: str | None,
+    started: str,
+    finished: str | None,
+    reader: RunReader = store,
 ) -> TraceView:
     events = []
-    for e in store.list_events(db_path, run_id):
+    for e in reader.list_events(db_path, run_id):
         detail = e["error"]
         if detail is None and e["payload_json"]:
             detail = e["payload_json"][:500]
@@ -463,8 +485,10 @@ def _trace(
     return TraceView(events=events, usage=usage, duration_ms=duration)
 
 
-def build_run_view(db_path: Path, run_id: str) -> RunView:
-    run = store.get_run(db_path, run_id)
+def build_run_view(db_path: Path, run_id: str, reader: RunReader = store) -> RunView:
+    """`reader` defaults to the store module; `build_conversation_detail` passes a preloaded
+    `store.ConversationRuns` so a whole conversation is built without per-run queries (M4)."""
+    run = reader.get_run(db_path, run_id)
     if run is None:
         raise RunNotFoundError(run_id)
     conversation_id = run["conversation_id"]
@@ -475,7 +499,7 @@ def build_run_view(db_path: Path, run_id: str) -> RunView:
         ids = list(dict.fromkeys([*answer.evidence_ids, *(c.evidence_id for c in answer.components)]))
         evidence = {
             k: Matrix.model_validate_json(v)
-            for k, v in store.get_evidence(db_path, conversation_id, ids).items()
+            for k, v in reader.get_evidence(db_path, conversation_id, ids).items()
         }
         matrices = [evidence[i] for i in ids if i in evidence]
         components = [
@@ -484,10 +508,10 @@ def build_run_view(db_path: Path, run_id: str) -> RunView:
             if c.evidence_id in evidence
         ]
     else:  # partial or failed run: show whatever evidence this run produced, as plain tables, no LLM text
-        own = store.run_evidence_ids(db_path, run_id)
+        own = reader.run_evidence_ids(db_path, run_id)
         evidence = {
             k: Matrix.model_validate_json(v)
-            for k, v in store.get_evidence(db_path, conversation_id, own).items()
+            for k, v in reader.get_evidence(db_path, conversation_id, own).items()
         }
         matrices = [evidence[i] for i in own if i in evidence]
         components = [
@@ -511,6 +535,21 @@ def build_run_view(db_path: Path, run_id: str) -> RunView:
         components=components,
         sources=_sources(matrices),
         limitations=limitations,
-        trace=_trace(db_path, run_id, run["usage_json"], run["started_at"], run["finished_at"]),
+        trace=_trace(db_path, run_id, run["usage_json"], run["started_at"], run["finished_at"], reader),
         error=RunError.model_validate_json(run["error_json"]) if run["error_json"] else None,
+    )
+
+
+# --------------------------------------------------------------------------- conversation detail (M4)
+
+
+def build_conversation_detail(db_path: Path, conversation_id: str) -> ConversationDetail | None:
+    """A conversation with all of its RunViews (resume after reload), or None if it does not exist.
+    Two SQL statements in total, whatever the number of runs (dev-workflow §6 "Open conversation")."""
+    loaded = store.load_conversation_runs(db_path, conversation_id)
+    if loaded is None:
+        return None
+    return ConversationDetail(
+        **loaded.conversation.__dict__,
+        runs=[build_run_view(db_path, r["id"], reader=loaded) for r in loaded.runs],
     )

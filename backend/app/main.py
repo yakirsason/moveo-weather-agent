@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 import anyio
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import ValidationError
 
 from app import __version__, presentation, store
@@ -19,12 +19,15 @@ from app.agent import run_question
 from app.config import Settings, load_settings
 from app.contracts import (
     Conversation,
+    ConversationDetail,
+    ConversationSummary,
     CreateConversationRequest,
     CreateHubRequest,
     HealthResponse,
     Hub,
     HubValidation,
     MessageRequest,
+    RenameConversationRequest,
     ResolveHubRequest,
     ResolveHubResponse,
     RunView,
@@ -71,6 +74,7 @@ def create_app(
             timeout_s=s.source_timeout_s,
             max_retries=s.source_max_retries,
             concurrency=s.source_concurrency,
+            max_retry_wait_s=s.source_max_retry_wait_s,
             transport=transport,
         )
         app.state.fema = FemaClient(http)
@@ -160,6 +164,52 @@ def create_app(
             store.create_conversation, request.app.state.settings.db_path, title
         )
         return Conversation.model_validate(row.__dict__)
+
+    # ----- conversations (M4): sidebar list, resume, rename, delete. 404 for unknown ids.
+
+    @app.get("/api/conversations", response_model=list[ConversationSummary])
+    async def list_conversations(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> list[ConversationSummary]:
+        """Newest activity first."""
+        rows = await anyio.to_thread.run_sync(
+            store.list_conversations, request.app.state.settings.db_path, limit, offset
+        )
+        return [ConversationSummary.model_validate(r.__dict__) for r in rows]
+
+    @app.get("/api/conversations/{conversation_id}", response_model=ConversationDetail)
+    async def get_conversation(conversation_id: str, request: Request) -> ConversationDetail:
+        """The conversation with every run as a RunView, in order (resume after a reload)."""
+        detail = await anyio.to_thread.run_sync(
+            presentation.build_conversation_detail, request.app.state.settings.db_path, conversation_id
+        )
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return detail
+
+    @app.patch("/api/conversations/{conversation_id}", response_model=Conversation)
+    async def rename_conversation(
+        conversation_id: str, body: RenameConversationRequest, request: Request
+    ) -> Conversation:
+        row = await anyio.to_thread.run_sync(
+            store.rename_conversation, request.app.state.settings.db_path, conversation_id, body.title
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return Conversation.model_validate(row.__dict__)
+
+    @app.delete("/api/conversations/{conversation_id}", status_code=204)
+    async def delete_conversation(conversation_id: str, request: Request) -> Response:
+        """Removes the conversation, its runs and their events (trace and evidence). The source cache and
+        other conversations are untouched."""
+        deleted = await anyio.to_thread.run_sync(
+            store.delete_conversation, request.app.state.settings.db_path, conversation_id
+        )
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return Response(status_code=204)
 
     @app.post("/api/conversations/{conversation_id}/messages", response_model=RunView)
     async def post_message(conversation_id: str, body: MessageRequest, request: Request) -> RunView:

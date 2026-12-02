@@ -9,10 +9,11 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR / ".env"
@@ -33,6 +34,7 @@ class Settings(BaseModel):
     source_timeout_s: float = Field(10, gt=0)
     source_max_retries: int = Field(2, ge=0)
     source_concurrency: int = Field(5, ge=1)
+    source_max_retry_wait_s: float = Field(5, gt=0)  # [M5] longest Retry-After / backoff wait honoured
     # Matrix size bounds. Never derived from the initial hub count: users add hubs (P3).
     max_matrix_hubs: int = Field(50, ge=1)
     max_metric_columns: int = Field(8, ge=1)
@@ -53,6 +55,26 @@ class Settings(BaseModel):
         return data
 
 
+class ModelPrice(BaseModel):
+    """Standard-tier token prices of one model, USD per million tokens."""
+
+    model_config = ConfigDict(frozen=True)
+    input_per_mtok: Decimal
+    output_per_mtok: Decimal
+    cache_read_per_mtok: Decimal | None = None  # None: cached input is billed at the input price
+
+
+# [M5] Price table for estimated cost (QA-09), keyed by model name without the provider prefix. Single
+# source of truth: the values are the `genai-prices` data (0.2.5, installed with pydantic-ai-slim 2.77.0)
+# that Pydantic AI used for `usage.cost` in the M0 compat report (backend/reports/compat-*.json);
+# tests/test_usage.py fails if the two diverge. Unknown models (scripted/test) have no estimate.
+MODEL_PRICES: Mapping[str, ModelPrice] = {
+    "gemini-4-hydrogen": ModelPrice(
+        input_per_mtok=Decimal("1.5"), output_per_mtok=Decimal("7.5"), cache_read_per_mtok=Decimal("0.075")
+    ),
+}
+
+
 # environment variable -> Settings field
 _ENV_FIELDS = {
     "MODEL_ID": "model_id",
@@ -65,6 +87,7 @@ _ENV_FIELDS = {
     "SOURCE_TIMEOUT_S": "source_timeout_s",
     "SOURCE_MAX_RETRIES": "source_max_retries",
     "SOURCE_CONCURRENCY": "source_concurrency",
+    "SOURCE_MAX_RETRY_WAIT_S": "source_max_retry_wait_s",
     "MAX_MATRIX_HUBS": "max_matrix_hubs",
     "MAX_METRIC_COLUMNS": "max_metric_columns",
     "MODEL_ROWS_CAP": "model_rows_cap",
