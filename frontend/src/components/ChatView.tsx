@@ -26,7 +26,7 @@ import {
   SPEECH_DISCLOSURE,
   type Dictation,
 } from '../speech'
-import { enterSends, hasFinePointer } from '../composer'
+import { currentDevice, enterSends, isMobileDevice } from '../composer'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
 import { Icon } from './Icon'
@@ -601,7 +601,7 @@ export function ChatView({
                 shiftKey: e.shiftKey,
                 isComposing: e.nativeEvent.isComposing,
               }
-              if (!enterSends(key, hasFinePointer())) return
+              if (!enterSends(key, isMobileDevice(currentDevice()))) return
               e.preventDefault()
               send(draft)
             }}
