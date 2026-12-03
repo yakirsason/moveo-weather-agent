@@ -17,16 +17,18 @@ test('J7: add Memphis, validate it, activate it and compare it with Dallas', asy
   await expect(page.getByRole('heading', { name: 'Distribution hubs' })).toBeVisible()
   await page.getByRole('button', { name: 'Add hub' }).click()
 
-  await page.getByRole('textbox', { name: 'Location search' }).fill('Memphis')
-  await page.getByRole('button', { name: 'Search' }).click()
-  const candidate = page.getByRole('radio', { name: /Memphis, Tennessee/ })
+  // M12e (D77): autocomplete in the location dialog (US places only); nothing is chosen automatically.
+  await page.getByRole('combobox', { name: 'Location search' }).fill('Memphis')
+  const candidate = page.getByRole('option', { name: 'Memphis, TN · Shelby County' })
   await expect(candidate).toBeVisible()
-  await expect(candidate).not.toBeChecked() // nothing is selected automatically
+  await expect(page.getByRole('option').first()).toHaveAccessibleName('Memphis, TN · Shelby County')
+  await expect(page.getByRole('button', { name: 'Activate hub' })).toHaveCount(0)
 
   const validation = page.waitForResponse((r) => r.url().endsWith('/api/hubs/validate'))
-  await candidate.check()
+  await candidate.click()
   expect((await validation).ok()).toBe(true)
-  const checks = page.getByRole('listitem')
+  const checks = page.getByRole('list', { name: 'Validation checks' }).getByRole('listitem')
+  await expect(checks).toHaveCount(7)
   await expect(checks.filter({ hasText: 'County (FIPS)' })).toContainText('47157')
   await expect(checks.filter({ hasText: 'FEMA NRI record' })).toContainText('✓')
   await expect(checks.filter({ hasText: 'Weather data (Open-Meteo)' })).toContainText('✓')
@@ -42,6 +44,7 @@ test('J7: add Memphis, validate it, activate it and compare it with Dallas', asy
   }
   addedHubId = hub.hub_id
   expect(hub.county_fips).toBe('47157')
+  await expect(page.getByRole('dialog')).toHaveCount(0) // the dialog closes after activation
   await expect(page.getByRole('table').getByText(hub.name, { exact: true })).toBeVisible()
 
   // The new hub is in the analyst's catalog automatically (no coordinates from the model).
