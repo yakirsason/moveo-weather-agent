@@ -1021,6 +1021,15 @@ class AlertChange(StrEnum):
     LEFT = "left"  # the hub left the rule's hub set (archived)
 
 
+class AlertRankCause(StrEnum):
+    """[M12f, D78] Why a hub's rank moved while its own value and status did not (set on `rank` alerts only).
+    Derived from the two snapshots; the detection of the change itself is unchanged."""
+
+    HUB_SET = "hub_set"  # only hubs joining or leaving the rule explain it (same place among the other hubs)
+    OTHER_HUBS = "other_hubs"  # same hub set: other hubs' values or statuses moved it
+    MIXED = "mixed"  # hubs joined or left, and other hubs' values also moved it
+
+
 class AlertCheckStatus(StrEnum):
     BASELINE = "baseline"  # first good check (or the rule's definition changed): snapshot stored, no alert
     OK = "ok"  # compared with the last good snapshot
@@ -1034,6 +1043,8 @@ class AlertRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[a-z0-9_]+$", max_length=40)
     label: str = Field(min_length=1, max_length=120)
+    # [M12f, D78] One plain sentence for the Alerts view: what the rule watches and why it matters
+    description: str | None = Field(None, max_length=240)
     metric: MetricRequest  # exactly one metric; weather metrics need a period (e.g. last_n_days n=90)
     hub_ids: list[HubId] | None = Field(None, description="Hubs to watch; omit for every active hub")
     order: Literal["desc", "asc"] = "desc"  # rank 1 = highest value (desc) or lowest (asc)
@@ -1080,6 +1091,11 @@ class AlertEvent(BaseModel):
     current: AlertHubState | None = None  # None: the hub left the rule's hub set
     metric: AlertMetricView
     message: str  # deterministic text (values through the shared display rule; no LLM)
+    # [M12f, D78] A `rank` alert whose own value and status did not change: why the rank moved, and the hubs
+    # that joined or left the rule in this check (names), so a network change never reads as a risk change
+    rank_cause: AlertRankCause | None = None
+    hubs_joined: list[str] = Field(default_factory=list)
+    hubs_left: list[str] = Field(default_factory=list)
 
 
 class AlertRuleStatus(BaseModel):

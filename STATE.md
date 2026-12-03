@@ -21,6 +21,7 @@
 - M12b mobile + UI/UX round (D74 U1–U13, `lucide-react` 1.86.0) on `m12-mobile-ui`, main (M12a + M12c) merged in: composer, push drawer, RTL bubbles, rounder tokens, tooltip, breakdown category totals; check.py full + E2E 26/26 green; awaiting orchestrator review/merge.
 - Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.
 - M12c answer quality (`m12-answer-quality`): D75 instruction edits (concise decision-oriented shape, displayed precision, limitations only in caveats, FEMA long-run vs ERA5 history labels) + inline-citation assessment (deferred); implemented, pending owner review and the orchestrator's live eval.
+- M12f Alerts page UX (`m12f-alerts-ux`, D78): summary strip, state headlines, recent changes (risk vs ranking vs network via additive `rank_cause`), collapsed rankings, plain wording, "Manual checks"; implemented, pending owner review.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.

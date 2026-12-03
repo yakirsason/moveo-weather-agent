@@ -252,7 +252,7 @@ Errors use HTTP 4xx only for bad API input. Agent and run failures are reported 
 
 **Hub management contracts (M7):** `ResolveHubRequest{query}` → `ResolveHubResponse{query, kind, candidates: [HubCandidate], selection_required, attribution: [SourceRef]}`; `ValidateHubRequest{candidate, hub_id?}` → `HubValidation{ok, checks: [ValidationCheck{check, status: passed|failed|warning|skipped, detail}], proposed?: HubLocation, attribution}`; `CreateHubRequest{candidate, name?}` → `Hub`; `UpdateHubRequest{name?, candidate?}` (at least one) → `Hub`. `HubCandidate` carries `kind` (place | address | coordinates), label, suggested name, lat/lon, country, state, county, timezone, population, source and `eligible` / `ineligible_reason`.
 
-**Alert contracts (D70, additive):** `AlertRule{id, label, metric: MetricRequest, hub_ids?, order, conditions: [value|rank|status|revision]}` (exactly one metric: no merged score, D8); `AlertMetricView{metric_id, label, unit, dimension, decimals, significant_digits?, period?, dataset_version?}`; `AlertHubState{hub_id, hub_name, revision, cell: Cell, display, rank?, ranked_of, comparable, period?}` (`cell` copied from the engine's `Matrix`; `display` = `presentation.display_text`); `AlertEvent{id, rule_id, rule_label, checked_at, hub_id, hub_name, changes: [value|rank|status|revision|coverage|joined|left], previous?, current?, metric, message}`; `AlertRuleStatus{rule, last_checked_at?, last_status?: baseline|ok|incomplete|error, last_detail?, last_good_at?, metric?, hubs: [AlertHubState]}`; `AlertCheckResult{checked_at, rules, events}`; `AlertsView{rules, events}`.
+**Alert contracts (D70, additive):** `AlertRule{id, label, description?, metric: MetricRequest, hub_ids?, order, conditions: [value|rank|status|revision]}` (exactly one metric: no merged score, D8); `AlertMetricView{metric_id, label, unit, dimension, decimals, significant_digits?, period?, dataset_version?}`; `AlertHubState{hub_id, hub_name, revision, cell: Cell, display, rank?, ranked_of, comparable, period?}` (`cell` copied from the engine's `Matrix`; `display` = `presentation.display_text`); `AlertEvent{id, rule_id, rule_label, checked_at, hub_id, hub_name, changes: [value|rank|status|revision|coverage|joined|left], previous?, current?, metric, message, rank_cause?: hub_set|other_hubs|mixed, hubs_joined: [str], hubs_left: [str]}` ([M12f, D78] additive: `description` is one plain sentence for the Alerts view and not part of the rule fingerprint; `rank_cause` is set on a `rank` alert whose own value and status did not change, with the names of the hubs that joined or left the rule in that check when the cause involves the hub set; events stored earlier load with the defaults); `AlertRuleStatus{rule, last_checked_at?, last_status?: baseline|ok|incomplete|error, last_detail?, last_good_at?, metric?, hubs: [AlertHubState]}`; `AlertCheckResult{checked_at, rules, events}`; `AlertsView{rules, events}`.
 
 ### 5.2 Tool requests (LLM → app)
 
@@ -646,8 +646,8 @@ A Hubs view with these functions:
 | Network or backend unreachable | Inline error |
 | Empty conversation | The welcome screen |
 
-### 9.6 Alerts [bonus, D70]
-An **Alerts** view in the navigation column (`views/AlertsView.tsx`): a header with **Check now** (`POST /api/alerts/check`), a status line after each check ("Checked 2 rules: 3 new alerts."; amber when a rule was not compared), then one panel per rule: label, dimension and metric (unit, effective period), the last check (chip: Not checked / Baseline set / Checked / Not compared / Error, with the time), the reason when a rule was not compared, every alert of the rule's most recent check with alerts, in the checker's order (change chips, hub, rank and value before → after; alerts raised by the check just run are highlighted and their count equals the status line; the deterministic message is the row tooltip), earlier checks' alerts behind "N earlier alerts" (nothing is dropped silently), and the last good snapshot behind a disclosure. Values are the snapshot `Cell`s through `format.ts` (`CellText`), so missing data is a status chip, never 0. States: loading skeleton, load error with Retry, check failure, no rules configured, "Not checked yet", "No alerts". No model request.
+### 9.6 Alerts [bonus, D70; UX M12f, D78]
+An **Alerts** view in the navigation column (`views/AlertsView.tsx`; states, counts and wording in `src/alerts.ts`, unit-tested in `src/test/alerts.test.ts`), in monitoring order: a header with **Check now** (`POST /api/alerts/check`) and the monitoring mode stated from the configuration ("Manual checks": no internal schedule exists; an external scheduler can call the same endpoint); a summary strip (monitored hubs = distinct hubs in the rules' current rankings, active rules with "N not compared", new alerts = the alerts of the latest check, last checked); one headline (`role="status"`: not started, "Monitoring started" after the baseline, "No changes", "N changes in the last check" with counts by kind, "Nothing could be compared") with notes for rules not compared, rules that failed and partial data, and "The check failed" (`role="alert"`) when the request fails, keeping the last good data on screen; **Recent changes**: the latest check with changes in full, risk changes first, each row with its kind (risk change, data change, ranking change, network change, hub updated), hub, metric, previous → new value, rank ("8th of 8 → 9th of 9"), a plain reason (network changes name the hubs added or removed, from `rank_cause`) and the time, "New" on the latest check's alerts, older checks behind "N earlier changes" (nothing dropped; the deterministic message is the row tooltip); then **Monitoring rules**, one panel per rule: label, its one-line `description`, dimension, metric, period and scope, a status chip (Not started / Monitoring started / N changes / No changes / Not compared / Check failed) with the time, the reason in plain words when not compared or failed, the partial-coverage note ("All 8 hubs have data for 83 of 90 days …"), and the current ranking collapsed by default ("Show current ranking (8 hubs)"). Values are the snapshot `Cell`s through `format.ts` (`CellText`), so missing data is a status chip and coverage chips stay, never 0. States: loading skeleton, load error with Retry, check failure, no rules configured. Responsive: two summary columns on phones, stacked change rows, no sideways scroll at 390 px. No model request.
 
 ## 10. Reliability and configuration
 
@@ -713,6 +713,7 @@ rule's last good snapshot:
 | Displayed value changed (`presentation.display_text`, the shared formatter's rule) | `value` alert; float noise below the display precision never alerts |
 | Rank among the rule's hubs changed (engine competition rank, ties share a rank) | `rank` alert |
 | A hub joined or left the set (added, restored, archived) | `joined` / `left` (reported with the rank condition, since they shift ranks) |
+| [D78] A rank moved while the hub's own value and status did not | the `rank` alert carries `rank_cause`: `hub_set` (same place among the hubs ranked in both snapshots and no hub above it gained or lost a rank: a network change, with `hubs_joined`/`hubs_left`), `other_hubs` (same hub set) or `mixed`; derived after detection, so which alerts are raised is unchanged |
 | Status changed (e.g. value → insufficient data) | `status` alert; the new state keeps `value = null` and the status word (D10: never 0) |
 | Hub revision changed (rename D37, relocation, restore D44) | `revision` alert |
 | Weather: the hub's observed days or ranking eligibility changed, or another hub's eligibility moved its rank | `coverage` (D34): reported as a change in data coverage, never as a value or rank (risk) change |
@@ -728,7 +729,7 @@ or CI) and `python -m app.cli check-alerts [--json]` (Windows Task Scheduler / c
 was incomplete or failed). **Concurrency:** single-flight per process (a check requested while one runs joins it
 and receives the same result); across processes the comparison runs inside the write transaction (`BEGIN
 IMMEDIATE`), so a CLI run and a server check never store the same alert twice. **Delivery:** `GET /api/alerts`
-and the Alerts view (§9.6). **Not built** (plan A2/A3): an in-process timer, an outbound webhook, rules created
+and the Alerts view (§9.6), which therefore states "Manual checks" (D78). **Not built** (plan A2/A3): an in-process timer, an outbound webhook, rules created
 in chat, LLM-written alert text.
 
 **Store** (§6): fixed statement counts: a good check = 6 statements in one transaction (read state, read
@@ -736,10 +737,12 @@ snapshots, upsert state, delete the rule's snapshots, batched insert of snapshot
 failed check = 1; listing = 3 (events: one statement that always includes the whole latest check). Alert tables are independent of conversations (deleting one leaves them).
 
 **Demo recipe** (scripted mode is enough; no API key):
-1. Start the backend and the frontend, open **Alerts** and press **Check now**: both rules show "Baseline set".
+1. Start the backend and the frontend, open **Alerts** and press **Check now**: "Monitoring started"; both rules show "Monitoring started".
 2. Open **Hubs** and archive Minneapolis (building-loss index #7 of 8).
-3. Back in **Alerts**, press **Check now**: "Checked 2 rules: N new alerts." The building-loss rule shows
-   Detroit, MI "Rank #8 → #7" and Minneapolis, MN "Left"; the snapshot lists 7 hubs.
-4. Restore Minneapolis in **Hubs** and check again: Minneapolis "Joined", Detroit "#7 → #8", and the restored
-   revision is the new baseline for that hub. The same flow runs from a terminal with
+3. Back in **Alerts**, press **Check now**: "N changes in the last check". Detroit, MI is a network change
+   ("Rank moved from 8th to 7th because Minneapolis, MN was removed. Its value did not change.") and
+   Minneapolis, MN "Removed from monitoring"; the current ranking lists 7 hubs.
+4. Restore Minneapolis in **Hubs** and check again: Minneapolis "Added to monitoring", Detroit back from 7th to
+   8th (network change), and the restored revision is the new baseline for that hub. Relocating a hub to another
+   county changes its own value: a risk change with the previous and new value (J10a). The same flow runs from a terminal with
    `python -m app.cli check-alerts`. E2E: `frontend/e2e/j10-alerts.spec.ts`.

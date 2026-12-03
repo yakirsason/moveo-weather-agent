@@ -28,6 +28,7 @@ export type AlertEvent = Schemas['AlertEvent']
 export type AlertHubState = Schemas['AlertHubState']
 export type AlertMetricView = Schemas['AlertMetricView']
 export type AlertChange = Schemas['AlertChange']
+export type AlertRankCause = Schemas['AlertRankCause']
 
 export class ApiError extends Error {
   readonly status: number
