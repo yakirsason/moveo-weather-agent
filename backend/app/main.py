@@ -30,6 +30,7 @@ from app.contracts import (
     Hub,
     HubValidation,
     MessageRequest,
+    ProgressView,
     RenameConversationRequest,
     ResolveHubRequest,
     ResolveHubResponse,
@@ -295,6 +296,20 @@ def create_app(
             # D40 (proposed, option b): the conversation was deleted while this question ran. The delete
             # stands; the run is gone with it, so there is no RunView to return.
             raise gone from None
+
+    @app.get("/api/conversations/{conversation_id}/progress", response_model=ProgressView)
+    async def get_progress(conversation_id: str, request: Request) -> ProgressView:
+        """[M12, D74 U21] The steps the conversation's running run has recorded so far, polled by the UI while
+        `POST …/messages` is pending. Read-only: it never changes or streams the run, and carries no model
+        text or result values."""
+        state = request.app.state
+        names = {h.hub_id: h.name for h in state.registry.list_all()}
+        view = await anyio.to_thread.run_sync(
+            presentation.build_progress, state.settings.db_path, conversation_id, names
+        )
+        if view is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return view
 
     @app.get(
         "/api/conversations/{conversation_id}/evidence/{evidence_id}.csv",

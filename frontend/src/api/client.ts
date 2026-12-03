@@ -20,6 +20,9 @@ export type ConversationSummary = Schemas['ConversationSummary']
 export type ConversationDetail = Schemas['ConversationDetail']
 export type HealthResponse = Schemas['HealthResponse']
 export type HazardCode = Schemas['HazardCode']
+// Live progress (M12, D74 U21)
+export type ProgressView = Schemas['ProgressView']
+export type ProgressStep = Schemas['ProgressStep']
 // Alerts (D70, bonus A1)
 export type AlertsView = Schemas['AlertsView']
 export type AlertCheckResult = Schemas['AlertCheckResult']
@@ -89,6 +92,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
+  /** The running run's steps so far (D74 U21): polled while sendMessage is pending; never answer content. */
+  progress: (conversationId: string) =>
+    request<ProgressView>(`/api/conversations/${encodeURIComponent(conversationId)}/progress`),
   // Alerts (D70): deterministic rule checks, no model request
   alerts: (limit = 50) => request<AlertsView>(`/api/alerts?limit=${limit}`),
   checkAlerts: () => request<AlertCheckResult>('/api/alerts/check', { method: 'POST' }),

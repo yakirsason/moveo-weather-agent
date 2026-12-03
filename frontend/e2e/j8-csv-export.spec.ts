@@ -192,6 +192,8 @@ test('J8: the category totals of a breakdown equal its CSV export', async ({ pag
     .filter((m) => m != null)
   expect(lines.map((m) => m[1])).toEqual(['Winter', 'Flood', 'Hurricane', 'Severe Storm', 'Heat'])
   const spec = displaySpec(csv, 'Building loss rate')
+  // D74 U19: the totals sit in a closed "Category totals" disclosure.
+  await figure.locator('summary', { hasText: 'Category totals' }).click()
   const shown = figure.getByRole('list', { name: 'Category totals' }).getByRole('listitem')
   await expect(shown).toHaveCount(lines.length)
   for (const [i, [, category, hazards, exported]] of lines.entries()) {

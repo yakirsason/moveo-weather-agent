@@ -750,6 +750,30 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - mutation checks: the old welcome grid and the narrow actions column make J11b fail; the old composer makes J14a fail.
 - **Checks:** `npm run e2e` 26/26; `python scripts/check.py` all passed (full mode, 934 pytest).
 - **Screenshots:** 390 and 1440 px in the session scratchpad `m12-ui/` (welcome; composer one line, multi-line, pending, keyboard; long conversation end, scrolled under the header, Hebrew question; Hubs, rename, Alerts; drawer open on Analyst and Hubs; trace with a self-correction (one injected event); breakdown category totals; phone chart tooltip and its dismissal). The first-pass shots (including 768 px) are in `m12-ui/first-pass/`.
+- **Owner preview follow-ups (D74 U14–U18), after merging main @a76d516 (merge commit, no rebase):**
+  - U14: Enter now sends on a touch-capable desktop. The old rule asked whether the primary pointer was coarse; the new one asks whether any fine pointer exists (`composer.enterSends`, unit-tested).
+  - U15: hand cursor on clickable things, "not allowed" on disabled ones.
+  - U16: compact Welcome network card. It has a summary line, hub pills and one sources line; at 390 px it is 210 px tall, about a quarter of the screen.
+  - U17: readable tool-call lines in the trace, with the JSON under "Details".
+  - U18: period-grouped one-metric tables are pivoted to hubs × periods. The hub column is sticky on phones and the CSV is unchanged.
+  - Tests: npm test 49 (new `composer`, `trace-summary` and `pivot` tests); E2E 26/26 with J1, J3, J7, J11a and J11c updated for the new Welcome, pivot, trace and cursor.
+  - Screenshots (`m12-ui/`): 390/1440 `10-welcome-compact`, `11-pivot-table` (390 also `11b-…-scrolled`), `12a-trace-summary`, `12b-trace-details-open`.
+- **Owner phone follow-ups (D74 U19–U20), from the deployed build a76d516:**
+  - U19: breakdowns are compact. They show the first 4 valued hazards with a "Show all 10 hazards" toggle and put the category totals under a closed "Category totals" disclosure; the rows are sliced, never recomputed. Notes are muted and the coverage note is shorter.
+  - U20: a page-coloured fade band sits behind the floating header, and the pill and button are 95 % opaque, so scrolled text and tables no longer read through.
+  - Tests: npm test 52 (new `breakdown` test); E2E 26/26 with J1 (toggle) and J8 (opens the disclosure) updated.
+  - Screenshots (`m12-ui/`): 390 `13a-breakdown-compact`, `13b-breakdown-expanded`, `13c-breakdown-expanded-totals`, `14a-header-over-scrolled-text`, `14b-header-over-scrolled-table`.
+  - Committed as 53ba687.
+- **Owner follow-ups (D74 U21–U26):**
+  - U21: live progress (the owner chose it over token streaming). There is a new read-only `GET /api/conversations/{id}/progress` (`ProgressView`/`ProgressStep`, additive contracts, OpenAPI and client regenerated), which the pending question polls every 800 ms. The steps are shown in words, and a live answer reveals at paragraph level within about 1.2 s. No model text or values are shown before validation; D70's "streaming: not built" still holds.
+  - U22: the title pill is centred on phones.
+  - U23: the composer floats over the conversation (frosted, no band), with a round "Scroll to the end" button.
+  - U24: thin in-cell bars in tables.
+  - U25: breakdown ranks and shares in words, and chart coverage shown only when partial.
+  - U26: modal backdrops cover the scrollbar gutter.
+  - The test-only E2E server holds `[slow]` questions for 1.5 s per model response.
+  - Tests: pytest + `test_progress.py` (3); npm test 64 (new `progress`, `readability`); E2E 27/27 (new J15; J11d centring, J12 floating composer and scroll button).
+  - Screenshots (`m12-ui/`): 390/1440 `15a-live-progress`, `15b-reveal-mid-sequence`, `16-breakdown-wording`, `17a/17b/17c-table-bars-*`, `18a-composer-at-end`, `18b-composer-mid-scroll-with-button`; 390 `18c-keyboard-open`, `19-header-centred`; 1440 `20a/20b-overlay-before/after`.
 - **Status:** committed on `m12-mobile-ui`, not merged.
 
 ## 2026-12-03 M12e Hubs page and US-only location search (D77) on `m12e-hubs-search`

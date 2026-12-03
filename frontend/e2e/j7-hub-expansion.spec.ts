@@ -50,7 +50,7 @@ test('J7: add Memphis, validate it, activate it and compare it with Dallas', asy
   // The new hub is in the analyst's catalog automatically (no coordinates from the model).
   await showView(page, 'Analyst')
   await nav(page).getByRole('button', { name: 'New analysis' }).click()
-  await expect(page.getByText('9 active hubs in 3 Census regions')).toBeVisible()
+  await expect(page.getByText('9 active hubs · Midwest 4 · South 4 · West 1')).toBeVisible()
   const compare = await ask(page, 'How does Memphis compare with Dallas?')
   expect(compare.run.status).toBe('complete')
   expect(toolCalls(compare.run)).toEqual(['compare_hubs'])

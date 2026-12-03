@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import type { RunView, Schemas, TraceEvent } from '../api/client'
 import { selfCorrections, traceCounts } from '../trace'
+import { argumentSummary, traceNames, type TraceNames } from '../traceSummary'
 import { Icon } from './Icon'
 import { Section } from './SourcesPanel'
 
@@ -114,7 +115,17 @@ function requestText(r: SourceRequest): string {
   return [name, attempts, outcome, seconds(r.duration_ms)].filter(Boolean).join(', ')
 }
 
-function Step({ e, index, corrected }: { e: TraceEvent; index: number; corrected: boolean }) {
+function Step({
+  e,
+  index,
+  corrected,
+  names,
+}: {
+  e: TraceEvent
+  index: number
+  corrected: boolean
+  names: TraceNames
+}) {
   const status = corrected ? CORRECTED : (STATUS[e.status] ?? STATUS.error)
   const origin = dataOrigin(e)
   const requests = e.source_requests ?? []
@@ -134,10 +145,10 @@ function Step({ e, index, corrected }: { e: TraceEvent; index: number; corrected
           )}
           {e.evidence_id && <span className="ml-1 text-muted"> → {e.evidence_id}</span>}
         </p>
+        {/* D74 U17: a readable line of what the tool was asked; the actual arguments (QA-09) stay one
+            click away under "Details". */}
         {e.arguments && (
-          <p className="mt-0.5 font-mono text-caption break-all text-muted" title="Tool arguments">
-            {e.arguments}
-          </p>
+          <ToolArguments summary={argumentSummary(e.name, e.arguments, names)} raw={e.arguments} />
         )}
         {(origin.length > 0 || requests.length > 0) && (
           <p className="mt-0.5 flex flex-wrap gap-x-3 text-caption text-muted">
@@ -180,6 +191,27 @@ function Step({ e, index, corrected }: { e: TraceEvent; index: number; corrected
         {e.duration_ms != null ? seconds(e.duration_ms) : ''}
       </span>
     </li>
+  )
+}
+
+function ToolArguments({ summary, raw }: { summary: string | null; raw: string }) {
+  return (
+    <div className="mt-0.5 text-caption text-muted">
+      {summary && <p className="text-ink-2">{summary}</p>}
+      <details className="group/args">
+        <summary className="flex w-fit select-none items-center gap-1 hover:text-ink">
+          <Icon
+            icon={ChevronRight}
+            size={14}
+            className="transition-transform group-open/args:rotate-90"
+          />
+          Details
+        </summary>
+        <p className="mt-0.5 pl-[18px] font-mono break-all" title="Tool arguments">
+          {raw}
+        </p>
+      </details>
+    </div>
   )
 }
 
@@ -231,6 +263,7 @@ export function AnalysisTrace({ run }: { run: RunView }) {
   if (events.length === 0) return null
   const duration = run.trace?.duration_ms
   const corrected = selfCorrections(events, run)
+  const names = traceNames(run.components ?? [])
   const { corrections, issues } = traceCounts(events, run)
   const meta = [
     plural(events.length, 'step'),
@@ -244,7 +277,7 @@ export function AnalysisTrace({ run }: { run: RunView }) {
     <Section title="Analysis trace" meta={meta}>
       <ol className="divide-y divide-line/70 py-0.5 text-meta">
         {events.map((e, i) => (
-          <Step key={e.seq} e={e} index={i + 1} corrected={corrected[i]} />
+          <Step key={e.seq} e={e} index={i + 1} corrected={corrected[i]} names={names} />
         ))}
       </ol>
       <UsageDetails run={run} />

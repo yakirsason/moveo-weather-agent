@@ -18,7 +18,7 @@
 
 ## Active work (one row per parallel track)
 - M12a analytical correctness (`m12-correctness`, D73): Memphis/Nashville resolver, arithmetic and category-total grounding, P5/P6, chart titles/axes/notes, FEMA vs ERA5 wording; implemented, pending owner review.
-- M12b mobile + UI/UX round (D74 U1–U13, `lucide-react` 1.86.0) on `m12-mobile-ui`, main (M12a + M12c) merged in: composer, push drawer, RTL bubbles, rounder tokens, tooltip, breakdown category totals; check.py full + E2E 26/26 green; awaiting orchestrator review/merge.
+- M12b mobile + UI/UX round (D74 U1–U26; U14–U26 owner follow-ups incl. live progress U21 on `m12-mobile-ui`, awaiting review; `lucide-react` 1.86.0) on `m12-mobile-ui`, main (M12a + M12c) merged in: composer, push drawer, RTL bubbles, rounder tokens, tooltip, breakdown category totals; check.py full + E2E 26/26 green; awaiting orchestrator review/merge.
 - Cloud deploy of `main` with Voice (M10) and Alerts (M11); owner cloud Product QA.
 - M12e Hubs page + US-only autocomplete search (`m12e-hubs-search`, D77): Location/Region/⋯ table with details row, shared Add/Relocate search dialog (popular cities, 3-char/350 ms autocomplete, stale guard, 6 + more, misspelling retry); check.py full + E2E 28/28 green; awaiting orchestrator review/merge.
 - M12c answer quality (`m12-answer-quality`): D75 instruction edits (concise decision-oriented shape, displayed precision, limitations only in caveats, FEMA long-run vs ERA5 history labels) + inline-citation assessment (deferred); implemented, pending owner review and the orchestrator's live eval.

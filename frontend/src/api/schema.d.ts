@@ -133,6 +133,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{conversation_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Progress
+         * @description [M12, D74 U21] The steps the conversation's running run has recorded so far, polled by the UI while
+         *     `POST …/messages` is pending. Read-only: it never changes or streams the run, and carries no model
+         *     text or result values.
+         */
+        get: operations["get_progress_api_conversations__conversation_id__progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -863,6 +885,55 @@ export interface components {
             start?: string | null;
         };
         /**
+         * ProgressStep
+         * @description [M12, D74 U21] One step the running run has recorded so far (a run_events row). What happened, never
+         *     a result: no model text, no values, no error or repair text.
+         */
+        ProgressStep: {
+            /** Arguments */
+            arguments?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            kind: components["schemas"]["EventKind"];
+            /** Name */
+            name?: string | null;
+            /** Seq */
+            seq: number;
+            /** Sources */
+            sources?: string[];
+            status: components["schemas"]["EventStatus"];
+            /** Tool Calls */
+            tool_calls?: string[];
+            /**
+             * Wrote Answer
+             * @default false
+             */
+            wrote_answer: boolean;
+        };
+        /**
+         * ProgressView
+         * @description [M12, D74 U21] `GET /api/conversations/{id}/progress`: the conversation's running run so far, for the
+         *     UI to poll while `POST …/messages` is pending. `running` false (and no steps) when nothing runs.
+         */
+        ProgressView: {
+            /** Elapsed Ms */
+            elapsed_ms?: number | null;
+            /** Hub Names */
+            hub_names?: {
+                [key: string]: string;
+            };
+            /** Metric Labels */
+            metric_labels?: {
+                [key: string]: string;
+            };
+            /** Run Id */
+            run_id?: string | null;
+            /** Running */
+            running: boolean;
+            /** Steps */
+            steps?: components["schemas"]["ProgressStep"][];
+        };
+        /**
          * RankAmongHubs
          * @description Competition rank (1, 2, 2, 4) of one hub among the hubs that have a comparable value.
          */
@@ -1546,6 +1617,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_progress_api_conversations__conversation_id__progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressView"];
                 };
             };
             /** @description Validation Error */

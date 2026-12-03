@@ -7,8 +7,17 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import { ArrowDown, ArrowUp, LoaderCircle, Mic } from 'lucide-react'
-import { api, ApiError, isNetworkError, type RunView } from '../api/client'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  LoaderCircle,
+  Mic,
+  RotateCcw,
+  TriangleAlert,
+} from 'lucide-react'
+import { api, ApiError, isNetworkError, type ProgressView, type RunView } from '../api/client'
+import { liveSteps, VISIBLE_STEPS, type LiveStepState } from '../progress'
 import {
   createDictation,
   listeningStatus,
@@ -17,6 +26,7 @@ import {
   SPEECH_DISCLOSURE,
   type Dictation,
 } from '../speech'
+import { enterSends, hasFinePointer } from '../composer'
 import { WelcomeView } from '../views/WelcomeView'
 import { AnswerView } from './AnswerView'
 import { Icon } from './Icon'
@@ -27,29 +37,96 @@ type Turn = {
   startedAt: number
   run?: RunView
   error?: { message: string; network: boolean }
+  /** The answer arrived while this view was open (not loaded from history): it reveals in sequence. */
+  live?: boolean
 }
 
-function Pending({ startedAt }: { startedAt: number }) {
+/** How often the pending question polls its run's progress (ms). */
+const POLL_MS = 800
+
+const STEP_ICON: Record<LiveStepState, { icon: typeof Check; className: string }> = {
+  done: { icon: Check, className: 'text-faint' },
+  current: { icon: LoaderCircle, className: 'animate-spin text-accent' },
+  corrected: { icon: RotateCcw, className: 'text-muted' },
+  issue: { icon: TriangleAlert, className: 'text-warn' },
+}
+
+/** The pending question (D74 U21): the elapsed seconds and the run's latest steps, polled every POLL_MS from
+ * `GET …/progress` until the answer arrives (this component unmounts), the view goes away, or a poll fails.
+ * Steps restate what was asked, never a result. A screen reader hears each new step once (a polite live
+ * region holding only the current step), never the seconds. */
+function Pending({
+  startedAt,
+  conversationId,
+}: {
+  startedAt: number
+  conversationId: string | null
+}) {
   const [now, setNow] = useState(() => Date.now())
+  const [view, setView] = useState<ProgressView | null>(null)
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [])
+  useEffect(() => {
+    if (!conversationId) return
+    let stopped = false
+    let timer = 0
+    const poll = async () => {
+      try {
+        const next = await api.progress(conversationId)
+        if (stopped) return
+        // Before the run starts and after it ends nothing is running: keep the last steps seen.
+        if (next.running) setView(next)
+      } catch {
+        return // stop polling; the counter keeps going and the answer (or its error) still arrives
+      }
+      if (!stopped) timer = window.setTimeout(() => void poll(), POLL_MS)
+    }
+    void poll()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [conversationId])
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
-  // The live region announces "Analyzing…" once; the ticking counter is visual only (otherwise a screen
-  // reader would announce every second).
+  const steps = liveSteps(view)
+  const current = steps[steps.length - 1]
   return (
-    <p className="flex items-center gap-2 text-meta text-muted" role="status" aria-live="polite">
-      <span
-        aria-hidden="true"
-        className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent"
-      />
-      Analyzing…
-      <span aria-hidden="true" className="tabular-nums">
-        {' '}
-        {seconds} s
-      </span>
-    </p>
+    <div className="space-y-2" data-testid="live-progress">
+      <p className="flex items-center gap-2 text-meta text-muted">
+        <span
+          aria-hidden="true"
+          className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent"
+        />
+        Analyzing…
+        <span aria-hidden="true" className="tabular-nums">
+          {' '}
+          {seconds} s
+        </span>
+      </p>
+      <ol aria-label="Analysis steps" className="ms-1 space-y-1.5 border-s border-line ps-3">
+        {steps.slice(-VISIBLE_STEPS).map((step) => {
+          const mark = STEP_ICON[step.state]
+          return (
+            <li key={step.key} className="flex animate-rise gap-2 text-meta">
+              <Icon icon={mark.icon} size={14} className={`mt-0.5 shrink-0 ${mark.className}`} />
+              <div className="min-w-0">
+                <p className={step.state === 'current' ? 'text-ink-2' : 'text-muted'}>
+                  {step.title}
+                </p>
+                {step.detail && (
+                  <p className="text-caption break-words text-muted">{step.detail}</p>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      <p role="status" aria-live="polite" className="sr-only">
+        {current.title}
+      </p>
+    </div>
   )
 }
 
@@ -258,6 +335,7 @@ export function ChatView({
   const lastY = useRef(0)
   const answering = useRef<string | null>(null) // the turn waiting for its answer
   const [unseen, setUnseen] = useState<string | null>(null) // an answer that arrived out of view
+  const [atEnd, setAtEnd] = useState(true) // the reader is at (near) the end: no scroll-down button
 
   const reveal = useCallback((id: string) => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -270,20 +348,26 @@ export function ChatView({
     const onScroll = () => {
       const y = window.scrollY
       const doc = document.documentElement
-      if (doc.scrollHeight - (y + window.innerHeight) < NEAR_END_PX) {
+      const near = doc.scrollHeight - (y + window.innerHeight) < NEAR_END_PX
+      if (near) {
         following.current = true
         setUnseen(null)
       } else if (y < lastY.current - 2) {
         following.current = false
       }
+      setAtEnd(near)
       lastY.current = y
     }
     lastY.current = window.scrollY
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', onScroll)
+    // The page also grows without scrolling (an answer arrives, a list expands): re-check the end then.
+    const grown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onScroll)
+    grown?.observe(document.body)
     return () => {
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onScroll)
+      grown?.disconnect()
     }
   }, [])
 
@@ -315,7 +399,7 @@ export function ChatView({
         onConversationCreated?.(cid)
       }
       const view = await api.sendMessage(cid, question)
-      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, run: view } : t)))
+      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, run: view, live: true } : t)))
     } catch (err) {
       const network = isNetworkError(err)
       const message = errorMessage(
@@ -409,7 +493,13 @@ export function ChatView({
             </p>
           )}
           {t.run && t.run.status !== 'running' && (
-            <AnswerView run={t.run} busy={pending} onSuggestion={send} onRetry={() => retry(t)} />
+            <AnswerView
+              run={t.run}
+              busy={pending}
+              onSuggestion={send}
+              onRetry={() => retry(t)}
+              reveal={t.live}
+            />
           )}
           {t.error && (
             <div
@@ -430,43 +520,68 @@ export function ChatView({
               </button>
             </div>
           )}
-          {!t.run && !t.error && <Pending startedAt={t.startedAt} />}
+          {!t.run && !t.error && (
+            <Pending startedAt={t.startedAt} conversationId={conversationId} />
+          )}
         </section>
       ))}
-      {/* The composer (M12, D74): pinned to the bottom of the viewport (mt-auto in a full-height column,
-          then sticky while the conversation scrolls above it), clear of the iOS home indicator. One rounded
-          container holds an auto-growing question box and round mic and send buttons: on one line they sit
-          to the right of the text; once the text wraps, it spans the full width and the buttons move to a
-          row below. */}
+      {/* The composer (M12, D74 U8/U23): a frosted, rounded box floating over the conversation at the bottom
+          of the viewport (mt-auto in a full-height column, then sticky), clear of the iOS home indicator.
+          There is no band behind it: the conversation scrolls underneath and shows faintly through the
+          glass, and only the box and its buttons take taps. Being sticky it keeps its place in the flow, so
+          at the end of the conversation the last answer and its actions sit fully above it, whatever height
+          the box has grown to. One rounded container holds an auto-growing question box and round mic and
+          send buttons: on one line they sit to the right of the text; once the text wraps, it spans the full
+          width and the buttons move to a row below. */}
       <form
         onSubmit={onSubmit}
-        className="sticky bottom-0 mt-auto -mx-2 space-y-2 bg-page/95 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur"
+        className="pointer-events-none sticky bottom-0 mt-auto space-y-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
-        {/* Announced once when it appears; the answer itself is not moved into view (see above). */}
-        <div
-          aria-live="polite"
-          className="pointer-events-none absolute inset-x-0 -top-11 flex justify-center"
-        >
-          {unseen && (
+        {/* Above the composer while the reader is not at the end: a round "scroll to the end" button, or,
+            when an answer arrived out of view, a "New answer" pill that jumps to it (the answer itself is
+            not moved into view, see above), announced once by the polite region. */}
+        <div className="pointer-events-none absolute inset-x-0 -top-10 flex justify-center">
+          {unseen ? (
             <button
               type="button"
               onClick={() => {
                 reveal(unseen)
                 setUnseen(null)
               }}
-              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-meta font-medium text-ink-2 shadow-pop hover:text-ink"
+              className={`pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-1.5 text-meta font-medium text-ink-2 hover:text-ink ${GLASS}`}
             >
               New answer
               <Icon icon={ArrowDown} size={14} />
             </button>
+          ) : (
+            !atEnd && (
+              <button
+                type="button"
+                aria-label="Scroll to the end"
+                title="Scroll to the end"
+                onClick={() => {
+                  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                  window.scrollTo({
+                    top: document.documentElement.scrollHeight,
+                    behavior: reduce ? 'auto' : 'smooth',
+                  })
+                }}
+                className={`pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:text-ink ${GLASS}`}
+              >
+                <Icon icon={ArrowDown} />
+              </button>
+            )
           )}
         </div>
+        <span aria-live="polite" className="sr-only">
+          {unseen ? 'New answer below' : ''}
+        </span>
         <div
           ref={composerBox}
           data-expanded={expanded ? 'true' : undefined}
-          className={`flex rounded-composer border border-line-strong shadow-panel focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15 ${
+          className={`pointer-events-auto flex rounded-composer border border-line-strong/80 shadow-pop backdrop-blur-xl focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15 ${
             expanded ? 'flex-col gap-1 p-2' : 'items-center gap-1 p-1.5'
-          } ${pending ? 'bg-subtle' : 'bg-surface'}`}
+          } ${pending ? 'bg-subtle/85' : 'bg-surface/85'}`}
         >
           <textarea
             ref={composer}
@@ -479,10 +594,14 @@ export function ChatView({
               setDraft(e.target.value)
             }}
             onKeyDown={(e) => {
-              // Enter sends and Shift+Enter starts a new line. On touch keyboards return adds a new line;
-              // the send button sends.
-              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-              if (window.matchMedia?.('(pointer: coarse)').matches) return
+              // Enter sends and Shift+Enter starts a new line. Only on a device without any fine pointer
+              // (a phone keyboard) return adds a new line and the send button sends (composer.ts, D74 U14).
+              const key = {
+                key: e.key,
+                shiftKey: e.shiftKey,
+                isComposing: e.nativeEvent.isComposing,
+              }
+              if (!enterSends(key, hasFinePointer())) return
               e.preventDefault()
               send(draft)
             }}
@@ -550,7 +669,11 @@ export function ChatView({
         {speechCtor && (
           <p
             aria-live="polite"
-            className={listening ? 'flex items-start gap-2 px-1 text-meta text-muted' : 'sr-only'}
+            className={
+              listening
+                ? `pointer-events-auto flex items-start gap-2 rounded-control px-3 py-1.5 text-meta text-muted ${GLASS}`
+                : 'sr-only'
+            }
           >
             {listening && (
               <>
@@ -566,7 +689,7 @@ export function ChatView({
         {voiceError && (
           <p
             role="alert"
-            className="rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-meta text-danger"
+            className="pointer-events-auto rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-meta text-danger"
           >
             {voiceError}
           </p>
@@ -575,3 +698,6 @@ export function ChatView({
     </div>
   )
 }
+
+/** Frosted controls floating over the conversation (D74 U23): translucent surface, blur, soft shadow. */
+const GLASS = 'border border-line bg-surface/85 shadow-pop backdrop-blur-xl'

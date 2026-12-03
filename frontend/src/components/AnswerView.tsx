@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { RunView } from '../api/client'
 import { answerAsText } from '../copyText'
@@ -15,13 +15,39 @@ type Props = {
   onSuggestion?: (text: string) => void
   onRetry?: () => void
   busy?: boolean
+  /** A live answer (just arrived, not loaded from history) reveals in a short sequence (D74 U21). */
+  reveal?: boolean
 }
+
+/** Reveal order and start times (ms; each part rises in over 320 ms, so all is shown within ~1.2 s): the
+ * direct answer, then the explanation, then the components, then caveats, follow-ups and the panels. Layout
+ * is in place from the start (opacity and a small offset only), so scrolling is unaffected. */
+const REVEAL = {
+  lead: 0,
+  rest: 150,
+  component: 300,
+  componentStep: 120,
+  componentMax: 660,
+  caveats: 760,
+  panels: 860,
+}
+const REVEAL_MS = 1400
 
 /** One assistant answer. Visual hierarchy (QA-06): status, premise check and the direct answer first, then
  * the validated components, then the supporting explanation, then caveats, follow-ups and the expandable
  * sources, limitations and trace. */
-export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
+export function AnswerView({ run, onSuggestion, onRetry, busy, reveal = false }: Props) {
   const [copied, setCopied] = useState(false)
+  // The classes go once the sequence is over, so showing the view again (it is hidden while Hubs is open)
+  // does not replay it.
+  const [revealing, setRevealing] = useState(reveal)
+  useEffect(() => {
+    if (!revealing) return
+    const t = window.setTimeout(() => setRevealing(false), REVEAL_MS)
+    return () => window.clearTimeout(t)
+  }, [revealing])
+  const rise = (ms: number): { className?: string; style?: CSSProperties } =>
+    revealing ? { className: 'animate-rise', style: { animationDelay: `${ms}ms` } } : {}
   const components = run.components ?? []
   const caveats = run.caveats ?? []
   const suggestions = run.suggestions ?? []
@@ -52,24 +78,34 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
         </div>
       )}
       {lead.length > 0 && (
-        <div className="text-prose text-ink">
+        <div
+          className={`text-prose text-ink ${rise(REVEAL.lead).className ?? ''}`}
+          style={rise(REVEAL.lead).style}
+        >
           <MarkdownBlocks blocks={lead} />
         </div>
       )}
       {components.map((c, i) => (
-        <ComponentView
+        <div
           key={`${c.evidence_id}-${c.type}-${i}`}
-          component={c}
-          showExcluded={!tableEvidence.has(c.evidence_id)}
-        />
+          {...rise(Math.min(REVEAL.component + i * REVEAL.componentStep, REVEAL.componentMax))}
+        >
+          <ComponentView component={c} showExcluded={!tableEvidence.has(c.evidence_id)} />
+        </div>
       ))}
       {rest.length > 0 && (
-        <div className="text-prose text-ink-2">
+        <div
+          className={`text-prose text-ink-2 ${rise(REVEAL.rest).className ?? ''}`}
+          style={rise(REVEAL.rest).style}
+        >
           <MarkdownBlocks blocks={rest} />
         </div>
       )}
       {caveats.length > 0 && (
-        <div className="max-w-[72ch] text-body text-ink-2">
+        <div
+          className={`max-w-[72ch] text-body text-ink-2 ${rise(REVEAL.caveats).className ?? ''}`}
+          style={rise(REVEAL.caveats).style}
+        >
           <p className="text-meta font-medium text-muted">Caveats</p>
           <ul className="mt-1 list-disc space-y-1 ps-5 marker:text-faint">
             {caveats.map((c, i) => (
@@ -84,7 +120,8 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
         <div
           role="group"
           aria-label="Suggested follow-up questions"
-          className="flex flex-wrap gap-2"
+          className={`flex flex-wrap gap-2 ${rise(REVEAL.caveats).className ?? ''}`}
+          style={rise(REVEAL.caveats).style}
         >
           {suggestions.map((s) => (
             <button
@@ -100,12 +137,18 @@ export function AnswerView({ run, onSuggestion, onRetry, busy }: Props) {
           ))}
         </div>
       )}
-      <div className="space-y-2 border-t border-line pt-3">
+      <div
+        className={`space-y-2 border-t border-line pt-3 ${rise(REVEAL.panels).className ?? ''}`}
+        style={rise(REVEAL.panels).style}
+      >
         <SourcesPanel sources={run.sources ?? []} />
         <LimitationsPanel limitations={run.limitations ?? []} />
         <AnalysisTrace run={run} />
       </div>
-      <div className="flex gap-2">
+      <div
+        className={`flex gap-2 ${rise(REVEAL.panels).className ?? ''}`}
+        style={rise(REVEAL.panels).style}
+      >
         <button
           type="button"
           onClick={() => void copy()}

@@ -36,7 +36,7 @@ function coverageNote(component: ResolvedTable): ReactNode {
   }
   const expected = new Set(cells.map((c) => c.coverage!.expected_days))
   const days = expected.size === 1 ? `all ${[...expected][0]} days` : 'every day'
-  return <p className="text-muted">Full coverage: every value has data for {days} of its period.</p>
+  return <p className="text-muted">Full coverage: {days} of each period.</p>
 }
 
 /** One resolved component (chosen by the agent, resolved from evidence by the backend). `showExcluded`
@@ -77,7 +77,7 @@ export function ComponentView({
   const units = [...new Set(component.columns.map((c) => c.unit))].join(', ')
   const meta = subtitleParts(component.subtitle).filter((part) => part !== units)
   const indexRank = rankText(component.breakdown?.index_rank) // D50: the hub's index rank, from evidence
-  if (indexRank) meta.unshift(`Index rank ${indexRank}`)
+  if (indexRank) meta.unshift(`Ranks ${indexRank} overall`) // D74 U25: "Ranks 6th of 9 hubs overall"
   const coverage = coverageNote(component)
   const hasFooter = excluded.length > 0 || notes.length > 0 || coverage != null
 
@@ -136,7 +136,7 @@ export function ComponentView({
             </p>
           )}
           {notes.map((n, i) => (
-            <p key={i} className="text-ink-2">
+            <p key={i} className="text-muted">
               {n}
             </p>
           ))}

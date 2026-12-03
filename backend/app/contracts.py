@@ -831,6 +831,33 @@ class RunView(BaseModel):
     source_issues: list[SourceIssue] = Field(default_factory=list)  # [M5b, QA-17]
 
 
+class ProgressStep(BaseModel):
+    """[M12, D74 U21] One step the running run has recorded so far (a run_events row). What happened, never
+    a result: no model text, no values, no error or repair text."""
+
+    seq: int
+    kind: EventKind
+    status: EventStatus
+    name: str | None = None  # tools: the tool name (model requests: none)
+    arguments: str | None = None  # tool calls: the arguments as compact JSON, as in TraceEvent.arguments
+    sources: list[str] = Field(default_factory=list)  # tool calls: sources of the requested metrics
+    tool_calls: list[str] = Field(default_factory=list)  # model requests: the tools the model asked for
+    wrote_answer: bool = False  # model requests: the response was the final answer (then validated)
+    duration_ms: int | None = None
+
+
+class ProgressView(BaseModel):
+    """[M12, D74 U21] `GET /api/conversations/{id}/progress`: the conversation's running run so far, for the
+    UI to poll while `POST …/messages` is pending. `running` false (and no steps) when nothing runs."""
+
+    running: bool
+    run_id: str | None = None
+    elapsed_ms: int | None = None
+    steps: list[ProgressStep] = Field(default_factory=list)
+    hub_names: dict[str, str] = Field(default_factory=dict)  # hubs named in the steps' arguments
+    metric_labels: dict[str, str] = Field(default_factory=dict)  # metrics named in the steps' arguments
+
+
 # --------------------------------------------------------------------------- API
 
 
