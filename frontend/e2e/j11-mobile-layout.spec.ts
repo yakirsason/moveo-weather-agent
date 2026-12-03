@@ -185,7 +185,26 @@ test.describe('phone (390 px, touch)', () => {
 
     // Push drawer: the workspace slides right and stays partly visible; its edge closes the drawer.
     await expect(nav(page)).toHaveCount(0) // closed: hidden from assistive technology
+    // Owner finding (iPhone): the menu button lagged behind the sliding workspace. It now lives inside the
+    // workspace, so on every animation frame it keeps the same offset from the workspace's edge.
+    const offsets = page.evaluate(
+      () =>
+        new Promise<number[]>((resolve) => {
+          const ws = document.querySelector('[data-testid="workspace"]')!
+          const btn = document.querySelector('[aria-label="Open navigation"]')!
+          const seen: number[] = []
+          const start = performance.now()
+          const frame = () => {
+            seen.push(btn.getBoundingClientRect().left - ws.getBoundingClientRect().left)
+            if (performance.now() - start < 450) requestAnimationFrame(frame)
+            else resolve(seen)
+          }
+          requestAnimationFrame(frame)
+        }),
+    )
     await menu.click()
+    const seen = await offsets
+    expect(Math.max(...seen) - Math.min(...seen)).toBeLessThanOrEqual(1)
     await expect(nav(page)).toBeVisible()
     await expect(nav(page).getByRole('heading', { name: 'Recents' })).toBeVisible()
     await expect(nav(page).getByRole('button', { name: 'New analysis' })).toBeVisible()
