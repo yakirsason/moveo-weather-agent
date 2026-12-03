@@ -35,12 +35,12 @@ test('J2: hurricane and flood comparison, then the same evidence as a table with
   await expect(trace).not.toContainText(/Tool [a-z_]+/) // no tool step in the Analysis trace
   await expect(trace).toContainText('Model request')
 
-  // Golden values (E02), as displayed by the shared formatter (3 significant digits for %/yr).
+  // Golden values (E02) in $ per $1M of building value (D79): 3 significant digits, whole dollars from $100.
   const table = await readTable(asTable.answer.getByRole('table'))
   const hurricane = columnByHub(table, 'Hurricane')
   const inland = columnByHub(table, 'Inland Flooding')
   const coastal = columnByHub(table, 'Coastal Flooding')
-  expect([hurricane.get('Miami, FL'), hurricane.get('Houston, TX')]).toEqual(['0.0807', '0.0510'])
-  expect([inland.get('Houston, TX'), inland.get('Miami, FL')]).toEqual(['0.130', '0.0749'])
-  expect([coastal.get('Miami, FL'), coastal.get('Houston, TX')]).toEqual(['0.00508', '0.000257'])
+  expect([hurricane.get('Miami, FL'), hurricane.get('Houston, TX')]).toEqual(['807', '510'])
+  expect([inland.get('Houston, TX'), inland.get('Miami, FL')]).toEqual(['1,296', '749'])
+  expect([coastal.get('Miami, FL'), coastal.get('Houston, TX')]).toEqual(['50.8', '2.57'])
 })

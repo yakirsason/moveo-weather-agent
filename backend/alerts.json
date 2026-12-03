@@ -4,7 +4,7 @@
     {
       "id": "building_loss_index",
       "label": "Building-loss index, all active hubs",
-      "description": "FEMA's long-run expected yearly building loss from 10 natural hazards, as a share of building value. Higher means more risk to facilities and stored stock.",
+      "description": "FEMA's long-run expected yearly building loss from 10 natural hazards, in dollars per $1M of building value. Higher means more risk to facilities and stored stock.",
       "metric": { "metric_id": "aggregate_building_loss_rate" },
       "conditions": ["value", "rank", "status", "revision"]
     },

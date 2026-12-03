@@ -336,10 +336,14 @@ def test_golden_value_equals_research(research, case_id: str, index: int, spec: 
 
 
 def test_plan_rounded_values_agree_with_research(research) -> None:
-    """The rounded numbers quoted in implementation-plan section 5.2 are roundings of the goldens."""
+    """The rounded numbers quoted in implementation-plan section 5.2 are roundings of the goldens. The plan
+    quotes loss rates in %/yr (written before D79); the goldens are $ per $1M/yr = %/yr x 10,000."""
 
     def pct(hub: str, metric: str = "aggregate_building_loss_rate", **kw: str) -> float:
-        return goldens.metric_value(research, hub_id=hub, metric_id=metric, **kw)
+        value = goldens.metric_value(research, hub_id=hub, metric_id=metric, **kw)
+        assert value is not None
+        loss = metric in ("building_loss_rate", "aggregate_building_loss_rate")
+        return value / 10_000 if loss else value
 
     assert round(pct("miami", "building_loss_rate", hazard="HRCN"), 4) == 0.0807
     assert round(pct("houston", "building_loss_rate", hazard="HRCN"), 4) == 0.0510
@@ -381,7 +385,7 @@ def test_e01_frequency_units_and_values_come_from_fema_afreq(research) -> None:
         for spec in entry["values"]:
             record = research.profiles[spec["hub_id"]]["hazards"][hazard]
             assert record["AFREQ_unit_v1_20"].startswith("event-days/year")
-            assert spec["value"] == record["AFREQ"] and spec["unit"] == "event-days/yr"
+            assert spec["value"] == record["AFREQ"] and spec["unit"] == "days/yr"  # D79: was event-days/yr
     raw = {h["hub_id"]: h["snow_days_gt0"] for h in research.weather_2025.values()}
     assert {v["hub_id"]: v["value"] for v in by_metric[3]["values"]} == {
         h: raw[h] for h in ("minneapolis", "detroit", "chicago", "st_louis")
@@ -516,7 +520,7 @@ def test_e15_filter_and_ranking_from_raw_research_files() -> None:
     weather = json.loads((RESULTS / "hub_weather_2025_summary.json").read_text(encoding="utf-8"))
     profiles = json.loads((RESULTS / "fema_hub_profiles.json").read_text(encoding="utf-8"))
     freezing = {h["hub_id"]: h["freezing_days_tmin_lt_0C"] for h in weather["hubs"]}
-    index = {p["hub_id"]: p["aggregate_weather_ALRB_10"] * 100 for p in profiles}
+    index = {p["hub_id"]: p["aggregate_weather_ALRB_10"] * 1_000_000 for p in profiles}  # $ per $1M (D79)
     assert set(freezing) == set(index) == set(goldens.HUB_IDS)
 
     included = sorted((h for h in freezing if freezing[h] > 30), key=lambda h: index[h], reverse=True)
@@ -524,7 +528,7 @@ def test_e15_filter_and_ranking_from_raw_research_files() -> None:
 
     expect = BY_ID["E15"]["expect"]
     assert included == expect["ordered_hubs"] == ["st_louis", "denver", "chicago", "minneapolis", "detroit"]
-    assert [round(index[h], 4) for h in included] == [0.1419, 0.1355, 0.1219, 0.0894, 0.0749]
+    assert [round(index[h]) for h in included] == [1419, 1355, 1219, 894, 749]
     stated = {
         v["hub_id"]: v["value"] for v in expect["values"] if v["metric_id"] == "aggregate_building_loss_rate"
     }

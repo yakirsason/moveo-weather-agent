@@ -98,7 +98,7 @@ test.describe('phone (390 px, touch)', () => {
     await page.touchscreen.tap(area.x + area.width * 0.85, area.y + area.height * 0.7)
     const tip = turn.answer.locator('.recharts-tooltip-wrapper')
     await expect(tip).toContainText('Houston, TX')
-    await expect(tip).toContainText('%/yr')
+    await expect(tip).toContainText('$ per $1M/yr') // D79
     const t = (await tip.boundingBox())!
     expect(t.x).toBeGreaterThanOrEqual(area.x - 1)
     expect(t.x + t.width).toBeLessThanOrEqual(area.x + area.width + 1)

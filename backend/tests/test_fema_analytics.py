@@ -26,6 +26,7 @@ from app.contracts import (
     MatrixKind,
     MetricFilter,
     MetricRequest,
+    PeriodSpec,
     RankingContext,
 )
 from app.engine import SourceData
@@ -152,7 +153,7 @@ def test_aggregate_expected_annual_loss_sums_hazards_with_d10(hubs, data):
 
 def test_frequency_units_and_record_periods_per_hazard():
     expected_units = {
-        "event-days/yr": {"WNTW", "CWAV", "ISTM", "IFLD", "HWAV"},
+        "days/yr": {"WNTW", "CWAV", "ISTM", "IFLD", "HWAV"},  # D79: was event-days/yr
         "events/yr": {"HRCN", "TRND", "HAIL", "SWND"},
     }
     for unit, hazards in expected_units.items():
@@ -162,7 +163,7 @@ def test_frequency_units_and_record_periods_per_hazard():
         metrics.unit_for(MetricRequest(metric_id="hazard_frequency", hazard="CFLD")) == "modelled events/yr"
     )
     col = engine.make_column(MetricRequest(metric_id="hazard_frequency", hazard="WNTW"), "December 2025")
-    assert col.unit == "event-days/yr" and "2005-2024" in col.label
+    assert col.unit == "days/yr" and "2005-2024" in col.label
     assert col.dimension == Dimension.DISRUPTION_EXPOSURE  # frequencies are Disruption Exposure (D8)
     for spec in goldens.iter_value_specs(CASES["E01"]["expect"]):
         if spec["metric_id"] == "hazard_frequency":
@@ -302,7 +303,7 @@ def test_category_and_overall_orderings(case_id, hubs, data):
 
 # ------------------------------------------------------------------------- numeric filters (FEMA thresholds)
 
-HAIL_GT = {"metric_id": "building_loss_rate", "hazard": "HAIL", "op": "gt", "value": 0.02}
+HAIL_GT = {"metric_id": "building_loss_rate", "hazard": "HAIL", "op": "gt", "value": 200}  # D79: 0.02 %/yr
 
 
 def _flt(spec: dict) -> MetricFilter:
@@ -325,23 +326,28 @@ def test_filter_by_fema_threshold_excludes_with_reasons(hubs, data):
     assert {e.hub_id for e in m.excluded} == {e["hub_id"] for e in expected_excluded}
     assert 0 < len(m.excluded) < len(hubs)
     for e in m.excluded:
-        assert re.fullmatch(r"\d+(\.\d+)?(e-\d+)? building loss rate \(Hail\), not > 0\.02", e.reason), (
+        assert re.fullmatch(r"(<0\.01|[\d,]+(\.\d+)?) building loss rate \(Hail\), not > 200", e.reason), (
             e.reason
         )
     # The filter column is part of the matrix and shown for the kept hubs.
     assert [c.key for c in m.columns] == ["aggregate_building_loss_rate", "building_loss_rate:HAIL"]
-    assert all(r.cells["building_loss_rate:HAIL"].value > 0.02 for r in m.rows)
+    assert all(r.cells["building_loss_rate:HAIL"].value > 200 for r in m.rows)
     assert m.context.filters == [_flt(HAIL_GT)]
     assert LimitationCode.INCOMPLETE_DATA not in m.limitation_codes
-    assert "filters building_loss_rate:HAIL gt 0.02" in engine.summarize(m)
+    assert "filters building_loss_rate:HAIL gt 200" in engine.summarize(m)
 
 
 def test_filter_reason_matches_e15_format():
-    flt = MetricFilter(metric=MetricRequest(metric_id="aggregate_building_loss_rate"), op="gt", value=30)
+    period = PeriodSpec(start="2025-01-01", end="2025-12-31")
+    days = MetricFilter(metric=MetricRequest(metric_id="freezing_days", period=period), op="gt", value=30)
     cell = engine.Cell(value=29.0, status=CellStatus.VALUE)
-    assert engine.exclusion_reason(flt, cell) == "29 aggregate building loss rate, not > 30"
-    small = engine.Cell(value=0.00072132, status=CellStatus.VALUE)
-    assert engine.exclusion_reason(flt, small).startswith("0.0007 ")
+    assert engine.exclusion_reason(days, cell) == "29 freezing days, not > 30"
+    # [D79] a FEMA value reads as the table shows it ($ per $1M: whole dollars, 3 significant digits, <0.01)
+    flt = MetricFilter(metric=MetricRequest(metric_id="aggregate_building_loss_rate"), op="gt", value=30)
+    for value, shown in ((7.2132, "7.21 "), (1893.42, "1,893 "), (0.0004, "<0.01 ")):
+        assert engine.exclusion_reason(flt, engine.Cell(value=value, status=CellStatus.VALUE)).startswith(
+            shown
+        )
     assert engine.format_number(1.2e-7, 4) == "1.2e-07"
     assert engine.format_number(1086658092.28, 0) == "1086658092"
 
@@ -357,15 +363,15 @@ def test_filter_on_not_applicable_excludes_never_zero(hubs, data):
 
 def test_multiple_filters_first_failure_is_the_reason_and_limit_applies_after(hubs, data):
     filters = [
-        _flt({"metric_id": "aggregate_building_loss_rate", "op": "gte", "value": 0.1}),
-        _flt({"metric_id": "building_loss_rate", "hazard": "IFLD", "op": "lt", "value": 0.12}),
+        _flt({"metric_id": "aggregate_building_loss_rate", "op": "gte", "value": 1000}),
+        _flt({"metric_id": "building_loss_rate", "hazard": "IFLD", "op": "lt", "value": 1200}),
     ]
     m = _rank(AGG, hubs, data, filters=filters, limit=2, order="asc")
     by = {
         "metric_id": "aggregate_building_loss_rate",
         "filters": [
-            {"metric_id": "aggregate_building_loss_rate", "op": "gte", "value": 0.1},
-            {"metric_id": "building_loss_rate", "hazard": "IFLD", "op": "lt", "value": 0.12},
+            {"metric_id": "aggregate_building_loss_rate", "op": "gte", "value": 1000},
+            {"metric_id": "building_loss_rate", "hazard": "IFLD", "op": "lt", "value": 1200},
         ],
     }
     kept, expected_excluded = goldens.apply_filters(RESEARCH, by)
@@ -393,10 +399,11 @@ def test_insufficient_data_filter_value_is_excluded_not_zero(hubs, data):
     dallas = dict(attrs["48113"])
     dallas["TRND_EALR"], dallas["TRND_ALRB"] = "Insufficient Data", None
     patched = SourceData(fema={**data.fema, "48113": normalise(dallas)})
-    flt = MetricFilter(metric=MetricRequest(metric_id="building_loss_rate", hazard="TRND"), op="lt", value=1)
+    tornado = MetricRequest(metric_id="building_loss_rate", hazard="TRND")
+    flt = MetricFilter(metric=tornado, op="lt", value=10_000)
     m = _rank(AGG, hubs, patched, filters=[flt])
     assert {e.hub_id: e.reason for e in m.excluded} == {
-        "dallas": "insufficient data building loss rate (Tornado), not < 1"
+        "dallas": "insufficient data building loss rate (Tornado), not < 10000"
     }
     assert LimitationCode.INCOMPLETE_DATA in m.limitation_codes
     # The index itself is incomplete for Dallas: unranked and excluded, never 0.
@@ -406,7 +413,7 @@ def test_insufficient_data_filter_value_is_excluded_not_zero(hubs, data):
 
 def test_comparison_filters_and_unavailable_rows(hubs, data):
     partial = SourceData(fema={f: r for f, r in data.fema.items() if f != "12086"})  # Miami missing
-    flt = _flt({"metric_id": "aggregate_building_loss_rate", "op": "gt", "value": 0.13})
+    flt = _flt({"metric_id": "aggregate_building_loss_rate", "op": "gt", "value": 1300})
     m = engine.build_comparison(
         metric_requests=[MetricRequest(metric_id="hazard_frequency", hazard="HAIL")],
         hubs=_select(hubs, ["houston", "miami", "denver", "detroit"]),
@@ -418,7 +425,7 @@ def test_comparison_filters_and_unavailable_rows(hubs, data):
     assert [r.hub_id for r in m.rows] == ["houston", "denver"]
     reasons = {e.hub_id: e.reason for e in m.excluded}
     assert reasons["miami"].startswith("unavailable aggregate building loss rate")
-    assert reasons["detroit"].startswith("0.0749 aggregate building loss rate, not > 0.13")
+    assert reasons["detroit"].startswith("749 aggregate building loss rate, not > 1300")
     assert LimitationCode.INCOMPLETE_DATA in m.limitation_codes
     no_filter = engine.build_comparison(
         metric_requests=[AGG],
@@ -493,7 +500,7 @@ def test_registry_entries_have_complete_definitions():
     assert info.hazard == "required" and info.hazard_units[HazardCode.TRND] == "events/yr, 1986-2023"
     assert metrics.describe("building_expected_annual_loss").hazard == "optional"
     text = metrics.catalog_text()
-    assert "hazard_frequency units: WNTW event-days/yr (2005-2024)" in text
+    assert "hazard_frequency units: WNTW days/yr (2005-2024)" in text
     assert "Winter = WNTW+CWAV+ISTM" in text
 
 
@@ -503,7 +510,7 @@ def test_ranking_context_and_summary_without_filters_unchanged(hubs, data):
     assert engine.summarize(m) == (
         "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"
         " | hubs houston, miami, st_louis, denver, dallas, chicago, minneapolis, detroit"
-        ' | labels aggregate_building_loss_rate = "Building-loss index" (%/yr)'
+        ' | labels aggregate_building_loss_rate = "Building-loss index" ($ per $1M/yr)'
     )
 
 

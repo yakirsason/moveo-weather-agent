@@ -257,6 +257,17 @@
           "dimension": {
             "$ref": "#/components/schemas/Dimension"
           },
+          "display_floor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Floor"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -264,6 +275,17 @@
           "metric_id": {
             "title": "Metric Id",
             "type": "string"
+          },
+          "min_decimals": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Decimals"
           },
           "period": {
             "anyOf": [
@@ -1916,6 +1938,28 @@
               }
             ]
           },
+          "display_floor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Floor"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -1923,6 +1967,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "min_decimals": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Decimals"
           },
           "period": {
             "anyOf": [

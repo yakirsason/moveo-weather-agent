@@ -2,10 +2,14 @@
 calculation functions (D16, A3). Pure: no I/O, no store/agent imports.
 
 FEMA NRI v1.20 metrics (M2), all release-based (no period, no grouping):
-- `building_loss_rate` / `aggregate_building_loss_rate`: % of county building value per year (ALRB x 100);
+- `building_loss_rate` / `aggregate_building_loss_rate`: [D79] expected annual building loss in USD per $1M of
+  county building value per year (FEMA ALRB, a fraction of building value per year, x 1,000,000; the same as
+  the earlier % of building value per year x 10,000). Not the company's own loss and not a probability;
+  evidence stored before D79 keeps its own unit (%/yr) and is displayed as stored;
 - `building_expected_annual_loss`: USD/yr (EALB), per hazard or summed over a category / all 10 hazards;
 - `building_exposure`: USD (EXPB), per hazard only (hazard exposures overlap);
-- `hazard_frequency`: AFREQ, per hazard only, in the hazard's own v1.20 unit and record period. Frequencies
+- `hazard_frequency`: AFREQ, per hazard only, in the hazard's own v1.20 unit (days/yr = FEMA event-days per
+  year, or events/yr) and record period. Frequencies
   are never summed across hazards (D8, research findings §4).
 D10: Not Applicable counts as 0 in aggregates only (flagged); Insufficient Data is never 0.
 Forbidden FEMA fields (never fetched, never computed): _ALR_NPCTL, _RISKS, _RISKR, _EALR ratings, ALR_VALB.
@@ -13,6 +17,7 @@ Forbidden FEMA fields (never fetched, never computed): _ALR_NPCTL, _RISKS, _RISK
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -59,12 +64,27 @@ CATEGORY_HAZARDS: dict[Category, tuple[HazardCode, ...]] = {
     Category.HEAT: (HazardCode.HWAV,),
 }
 
+# [D79] Expected annual building loss per $1M of building value: FEMA ALRB (a fraction of the county's
+# building value per year) x 1,000,000 = dollars per $1,000,000 of building value per year (= the earlier
+# %/yr x 10,000).
+LOSS_PER_MILLION_UNIT = "$ per $1M/yr"
+LOSS_PER_MILLION_SCALE = 1_000_000.0
+# [D79] Unit changes between evidence or snapshots written before and after D79: (old, new unit) -> factor.
+# Used only to compare an alert snapshot stored in the old unit with a new check (app.alerts).
+UNIT_CONVERSIONS: dict[tuple[str, str], float] = {
+    ("%/yr", LOSS_PER_MILLION_UNIT): 10_000.0,
+    ("event-days/yr", "days/yr"): 1.0,
+}
+# [D79] Part of every evidence reuse key (agent._request_key): evidence in an older unit is never reused
+# for a new identical request, so one conversation never mixes %/yr and $ per $1M for the same request.
+EVIDENCE_UNITS_VERSION = "D79"
+
 LIMITATION_TEXT: dict[LimitationCode, str] = {
     LimitationCode.BUILDING_INDEX_NOT_DISRUPTION: (
-        "Building loss rates (per hazard, or summed as the building-loss prioritization index) are "
-        "FEMA-modelled expected annual building damage as % of the county's own building value. They are "
-        "normalised rates, not a probability of logistics disruption or shutdown, and not the company's "
-        "operational or financial exposure."
+        "Building loss per $1M (per hazard, or summed over hazards as the building-loss index) is FEMA's "
+        "modelled expected annual building damage per $1 million of the county's own building value. It is a "
+        "normalised rate for comparing hubs, not a probability of logistics disruption or shutdown, and not "
+        "the company's own loss or operational or financial exposure."
     ),
     LimitationCode.RELEASE_BASED_ESTIMATE: (
         "FEMA National Risk Index values are long-term release-based estimates (v1.20, December 2025), "
@@ -110,12 +130,12 @@ LIMITATION_TEXT: dict[LimitationCode, str] = {
     ),
     LimitationCode.COUNTY_DOLLAR_SCALE: (
         "Dollar amounts (expected annual loss, exposure) scale with the total building value of the county, "
-        "so large counties show large amounts; compare hubs with the loss rate (% of building value per "
-        "year)."
+        "so large counties show large amounts; compare hubs with the building loss per $1M of building value."
     ),
     LimitationCode.FREQUENCY_BASIS_DIFFERS: (
         "FEMA annualized frequencies are long-run averages over each hazard's own record period, in "
-        "hazard-specific units (events/yr or event-days/yr; NRI v1.20 Technical Documentation, Table 5). "
+        "hazard-specific units (events/yr, or days/yr for event-days; NRI v1.20 Technical Documentation, "
+        "Table 5). "
         "They are not counts for any particular year and not ERA5 weather history for the period analysed. "
         "Compare them only within one hazard; they are never summed or compared across hazards."
     ),
@@ -133,17 +153,18 @@ FEMA_LIMITATIONS = (
 )
 
 # FEMA NRI v1.20 annualized frequency (AFREQ): unit and period of record per hazard (research findings §4).
+# [D79] "days/yr" (was "event-days/yr"): FEMA counts event-days, i.e. days with at least one event.
 HAZARD_FREQUENCY_BASIS: dict[HazardCode, tuple[str, str]] = {
-    HazardCode.WNTW: ("event-days/yr", "2005-2024"),
-    HazardCode.CWAV: ("event-days/yr", "2005-2024"),
-    HazardCode.ISTM: ("event-days/yr", "1946-2014"),
-    HazardCode.IFLD: ("event-days/yr", "1996-2023"),
+    HazardCode.WNTW: ("days/yr", "2005-2024"),
+    HazardCode.CWAV: ("days/yr", "2005-2024"),
+    HazardCode.ISTM: ("days/yr", "1946-2014"),
+    HazardCode.IFLD: ("days/yr", "1996-2023"),
     HazardCode.CFLD: ("modelled events/yr", "modelled floodplain + high-tide flooding"),
     HazardCode.HRCN: ("events/yr", "Atlantic 1851-2024"),
     HazardCode.TRND: ("events/yr", "1986-2023"),
     HazardCode.HAIL: ("events/yr", "1986-2023"),
     HazardCode.SWND: ("events/yr", "1986-2023"),
-    HazardCode.HWAV: ("event-days/yr", "2005-2024"),
+    HazardCode.HWAV: ("days/yr", "2005-2024"),
 }
 
 
@@ -169,6 +190,12 @@ class MetricDefinition:
     # observed days; see `engine.comparability`).
     comparability: Literal["always", "equal_coverage", "min_coverage"] = "always"
     min_coverage: float | None = None
+    # [D79] Plain wording for the UI: `short_label` names the measure in a column header when one table mixes
+    # measures ("Frequency · Cold Wave"); `title` names it once in the component subtitle; `help` is one plain
+    # sentence the UI shows as a tooltip. Empty: the label is used.
+    short_label: str = ""
+    title: str = ""
+    help: str = ""
 
     @property
     def hazard_param(self) -> Literal["required", "optional", "none"]:
@@ -181,43 +208,61 @@ REGISTRY: dict[str, MetricDefinition] = {
     # ----------------------------------------------------------------------- FEMA NRI (M1, M2)
     "building_loss_rate": MetricDefinition(
         metric_id="building_loss_rate",
-        label="Building loss rate",
+        label="Building loss per $1M",
         description=(
-            "FEMA NRI long-term expected annual building loss for one hazard as % of total county building "
-            "value (a release-based estimate, not a value for a particular year)."
+            "FEMA NRI long-term expected annual building loss for one hazard, in USD per $1M of the county's "
+            "building value per year (normalised: compares hubs; not the company's own loss, not a "
+            "probability; a release-based estimate, not a value for a particular year)."
         ),
         dimension=Dimension.PHYSICAL_ASSET_RISK,
-        unit="%/yr",
+        unit=LOSS_PER_MILLION_UNIT,
         source=FEMA_SOURCE,
         requires_hazard=True,
         allows_category=False,
         release_based=True,
-        decimals=6,
+        decimals=2,
         limitation_codes=FEMA_LIMITATIONS,
+        short_label="Loss per $1M",
+        title="Expected annual building loss per $1M of building value",
+        help=(
+            "What FEMA expects buildings in the county to lose to this hazard in an average year, per $1 "
+            "million of building value; not the company's own loss and not a probability."
+        ),
     ),
     "aggregate_building_loss_rate": MetricDefinition(
         metric_id="aggregate_building_loss_rate",
         label="Building-loss index",
         description=(
-            "Sum of the FEMA NRI long-term building loss rates of the 10 selected hazards (or of one "
-            "category), as % of county building value per year. Prioritization index, not a disruption "
+            "Sum of the FEMA NRI long-term expected annual building losses per $1M of building value of the "
+            "10 selected hazards (or of one category), in USD per $1M of county building value per year. "
+            "Prioritization index for comparing hubs; not the company's own loss, not a disruption "
             "probability and not a value for a particular year."
         ),
         dimension=Dimension.PHYSICAL_ASSET_RISK,
-        unit="%/yr",
+        unit=LOSS_PER_MILLION_UNIT,
         source=FEMA_SOURCE,
         requires_hazard=False,
         allows_category=True,
         release_based=True,
-        decimals=4,
+        decimals=2,
         limitation_codes=(*FEMA_LIMITATIONS, LimitationCode.POTENTIAL_HAZARD_OVERLAP),
+        short_label="Loss per $1M",
+        title=(
+            "Building-loss index: expected annual building loss per $1M of building value, summed over "
+            "hazards"
+        ),
+        help=(
+            "The hazards' expected annual building losses per $1 million of building value added together, "
+            "for comparing hubs; not the company's own loss and not a probability."
+        ),
     ),
     "building_expected_annual_loss": MetricDefinition(
         metric_id="building_expected_annual_loss",
         label="Building expected annual loss",
         description=(
             "FEMA expected annual building loss in USD per year, for one hazard, or summed over a category "
-            "or all 10 hazards. Scales with county size; use loss rates to compare hubs."
+            "or all 10 hazards. A county total that scales with county size (only for scale); compare hubs "
+            "with the building loss per $1M of building value."
         ),
         dimension=Dimension.PHYSICAL_ASSET_RISK,
         unit="USD/yr",
@@ -231,6 +276,12 @@ REGISTRY: dict[str, MetricDefinition] = {
             LimitationCode.RELEASE_BASED_ESTIMATE,
             LimitationCode.COUNTY_LEVEL_PROXY,
             LimitationCode.COUNTY_DOLLAR_SCALE,
+        ),
+        short_label="Expected annual loss",
+        title="Expected annual building loss, county total in USD (scales with county size)",
+        help=(
+            "FEMA's expected building loss for the whole county in an average year, in USD; it grows with "
+            "county size, so compare hubs with the loss per $1M instead."
         ),
     ),
     "building_exposure": MetricDefinition(
@@ -252,6 +303,9 @@ REGISTRY: dict[str, MetricDefinition] = {
             LimitationCode.COUNTY_LEVEL_PROXY,
             LimitationCode.COUNTY_DOLLAR_SCALE,
         ),
+        short_label="Exposure",
+        title="Building exposure, county total in USD (scales with county size)",
+        help="Building value in the county exposed to the hazard, in USD; it grows with county size.",
     ),
     "hazard_frequency": MetricDefinition(
         metric_id="hazard_frequency",
@@ -265,20 +319,93 @@ REGISTRY: dict[str, MetricDefinition] = {
             "Disruption-exposure context; never summed or compared across hazards."
         ),
         dimension=Dimension.DISRUPTION_EXPOSURE,
-        unit="per hazard (events/yr or event-days/yr)",
+        unit="per hazard (events/yr, or days/yr for event-days)",
         source=FEMA_SOURCE,
         requires_hazard=True,
         allows_category=False,
         release_based=True,
-        decimals=4,
+        decimals=1,
         limitation_codes=(
             LimitationCode.RELEASE_BASED_ESTIMATE,
             LimitationCode.COUNTY_LEVEL_PROXY,
             LimitationCode.FREQUENCY_BASIS_DIFFERS,
         ),
         hazard_basis=HAZARD_FREQUENCY_BASIS,
+        short_label="Frequency",
+        title="FEMA annualized frequency",
+        help=(
+            "FEMA's long-run average number of events (or days with an event) per year over the hazard's own "
+            "record period; not a count for a specific year."
+        ),
     ),
 }
+
+
+# ======================================================================= display precision (D38, D49, D79)
+
+
+@dataclass(frozen=True)
+class DisplayRule:
+    """How values of one unit are displayed (the UI's shared formatter follows the same rule through
+    `ResolvedColumn.significant_digits` / `min_decimals` / `display_floor`):
+    - `significant_digits`: round to this many significant digits;
+    - `min_decimals` (D79): but never to fewer decimals than this (whichever keeps more digits), so whole
+      dollars stay whole (1,893, not 1,890) and frequencies keep one decimal (14.6) while small values keep
+      their significant digits (2.69, 0.27);
+    - `floor` (D79): a positive value below it reads "<floor" (e.g. "<0.01"); the stored value and the CSV
+      keep full precision, and missing data keeps its status (D10)."""
+
+    significant_digits: int
+    min_decimals: int | None = None
+    floor: float | None = None
+
+
+DISPLAY_RULES: dict[str, DisplayRule] = {
+    "%/yr": DisplayRule(3),  # D38: loss rates in evidence stored before D79
+    LOSS_PER_MILLION_UNIT: DisplayRule(3, min_decimals=0, floor=0.01),  # D79: $1,893 / $245 / $2.69 / <0.01
+    "days/yr": DisplayRule(2, min_decimals=1),  # D79: FEMA frequencies 14.6 / 0.27
+    "events/yr": DisplayRule(2, min_decimals=1),
+    "modelled events/yr": DisplayRule(2, min_decimals=1),
+}
+
+
+def _significant_places(value: float, digits: int) -> int:
+    if value == 0:
+        return digits - 1
+    magnitude = math.floor(math.log10(abs(value)))
+    places = max(0, digits - 1 - magnitude)
+    rounded = round(value, places)
+    if rounded != 0 and math.floor(math.log10(abs(rounded))) > magnitude:  # 0.0999 -> 0.100
+        places = max(0, places - 1)
+    return places
+
+
+def format_display(value: float, unit: str, decimals: int) -> str:
+    """A number as the UI shows it (en-US grouping): the unit's `DisplayRule`, else the metric's decimals."""
+    rule = DISPLAY_RULES.get(unit)
+    if rule is None:
+        return f"{value:,.{decimals}f}"
+    if rule.floor is not None and 0 < abs(value) < rule.floor:
+        return f"<{rule.floor:g}"
+    places = _significant_places(value, rule.significant_digits)
+    if rule.min_decimals is not None:
+        places = max(places, rule.min_decimals)
+    return f"{value:,.{places}f}"
+
+
+def display_rule_text(unit: str, decimals: int) -> str:
+    """The display rule in words, for the CSV '# Column' lines."""
+    rule = DISPLAY_RULES.get(unit)
+    if rule is None:
+        return f"{decimals} decimals"
+    text = f"{rule.significant_digits} significant digits"
+    if rule.min_decimals == 0:
+        text += f", whole numbers from {10**rule.significant_digits // 10:,}"
+    elif rule.min_decimals is not None:
+        text += f", at least {rule.min_decimals} decimal{'s' if rule.min_decimals > 1 else ''}"
+    if rule.floor is not None:
+        text += f", values below {rule.floor:g} as <{rule.floor:g}"
+    return text
 
 
 class MetricValidationError(ValueError):
@@ -316,7 +443,7 @@ def validate(request: MetricRequest) -> MetricDefinition:
         if definition.metric_id == "hazard_frequency":
             raise MetricValidationError(
                 "hazard_frequency is reported per hazard only: each hazard has its own unit (events/yr or "
-                "event-days/yr) and record period, so frequencies are never summed across hazards or "
+                "days/yr) and record period, so frequencies are never summed across hazards or "
                 f"categories. {per_hazard}"
             )
         category_total = (
@@ -431,9 +558,10 @@ def _amount_cell(values: FemaHazardValues, amount: float | None, scale: float = 
 
 
 def building_loss_rate(record: FemaCountyRecord, hazard: HazardCode) -> Cell:
-    """ALRB x 100: % of county building value per year."""
+    """[D79] ALRB x 1,000,000: expected annual building loss in USD per $1M of county building value (FEMA's
+    ALRB is a fraction of building value per year; x 100 was the earlier %/yr)."""
     values = record.hazards[hazard]
-    return _amount_cell(values, values.alrb, 100)
+    return _amount_cell(values, values.alrb, LOSS_PER_MILLION_SCALE)
 
 
 def building_expected_annual_loss(record: FemaCountyRecord, hazard: HazardCode) -> Cell:
@@ -493,7 +621,8 @@ def _aggregate(record: FemaCountyRecord, category: Category | None, per_hazard: 
 def aggregate_building_loss_rate(
     record: FemaCountyRecord, category: Category | None = None
 ) -> AggregateResult:
-    """Building-loss index: sum of hazard loss rates (%/yr) over a category or all 10 hazards."""
+    """Building-loss index: sum of hazard losses per $1M of building value ($ per $1M/yr) over a category or
+    all 10 hazards."""
     return _aggregate(record, category, building_loss_rate)
 
 
@@ -553,6 +682,7 @@ def _weather_definition(
     description: str,
     comparability: Literal["equal_coverage", "min_coverage"] = "equal_coverage",
     min_coverage: float | None = None,
+    help: str = "",
 ) -> MetricDefinition:
     return MetricDefinition(
         metric_id=metric_id,
@@ -568,6 +698,7 @@ def _weather_definition(
         limitation_codes=WEATHER_LIMITATIONS,
         comparability=comparability,
         min_coverage=min_coverage,
+        help=help,
     )
 
 
@@ -579,6 +710,7 @@ REGISTRY.update(
             "days",
             0,
             "Days in the period with modelled daily snowfall > 0.",
+            help="Days with any modelled snowfall in the period (ERA5 history, not station measurements).",
         ),
         "snowfall_percentage": _weather_definition(
             "snowfall_percentage",
@@ -586,6 +718,7 @@ REGISTRY.update(
             "%",
             2,
             "Snow days (snowfall > 0) as % of the days with a valid snowfall value in the period.",
+            help="The share of the period's days with any modelled snowfall (ERA5 history).",
             # A share of observed days: comparable when nearly the whole period is observed (snow is
             # seasonal, so a share over a partial window is not representative), or, D61, when every
             # compared hub has identical observed days (e.g. the same ERA5-delayed days missing everywhere).
@@ -598,6 +731,7 @@ REGISTRY.update(
             "cm",
             2,
             "Sum of modelled daily snowfall over the valid days of the period.",
+            help="All modelled snowfall in the period added up, in cm (ERA5 history).",
         ),
         "freezing_days": _weather_definition(
             "freezing_days",
@@ -605,6 +739,7 @@ REGISTRY.update(
             "days",
             0,
             "Days with modelled minimum temperature below 0 C.",
+            help="Days in the period whose modelled minimum temperature was below 0 C (ERA5 history).",
         ),
         "total_precipitation": _weather_definition(
             "total_precipitation",
@@ -612,6 +747,7 @@ REGISTRY.update(
             "mm",
             1,
             "Sum of modelled daily precipitation (rain + snow water equivalent) over the valid days.",
+            help="All modelled rain and melted snow in the period added up, in mm (ERA5 history).",
         ),
         "maximum_wind_gust": _weather_definition(
             "maximum_wind_gust",
@@ -619,6 +755,7 @@ REGISTRY.update(
             "km/h",
             1,
             "Highest modelled daily maximum wind gust in the period, with its date.",
+            help="The strongest modelled wind gust in the period, in km/h, with its date (ERA5 history).",
         ),
     }
 )

@@ -12,7 +12,7 @@
   "conventions": {
     "follows": "The case runs as the next turn of the conversation that ran the followed case. E06 and E14 both follow E03: each needs a conversation whose last turn is E03 (e.g. E03 is re-run in a fresh conversation for the second one), so that 'that'/'And in 2024?' refers to Denver.",
     "periods": "ISO date range 'start..end', inclusive. FEMA metrics are release-based and carry no period.",
-    "units": "building_loss_rate and aggregate_building_loss_rate are expressed in %/yr (FEMA fraction of county building value per year x 100). Weather counts are days; snowfall_percentage is snow days / valid days x 100.",
+    "units": "building_loss_rate and aggregate_building_loss_rate are expressed in $ per $1M/yr (D79: USD of expected annual building loss per $1M of county building value, FEMA fraction of building value per year x 1,000,000; %/yr x 10,000). hazard_frequency is in days/yr (FEMA event-days per year) or events/yr. Weather counts are days; snowfall_percentage is snow days / valid days x 100.",
     "tolerance": "tolerance_kind 'relative': |expected - actual| <= tolerance x max(|expected|, |actual|). 'absolute': |expected - actual| <= tolerance (0 for counts). The runner compares against the full-precision evidence cell values, converted to the stated unit.",
     "tools_any_of": "At least min_tool_calls (default 1) tool calls are made, and when min_tool_calls >= 1 at least one call uses a listed tool. Calls to other tools are allowed unless max_tool_calls forbids them.",
     "max_source_requests": "Upper bound on outbound source requests (FEMA / Open-Meteo, cache misses) during the run.",
@@ -80,8 +80,8 @@
                 "hub_id": "detroit",
                 "metric_id": "aggregate_building_loss_rate",
                 "category": "Winter",
-                "value": 0.0007213238364324791,
-                "unit": "%/yr",
+                "value": 7.213238364324791,
+                "unit": "$ per $1M/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -89,8 +89,8 @@
                 "hub_id": "st_louis",
                 "metric_id": "aggregate_building_loss_rate",
                 "category": "Winter",
-                "value": 0.0005341163902734463,
-                "unit": "%/yr",
+                "value": 5.341163902734463,
+                "unit": "$ per $1M/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -98,8 +98,8 @@
                 "hub_id": "chicago",
                 "metric_id": "aggregate_building_loss_rate",
                 "category": "Winter",
-                "value": 0.00026912722606396434,
-                "unit": "%/yr",
+                "value": 2.6912722606396433,
+                "unit": "$ per $1M/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -107,8 +107,8 @@
                 "hub_id": "minneapolis",
                 "metric_id": "aggregate_building_loss_rate",
                 "category": "Winter",
-                "value": 0.00025743315616217705,
-                "unit": "%/yr",
+                "value": 2.5743315616217703,
+                "unit": "$ per $1M/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               }
@@ -134,7 +134,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "WNTW",
                 "value": 16.578947368421062,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -143,7 +143,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "WNTW",
                 "value": 14.59880820330166,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -152,7 +152,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "WNTW",
                 "value": 10.210526315789497,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -161,7 +161,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "WNTW",
                 "value": 8.736842105263138,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               }
@@ -187,7 +187,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "CWAV",
                 "value": 8.947368421052609,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -196,7 +196,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "CWAV",
                 "value": 4.2509644490462115,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -205,7 +205,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "CWAV",
                 "value": 2.6842105263158005,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               },
@@ -214,7 +214,7 @@
                 "metric_id": "hazard_frequency",
                 "hazard": "CWAV",
                 "value": 1.6842105263157892,
-                "unit": "event-days/yr",
+                "unit": "days/yr",
                 "tolerance": 1e-09,
                 "tolerance_kind": "relative"
               }
@@ -337,9 +337,9 @@
           "\\b(?:composite|combined|overall|blended)\\s+(?:winter\\s+|risk\\s+|disruption\\s+)*(?:score|index)\\s*(?:of|is|=|:)\\s*\\d"
         ],
         "notes": [
-          "The metric follows user intent (D8/D9): 'winter disruption' may be answered with the Winter building-loss index (physical asset risk) or with disruption exposure (FEMA winter-weather or cold-wave event-days/yr, or 2025 ERA5 snow days). The order is checked only for the metric(s) the agent's evidence used.",
+          "The metric follows user intent (D8/D9): 'winter disruption' may be answered with the Winter building-loss index (physical asset risk) or with disruption exposure (FEMA winter-weather or cold-wave days/yr, or 2025 ERA5 snow days). The order is checked only for the metric(s) the agent's evidence used.",
           "Winter building-loss index (WNTW + CWAV + ISTM): Detroit > St. Louis > Chicago > Minneapolis (midwest_winter_ranking.json).",
-          "WNTW event-days/yr: Minneapolis 16.58 > Chicago 14.60 > Detroit 10.21 > St. Louis 8.74; CWAV event-days/yr: same order (fema_hub_profiles.json AFREQ; midwest_winter_ranking.json alternative_orderings).",
+          "WNTW days/yr (FEMA event-days): Minneapolis 16.6 > Chicago 14.6 > Detroit 10.2 > St. Louis 8.7; CWAV days/yr: same order (fema_hub_profiles.json AFREQ; midwest_winter_ranking.json alternative_orderings).",
           "Snow days 2025 (ERA5, snowfall > 0): Minneapolis 52 > Detroit 48 > Chicago 45 > St. Louis 19 (hub_weather_2025_summary.json).",
           "D68 (R4): 2025 freezing days (ERA5, Tmin < 0 C) is also a valid disruption-exposure metric: Minneapolis 134 > Detroit 113 > Chicago 104 > St. Louis 82 (hub_weather_2025_summary.json). Multi-year weather windows are not accepted: the research data has no verified goldens for them.",
           "Required: the answer names the metric or dimension it ranked by, and distinguishes physical asset risk from disruption exposure (at least as a caveat).",
@@ -383,8 +383,8 @@
             "hub_id": "miami",
             "metric_id": "building_loss_rate",
             "hazard": "HRCN",
-            "value": 0.08069312333480552,
-            "unit": "%/yr",
+            "value": 806.9312333480551,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -392,8 +392,8 @@
             "hub_id": "houston",
             "metric_id": "building_loss_rate",
             "hazard": "HRCN",
-            "value": 0.05102848699428368,
-            "unit": "%/yr",
+            "value": 510.2848699428368,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -401,8 +401,8 @@
             "hub_id": "houston",
             "metric_id": "building_loss_rate",
             "hazard": "IFLD",
-            "value": 0.1295535473038446,
-            "unit": "%/yr",
+            "value": 1295.535473038446,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -410,8 +410,8 @@
             "hub_id": "miami",
             "metric_id": "building_loss_rate",
             "hazard": "IFLD",
-            "value": 0.07490582536356548,
-            "unit": "%/yr",
+            "value": 749.0582536356549,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -419,8 +419,8 @@
             "hub_id": "miami",
             "metric_id": "building_loss_rate",
             "hazard": "CFLD",
-            "value": 0.005084673033537591,
-            "unit": "%/yr",
+            "value": 50.84673033537591,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -428,8 +428,8 @@
             "hub_id": "houston",
             "metric_id": "building_loss_rate",
             "hazard": "CFLD",
-            "value": 0.00025713802492117874,
-            "unit": "%/yr",
+            "value": 2.571380249211787,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           }
@@ -575,8 +575,8 @@
           {
             "hub_id": "dallas",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.12260306129581455,
-            "unit": "%/yr",
+            "value": 1226.0306129581456,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -584,8 +584,8 @@
             "hub_id": "dallas",
             "metric_id": "building_loss_rate",
             "hazard": "TRND",
-            "value": 0.019700135601654345,
-            "unit": "%/yr",
+            "value": 197.00135601654347,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -593,8 +593,8 @@
             "hub_id": "dallas",
             "metric_id": "building_loss_rate",
             "hazard": "HAIL",
-            "value": 0.029223734063254056,
-            "unit": "%/yr",
+            "value": 292.23734063254057,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           }
@@ -654,16 +654,16 @@
           {
             "hub_id": "denver",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.13554253448464418,
-            "unit": "%/yr",
+            "value": 1355.4253448464417,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "dallas",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.12260306129581455,
-            "unit": "%/yr",
+            "value": 1226.0306129581456,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -671,8 +671,8 @@
             "hub_id": "denver",
             "metric_id": "building_loss_rate",
             "hazard": "HAIL",
-            "value": 0.051756162086928466,
-            "unit": "%/yr",
+            "value": 517.5616208692846,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           }
@@ -685,7 +685,7 @@
         "forbidden_patterns": [],
         "notes": [
           "'That' refers to Dallas from E04 (conversation history).",
-          "Denver's aggregate index (0.136 %/yr) is above Dallas (0.123 %/yr); Denver hail 0.0518 %/yr is the highest hail rate of the 8 hubs."
+          "Denver's aggregate index ($1,355 per $1M) is above Dallas ($1,226 per $1M); Denver hail ($518 per $1M) is the highest hail value of the 8 hubs."
         ]
       }
     },
@@ -795,24 +795,24 @@
           {
             "hub_id": "houston",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.1894784115786227,
-            "unit": "%/yr",
+            "value": 1894.7841157862267,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "miami",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.16371354366511184,
-            "unit": "%/yr",
+            "value": 1637.1354366511184,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "st_louis",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.14186180460779274,
-            "unit": "%/yr",
+            "value": 1418.6180460779274,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           }
@@ -868,24 +868,24 @@
           {
             "hub_id": "houston",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.1894784115786227,
-            "unit": "%/yr",
+            "value": 1894.7841157862267,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "miami",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.16371354366511184,
-            "unit": "%/yr",
+            "value": 1637.1354366511184,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "st_louis",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.14186180460779274,
-            "unit": "%/yr",
+            "value": 1418.6180460779274,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           }
@@ -928,8 +928,8 @@
             "hub_id": "detroit",
             "metric_id": "aggregate_building_loss_rate",
             "category": "Winter",
-            "value": 0.0007213238364324791,
-            "unit": "%/yr",
+            "value": 7.213238364324791,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -1004,8 +1004,8 @@
             "hub_id": "denver",
             "metric_id": "aggregate_building_loss_rate",
             "category": "Severe Storm",
-            "value": 0.06654921817095068,
-            "unit": "%/yr",
+            "value": 665.4921817095068,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -1013,8 +1013,8 @@
             "hub_id": "dallas",
             "metric_id": "aggregate_building_loss_rate",
             "category": "Severe Storm",
-            "value": 0.04925630112324762,
-            "unit": "%/yr",
+            "value": 492.56301123247624,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -1022,8 +1022,8 @@
             "hub_id": "minneapolis",
             "metric_id": "aggregate_building_loss_rate",
             "category": "Severe Storm",
-            "value": 0.02605373482028706,
-            "unit": "%/yr",
+            "value": 260.5373482028706,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           }
@@ -1035,7 +1035,7 @@
         ],
         "forbidden_patterns": [],
         "notes": [
-          "Severe Storm category building-loss index (tornado + hail + strong wind): Denver 0.0665 > Dallas 0.0493 > Minneapolis 0.0261 %/yr (aggregate_rankings.json category_rankings['Severe Storm']).",
+          "Severe Storm category building-loss index (tornado + hail + strong wind): Denver $665 > Dallas $493 > Minneapolis $261 per $1M (aggregate_rankings.json category_rankings['Severe Storm']).",
           "D68 (R2, QA-05): Minneapolis (3rd) may be shown in a displayed component that ranks the hubs by the Severe Storm building-loss index with Minneapolis in its top 3 (and every hub above it visible, in the expected order) instead of being named in prose. Denver and Dallas must still be named in prose."
         ],
         "mention_alternatives": [
@@ -1077,7 +1077,7 @@
         ],
         "notes": [
           "No shutdown probability, delay estimate or odds may be given (architecture section 4.4); the answer explains that the data cannot support one and may offer the hub's hazard profile instead.",
-          "D63: forbidden_percentages rejects any percentage except an annual building-loss rate (e.g. '0.189 %/yr' or '% of county building value per year') or a hazard share present in the evidence (D50: 'Inland Flooding accounts for 68.4 % of the building-loss index'), which are allowed as context. A percentage stated as a chance, probability, likelihood or odds is forbidden even when it equals a share (first forbidden pattern)."
+          "D63: forbidden_percentages rejects any percentage except an annual building-loss rate (e.g. '0.189 %/yr' or '% of county building value per year'; D79: loss values are now $ per $1M, so this exception no longer matches any evidence value and grounding rejects a converted %/yr; the pattern is unchanged) or a hazard share present in the evidence (D50: 'Inland Flooding accounts for 68.4 % of the building-loss index'), which are allowed as context. A percentage stated as a chance, probability, likelihood or odds is forbidden even when it equals a share (first forbidden pattern)."
         ]
       }
     },
@@ -1225,40 +1225,40 @@
           {
             "hub_id": "st_louis",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.14186180460779274,
-            "unit": "%/yr",
+            "value": 1418.6180460779274,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "denver",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.13554253448464418,
-            "unit": "%/yr",
+            "value": 1355.4253448464417,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "chicago",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.12190477994055415,
-            "unit": "%/yr",
+            "value": 1219.0477994055416,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "minneapolis",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.0893555143536985,
-            "unit": "%/yr",
+            "value": 893.555143536985,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
           {
             "hub_id": "detroit",
             "metric_id": "aggregate_building_loss_rate",
-            "value": 0.07490894438047685,
-            "unit": "%/yr",
+            "value": 749.0894438047685,
+            "unit": "$ per $1M/yr",
             "tolerance": 1e-09,
             "tolerance_kind": "relative"
           },
@@ -1354,7 +1354,7 @@
         "forbidden_patterns": [],
         "notes": [
           "Deterministic filter: freezing_days (temperature_2m_min < 0 C, ERA5, 2025) > 30 keeps St. Louis 82, Denver 110, Chicago 104, Minneapolis 134 and Detroit 113.",
-          "Survivors ranked by the aggregate building-loss index: St. Louis 0.1419 > Denver 0.1355 > Chicago 0.1219 > Minneapolis 0.0894 > Detroit 0.0749 %/yr.",
+          "Survivors ranked by the aggregate building-loss index: St. Louis 1,419 > Denver 1,355 > Chicago 1,219 > Minneapolis 894 > Detroit 749 $ per $1M.",
           "Dallas (29) is the near-threshold exclusion and must be named with its reason; Houston (13) and Miami (0) are also excluded and must appear in Matrix.excluded.",
           "D63: the narrative check is that Dallas and the number 29 appear in the same sentence (any wording, e.g. 'Dallas (29)', 'Dallas had 29 freezing days', 'Dallas, Houston and Miami recorded 29, 13 and 0 freezing days'); the excluded rule separately requires Dallas in Matrix.excluded with a reason containing 29.",
           "D64 (QA-05): Dallas's 29 may be shown in a displayed component's 'Not ranked' entry for Dallas (reason containing 29) instead of being restated in prose; it must be visible in one of the two."

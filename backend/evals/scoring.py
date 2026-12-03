@@ -302,7 +302,7 @@ def _breakdown_cells(eid: str, matrix: Matrix, spec: Spec) -> list[Found]:
         or spec.get("period")
     ):
         return []
-    unit = next((c.unit for c in matrix.columns if c.metric_id == "building_loss_rate"), "%/yr")
+    unit = next((c.unit for c in matrix.columns if c.metric_id == "building_loss_rate"), "$ per $1M/yr")
     if spec.get("category"):
         cell = context.category_totals.get(Category(spec["category"]))
     else:

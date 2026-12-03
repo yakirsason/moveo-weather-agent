@@ -383,10 +383,14 @@ export interface components {
             /** Decimals */
             decimals: number;
             dimension: components["schemas"]["Dimension"];
+            /** Display Floor */
+            display_floor?: number | null;
             /** Label */
             label: string;
             /** Metric Id */
             metric_id: string;
+            /** Min Decimals */
+            min_decimals?: number | null;
             period?: components["schemas"]["PeriodRange"] | null;
             /** Significant Digits */
             significant_digits?: number | null;
@@ -1004,10 +1008,16 @@ export interface components {
             /** Decimals */
             decimals: number;
             dimension?: components["schemas"]["Dimension"] | null;
+            /** Display Floor */
+            display_floor?: number | null;
+            /** Help */
+            help?: string | null;
             /** Key */
             key: string;
             /** Label */
             label: string;
+            /** Min Decimals */
+            min_decimals?: number | null;
             period?: components["schemas"]["PeriodRange"] | null;
             /** Significant Digits */
             significant_digits?: number | null;

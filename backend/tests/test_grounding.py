@@ -49,8 +49,9 @@ AGG = MetricRequest(metric_id="aggregate_building_loss_rate")
 @pytest.mark.parametrize(
     "text",
     [
-        "Houston ranks first at 0.189 %/yr, then Miami (0.1637 %/yr) and St. Louis 0.14 %/yr.",
-        "Houston leads with 0.1895%/yr; Detroit is last at 0.0749 %/yr (rank 8 of 8).",
+        "Houston ranks first at $1,895 per $1M, then Miami ($1,637 per $1M) and St. Louis $1,400 per $1M.",
+        "Houston leads with $1,894.78 per $1M of building value; Detroit is last at $749 per $1M "
+        "(rank 8 of 8).",
         "Miami ranks #2 of 8 and St. Louis 3rd of 8.",
         "All 8 hubs were ranked; see E1. FEMA NRI v1.20 (December 2025), 2005-2024 record, as of 2026-12-02.",
         "1. Overview\n2. Drivers\n### 3. Caveats\nHouston is first.",
@@ -65,7 +66,7 @@ def test_grounded_text_passes(text):
     ("text", "bad"),
     [
         ("Houston is 1.16 times Miami.", "1.16"),  # a ratio the model computed
-        ("Houston's index is 0.025 %/yr higher than Miami's.", "0.025"),  # a difference
+        ("Houston's index is $258 per $1M higher than Miami's.", "258"),  # a difference
         ("Detroit ranks 3rd of 8.", "3rd of 8"),  # Detroit is 8th
         ("Houston ranks fourth-highest.", "fourth"),
         ("The probability is 12%.", "12"),
@@ -300,15 +301,15 @@ def dallas_breakdown(evidence_id: str = "E4"):
 
 def test_m12_category_total_named_and_shown_passes():
     """Live QA (flash-3.6, "Why is Dallas ranked where it is?"): "Severe storm threats comprise a combined
-    loss rate of 0.0493 %/yr" is the Severe Storm category total (Tornado + Hail + Strong Wind) of the
-    breakdown, shown with it (ResolvedTable.breakdown.category_totals)."""
+    loss rate of 0.0493 %/yr" (D79: $493 per $1M) is the Severe Storm category total (Tornado + Hail +
+    Strong Wind) of the breakdown, shown with it (ResolvedTable.breakdown.category_totals)."""
     allowed = grounding.allowed_from([dallas_breakdown()])
     texts = (
-        "**Severe Storm Hazards:** Severe storm threats comprise a combined loss rate of **0.0493 %/yr**:",
-        "Severe Storm (Tornado, Hail and Strong Wind): 0.0493 %/yr.",
-        "The severe-storm category index is 0.0493 %/yr.",
+        "**Severe Storm Hazards:** Severe storm threats comprise a combined loss of **$493 per $1M**:",
+        "Severe Storm (Tornado, Hail and Strong Wind): $493 per $1M.",
+        "The severe-storm category index is $493 per $1M.",
         # local QA answer (Dallas): one hazard named as the leader of its category total is fine
-        "Winter hazards total 0.000695 %/yr (led by Ice Storm at 0.000578 %/yr, 2nd of 7 applicable hubs).",
+        "Winter hazards total $6.95 per $1M (led by Ice Storm at $5.78 per $1M, 2nd of 7 applicable hubs).",
     )
     for text in texts:
         assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == [], text
@@ -317,9 +318,9 @@ def test_m12_category_total_named_and_shown_passes():
 
 def test_m12_category_total_must_be_shown_by_a_component_of_its_evidence():
     allowed = grounding.allowed_from([dallas_breakdown()])
-    text = "Severe storm hazards add 0.0493 %/yr to the index."
-    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E1"]) == ["0.0493"]
-    (hint,) = grounding.claim_hints(text, ["0.0493"], allowed, shown_evidence=["E1"])
+    text = "Severe storm hazards add $493 per $1M to the index."
+    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E1"]) == ["493"]
+    (hint,) = grounding.claim_hints(text, ["493"], allowed, shown_evidence=["E1"])
     assert "Severe Storm category total of E4" in hint and "add a component of E4" in hint
     assert f'"{text}"' in hint  # the failing sentence is quoted
 
@@ -327,26 +328,26 @@ def test_m12_category_total_must_be_shown_by_a_component_of_its_evidence():
 @pytest.mark.parametrize(
     "text",
     [
-        "Hail and Tornado together contribute 0.0493 %/yr.",  # the total includes Strong Wind
-        "Severe Storm (Hail and Tornado): 0.0493 %/yr.",  # grouped with only part of its hazards
-        "Hail contributes 0.0493 %/yr.",  # attributed to one hazard
-        "Winter hazards total 0.0493 %/yr.",  # attributed to another category
+        "Hail and Tornado together contribute $493 per $1M.",  # the total includes Strong Wind
+        "Severe Storm (Hail and Tornado): $493 per $1M.",  # grouped with only part of its hazards
+        "Hail contributes $493 per $1M.",  # attributed to one hazard
+        "Winter hazards total $493 per $1M.",  # attributed to another category
     ],
 )
 def test_m12_category_total_attributed_to_anything_but_its_category_is_rejected(text):
     allowed = grounding.allowed_from([dallas_breakdown()])
-    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == ["0.0493"], text
+    assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == ["493"], text
 
 
 @pytest.mark.parametrize(
     ("text", "bad"),
     [
-        ("Hail and Tornado together contribute 0.0489 %/yr.", "0.0489"),  # 0.0292 + 0.0197, held nowhere
-        ("Hail and Tornado together contribute 0.0292 %/yr.", "0.0292"),  # = Hail alone: not a total
+        ("Hail and Tornado together contribute $489 per $1M.", "489"),  # 292 + 197, held nowhere
+        ("Hail and Tornado together contribute $292 per $1M.", "292"),  # = Hail alone: not a total
         ("Inland flooding and hail together make up 83% of the Dallas index.", "83"),  # 59.1 % + 23.8 %
-        ("The Houston index is 0.0749 %/yr higher than the Chicago index.", "0.0749"),  # = Detroit, by chance
-        ("Dallas exceeds Chicago by 0.0007 %/yr.", "0.0007"),
-        ("Between Houston and Detroit there is a difference of 0.114 %/yr.", "0.114"),
+        ("The Houston index is $749 per $1M higher than the Chicago index.", "749"),  # = Detroit, by chance
+        ("Dallas exceeds Chicago by $7 per $1M.", "7"),
+        ("Between Houston and Detroit there is a difference of $1,146 per $1M.", "1,146"),
         ("The Houston index is 2.5x the Detroit index.", "2.5"),
         ("The Houston index is 2.53 times the Detroit index.", "2.53"),
         ("The Houston index is 150% higher than the Detroit index.", "150"),
@@ -368,15 +369,15 @@ def test_m12_computed_sums_differences_and_ratios_are_rejected(text, bad):
 @pytest.mark.parametrize(
     "text",
     [
-        "The combined building-loss index of Dallas is 0.123 %/yr.",  # the index is the engine's sum
-        "All 10 hazards together give Dallas an index of 0.123 %/yr, 5th of 8.",
+        "The combined building-loss index of Dallas is $1,226 per $1M.",  # the index is the engine's sum
+        "All 10 hazards together give Dallas an index of $1,226 per $1M, 5th of 8.",
         "A total of 8 hubs were ranked.",
         "Inland flooding is 59% of the Dallas index and hail 24%.",
-        "Houston ranks 1st with 0.189 %/yr, more than the 0.0749 %/yr of Detroit.",
-        "Dallas has a higher index than Chicago (0.123 vs 0.122 %/yr).",
-        "Dallas (0.123 %/yr) is higher than Chicago (0.122 %/yr).",
-        "Together, Houston (0.189 %/yr) and Miami (0.164 %/yr) lead the ranking.",
-        "Tornado contributes 0.0197 %/yr (16.1% of the index), ranking 1st among all active hubs.",
+        "Houston ranks 1st with $1,895 per $1M, more than the $749 per $1M of Detroit.",
+        "Dallas has a higher index than Chicago ($1,226 vs $1,219 per $1M).",
+        "Dallas ($1,226 per $1M) is higher than Chicago ($1,219 per $1M).",
+        "Together, Houston ($1,895 per $1M) and Miami ($1,637 per $1M) lead the ranking.",
+        "Tornado contributes $197 per $1M (16.1% of the index), ranking 1st among all active hubs.",
     ],
 )
 def test_m12_values_held_by_the_evidence_still_pass(text):
@@ -457,3 +458,84 @@ def test_m12_p5_the_hint_quotes_the_failing_sentence_not_the_first_match():
     (hint,) = grounding.claim_hints(text, ["5th of 8"], allowed)
     assert '"Detroit also ranks 5th of 8 on the same index."' in hint
     assert "detroit 8 of 8" in hint and "dallas" not in hint
+
+
+# --------------------------------------------------------------------------- M12g (D79): $ per $1M display
+
+
+def test_d79_dollar_values_at_the_displayed_precision_pass_and_the_unit_is_not_a_claim():
+    allowed = grounding.allowed_from([dallas_breakdown(), ranking(AGG)], extra_values=[8, 10, 5])
+    for text in (
+        "Houston has the highest building-loss index at $1,895 per $1M of building value per year.",
+        "Dallas loses about $1,230 per $1 million of building value a year (5th of 8).",  # coarser rounding
+        "Heat Wave adds <$0.01 per $1M to the Dallas index.",  # shown as <0.01
+        "Hail is $292 per $1M and Tornado $197 per $1M.",
+    ):
+        assert grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]) == [], text
+
+
+def test_d79_computed_numbers_and_converted_old_units_are_still_rejected():
+    allowed = grounding.allowed_from([dallas_breakdown(), ranking(AGG)], extra_values=[8, 10, 5])
+    cases = (
+        ("Houston's index is 0.189 %/yr.", "0.189"),  # the old unit, converted by the model
+        ("Houston's index is $1,893 per $1M.", "1,893"),  # not the value at its written precision
+        ("Houston loses $189,478 per $100M.", "189,478"),  # rescaled by the model
+        ("Hail and Tornado together contribute $489 per $1M.", "489"),
+    )
+    for text, bad in cases:
+        assert bad in grounding.unsupported_claims(text, allowed, shown_evidence=["E4"]), text
+
+
+def test_d79_below_the_floor_text_needs_a_value_below_the_floor():
+    allowed = grounding.allowed_from([ranking(AGG)], extra_values=[8, 10, 5])  # no value below $0.01
+    assert grounding.unsupported_claims("Detroit adds <$0.01 per $1M.", allowed) == ["0.01"]
+
+
+def test_d79_the_per_million_unit_is_not_a_number_even_without_loss_evidence():
+    text = "Values are in $ per $1M of building value."
+    assert grounding.unsupported_claims(text, grounding.Allowed()) == []
+    assert grounding.unsupported_claims("Per $1 million of building value.", grounding.Allowed()) == []
+
+
+# D79 (owner phone QA): a raw value written at more precision than the components show is replaced by the
+# shown text after validation, deterministically.
+SHOWN = [(1219.0477994055418, "1,219"), (0.12190537, "0.122"), (14.59880820330166, "14.6"), (0.0036, "<0.01")]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Chicago's index is 0.121905 %/yr.", "Chicago's index is 0.122 %/yr."),
+        ("Chicago: $1,219.05 per $1M.", "Chicago: $1,219 per $1M."),
+        ("Chicago had 14.5988 days/yr of winter weather.", "Chicago had 14.6 days/yr of winter weather."),
+        ("Heat Wave adds $0.0036 per $1M.", "Heat Wave adds <$0.01 per $1M."),
+        ("Heat Wave adds 0.0036.", "Heat Wave adds <0.01."),
+    ],
+)
+def test_d79_raw_values_are_replaced_by_the_shown_text(text, expected):
+    assert grounding.round_to_shown(text, SHOWN) == expected
+    assert grounding.round_to_shown(expected, SHOWN) == expected  # idempotent
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Chicago's index is 0.122 %/yr.",  # already as shown
+        "Chicago's index is 0.4567 %/yr.",  # matches no cell
+        "Chicago: $1,219 per $1M; 14.6 days/yr.",  # integers and shown values
+        "FEMA NRI v1.20, E14.5988 and 2025-12-31.",  # glued to a word, a version, a date
+        "About 1.2190537 thousand dollars.",  # a scale word follows
+    ],
+)
+def test_d79_other_numbers_are_left_untouched(text):
+    assert grounding.round_to_shown(text, SHOWN) == text
+
+
+def test_d79_numbers_from_the_question_are_never_rewritten():
+    text = "You asked about 0.121905; Chicago's index is 0.121905 %/yr."
+    assert grounding.round_to_shown(text, SHOWN, ["Is 0.121905 right?"]) == text
+
+
+def test_d79_ambiguous_raw_values_are_left_untouched():
+    pairs = [(2.6912, "2.69"), (2.6914, "2.7")]  # both are 2.691 at three decimals
+    assert grounding.round_to_shown("Chicago 2.691.", pairs) == "Chicago 2.691."

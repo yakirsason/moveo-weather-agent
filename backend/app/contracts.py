@@ -359,7 +359,7 @@ class HubBreakdownContext(BaseModel):
 
     kind: Literal[MatrixKind.HUB_BREAKDOWN] = MatrixKind.HUB_BREAKDOWN
     hub_id: HubId
-    index: Cell | None = None  # aggregate building-loss index of the hub, %/yr
+    index: Cell | None = None  # aggregate building-loss index of the hub, $ per $1M/yr (D79; %/yr before)
     index_rank: RankAmongHubs | None = None
     dominant: DominantHazard | None = None
     shares: dict[HazardCode, float] = Field(default_factory=dict)  # share of the index (0..1); N/A -> 0
@@ -647,6 +647,13 @@ class ResolvedColumn(BaseModel):
     # M6 (QA-07): display rule for the shared UI formatter. When set, values are shown with this many
     # significant digits (small hazard-loss rates keep their differences); otherwise with `decimals`.
     significant_digits: int | None = None
+    # [D79] With `significant_digits`: never fewer decimals than this (whichever rounding keeps more digits):
+    # whole dollars for the $ per $1M loss (1,893; 2.69), one decimal for FEMA frequencies (14.6; 0.27).
+    min_decimals: int | None = None
+    # [D79] A positive value below this reads "<display_floor" (e.g. "<0.01"); the CSV keeps the full value.
+    display_floor: float | None = None
+    # [D79] One plain sentence on what the metric means, for a tooltip or help line (Metric Registry).
+    help: str | None = None
 
 
 class ResolvedRow(BaseModel):
@@ -701,7 +708,7 @@ class ResolvedBreakdown(BaseModel):
     answer may cite is visible and verifiable. Copied exactly from `HubBreakdownContext`."""
 
     hub_id: str
-    index: Cell | None = None  # the hub's building-loss index, %/yr
+    index: Cell | None = None  # the hub's building-loss index, $ per $1M/yr (D79; %/yr before)
     index_rank: RankAmongHubs | None = None
     dominant: DominantHazard | None = None
     hazards: dict[HazardCode, HazardStanding] = Field(default_factory=dict)
@@ -1087,6 +1094,8 @@ class AlertMetricView(BaseModel):
     dimension: Dimension
     decimals: int
     significant_digits: int | None = None  # same display rule as ResolvedColumn (QA-07)
+    min_decimals: int | None = None  # [D79] same display rule as ResolvedColumn
+    display_floor: float | None = None  # [D79] same display rule as ResolvedColumn
     period: PeriodRange | None = None  # weather: the effective period of the check
     dataset_version: str | None = None
 

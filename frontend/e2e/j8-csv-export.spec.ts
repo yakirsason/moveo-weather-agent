@@ -79,8 +79,17 @@ function displaySpec(csv: Csv, label: string): NumberSpec {
   expect(line, `CSV header describes the column ${label}`).toBeTruthy()
   const digits = /displayed with (\d+) significant digits/.exec(line ?? '')
   const decimals = /displayed with (\d+) decimals/.exec(line ?? '')
+  // D79: "whole numbers from 100" (min 0 decimals), "at least 1 decimal", "values below 0.01 as <0.01"
+  const whole = /whole numbers from/.test(line ?? '')
+  const atLeast = /at least (\d+) decimal/.exec(line ?? '')
+  const floor = /values below ([\d.]+) as </.exec(line ?? '')
   return digits
-    ? { decimals: 0, significant_digits: Number(digits[1]) }
+    ? {
+        decimals: 0,
+        significant_digits: Number(digits[1]),
+        min_decimals: whole ? 0 : atLeast ? Number(atLeast[1]) : null,
+        display_floor: floor ? Number(floor[1]) : null,
+      }
     : { decimals: Number(decimals?.[1] ?? NaN) }
 }
 
@@ -115,8 +124,16 @@ function tableOf(run: Run): ResolvedTable {
 async function expectParity(answer: Locator, component: ResolvedTable, csv: Csv): Promise<void> {
   const table = await readTable(tableFigure(answer).getByRole('table'))
   expect(csv.rows).toHaveLength(table.rows.length)
+  // D79: the view shows short headers ("All hazards"); the CSV keeps the self-contained label, and its
+  // '# Column <key>: <label> [<unit>]' lines say which column key each label belongs to.
+  const keyOf = new Map(
+    csv.comments
+      .map((c) => /^# Column (\S+): (.+?) \[/.exec(c))
+      .filter((m) => m != null)
+      .map((m) => [m[2], m[1]]),
+  )
   for (const row of csv.rows) {
-    const column = component.columns.find((c) => c.label === row.metric)
+    const column = component.columns.find((c) => c.key === keyOf.get(row.metric))
     expect(column, `the table has the CSV column ${row.metric}`).toBeTruthy()
     const shown = columnByHub(table, metricLabel(column!)).get(row.hub_name)
     const status = CSV_STATUS[row.status.split(':')[0]]
@@ -191,15 +208,15 @@ test('J8: the category totals of a breakdown equal its CSV export', async ({ pag
     .map((c) => /^# (.+) building-loss index \((.+)\): (.+)$/.exec(c))
     .filter((m) => m != null)
   expect(lines.map((m) => m[1])).toEqual(['Winter', 'Flood', 'Hurricane', 'Severe Storm', 'Heat'])
-  const spec = displaySpec(csv, 'Building loss rate')
+  const spec = displaySpec(csv, 'Building loss per $1M')
   // D74 U19: the totals sit in a closed "Category totals" disclosure.
   await figure.locator('summary', { hasText: 'Category totals' }).click()
   const shown = figure.getByRole('list', { name: 'Category totals' }).getByRole('listitem')
   await expect(shown).toHaveCount(lines.length)
   for (const [i, [, category, hazards, exported]] of lines.entries()) {
     const cell = (
-      exported.endsWith(' %/yr')
-        ? { value: Number(exported.slice(0, -' %/yr'.length)), status: 'value' }
+      exported.endsWith(' $ per $1M/yr')
+        ? { value: Number(exported.slice(0, -' $ per $1M/yr'.length)), status: 'value' }
         : { value: null, status: CSV_STATUS[exported.split(':')[0]] }
     ) as Cell
     expect(cell.status, `readable status ${exported}`).toBeTruthy()

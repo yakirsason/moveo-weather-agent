@@ -58,19 +58,19 @@ def test_golden_aggregate_ranking(records, hubs):
         "detroit",
     ]
     assert [r.rank for r in m.rows] == [1, 2, 3, 4, 5, 6, 7, 8]
-    expected = {
-        "houston": 0.189,
-        "miami": 0.164,
-        "st_louis": 0.142,
-        "denver": 0.136,
-        "dallas": 0.123,
-        "chicago": 0.122,
-        "minneapolis": 0.0894,
-        "detroit": 0.0749,
+    expected = {  # [D79] $ per $1M of building value (the earlier %/yr x 10,000)
+        "houston": 1890,
+        "miami": 1640,
+        "st_louis": 1420,
+        "denver": 1360,
+        "dallas": 1230,
+        "chicago": 1220,
+        "minneapolis": 894,
+        "detroit": 749,
     }
     for r in m.rows:
         v = r.cells[key].value
-        assert v == pytest.approx(expected[r.hub_id], abs=5e-4 if v >= 0.1 else 5e-5), r.hub_id
+        assert v == pytest.approx(expected[r.hub_id], abs=5 if v >= 1000 else 0.5), r.hub_id
     assert m.excluded == []
     assert m.columns[0].dataset_version == "December 2025"
     for code in (LimitationCode.BUILDING_INDEX_NOT_DISRUPTION, LimitationCode.POTENTIAL_HAZARD_OVERLAP):
@@ -254,5 +254,51 @@ def test_summary_line(records, hubs):
     assert engine.summarize(m) == (
         "ranking | aggregate_building_loss_rate | 8 hubs | FEMA NRI December 2025"
         " | hubs houston, miami, st_louis, denver, dallas, chicago, minneapolis, detroit"
-        ' | labels aggregate_building_loss_rate = "Building-loss index" (%/yr)'
+        ' | labels aggregate_building_loss_rate = "Building-loss index" ($ per $1M/yr)'
     )
+
+
+# ------------------------------------------------------------------- D79: loss per $1M of building value
+
+
+@pytest.mark.parametrize(
+    ("alrb", "percent", "shown"),
+    [
+        (0.00189, "0.189", "1,890"),  # 0.189 %/yr -> $1,890 per $1M per year
+        (0.00000269, "0.000269", "2.69"),  # 0.000269 %/yr -> $2.69 per $1M per year
+        (0.000000003, "0.0000003", "<0.01"),  # below the $0.01 display floor; the raw value is kept
+    ],
+)
+def test_d79_loss_rate_is_dollars_per_million_of_building_value(alrb, percent, shown):
+    cell = metrics.building_loss_rate(normalise(_attrs("Relatively High", alrb)), HazardCode.HRCN)
+    assert cell.status == CellStatus.VALUE
+    assert cell.value == pytest.approx(alrb * 1_000_000)
+    assert cell.value == pytest.approx(float(percent) * 10_000)  # value_% x 10,000
+    assert (
+        metrics.format_display(
+            cell.value, metrics.unit_for(MetricRequest(metric_id="building_loss_rate", hazard="HRCN")), 2
+        )
+        == shown
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "alrb", "status"),
+    [
+        ("Not Applicable", None, CellStatus.NOT_APPLICABLE),
+        ("Insufficient Data", None, CellStatus.INSUFFICIENT_DATA),
+        ("No Expected Annual Losses", 0, CellStatus.ZERO),
+    ],
+)
+def test_d79_unit_change_keeps_the_d10_statuses(label, alrb, status):
+    cell = metrics.building_loss_rate(normalise(_attrs(label, alrb)), HazardCode.HRCN)
+    assert cell.status == status
+    assert cell.value == (0.0 if status == CellStatus.ZERO else None)  # never 0 for missing data
+
+
+def test_d79_registry_units_and_conversions():
+    assert metrics.REGISTRY["building_loss_rate"].unit == "$ per $1M/yr"
+    assert metrics.REGISTRY["aggregate_building_loss_rate"].unit == "$ per $1M/yr"
+    assert metrics.UNIT_CONVERSIONS[("%/yr", "$ per $1M/yr")] == 10_000
+    units = {u for u, _ in metrics.HAZARD_FREQUENCY_BASIS.values()}
+    assert units == {"events/yr", "days/yr", "modelled events/yr"}

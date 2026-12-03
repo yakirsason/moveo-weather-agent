@@ -8,7 +8,10 @@ in `research/data-feasibility/results/`; `backend/tests/test_eval_goldens.py` en
 
 Conventions (also stated in product_cases.json):
 - FEMA rates (`building_loss_rate`, `aggregate_building_loss_rate`) are fractions of county building
-  value per year in the research files; the cases express them in `%/yr` (fraction x 100).
+  value per year in the research files; the cases express them in `$ per $1M/yr` (fraction x 1,000,000:
+  USD of expected annual building loss per $1M of building value, D79; before D79 `%/yr`, fraction x 100).
+- FEMA frequencies are in the hazard's unit: `days/yr` (FEMA event-days per year; `event-days/yr` before
+  D79) or `events/yr`.
 - Weather goldens exist only for calendar year 2025 (ERA5, hub timezone); other periods raise
   `GoldenUnavailable`, so a case that needs them must use structural checks instead.
 """
@@ -48,10 +51,10 @@ WEATHER_METRICS = (
 METRIC_IDS = FEMA_METRICS + WEATHER_METRICS
 # Unit each golden value is expressed in. `hazard_frequency` units vary by hazard (registry).
 METRIC_UNITS = {
-    "building_loss_rate": "%/yr",
-    "aggregate_building_loss_rate": "%/yr",
+    "building_loss_rate": "$ per $1M/yr",
+    "aggregate_building_loss_rate": "$ per $1M/yr",
     "building_expected_annual_loss": "USD/yr",
-    "hazard_frequency": "event-days/yr | events/yr (per hazard, see value_unit)",
+    "hazard_frequency": "days/yr | events/yr (per hazard, see value_unit)",
     "snowfall_days": "days",
     "snowfall_percentage": "%",
     "total_snowfall": "cm",
@@ -60,6 +63,7 @@ METRIC_UNITS = {
     "maximum_wind_gust": "km/h",
 }
 YEAR_2025 = "2025-01-01..2025-12-31"
+LOSS_PER_MILLION = 1_000_000  # [D79] fraction of building value per year -> $ per $1M of building value
 OPERATORS = {"gt": operator.gt, "gte": operator.ge, "lt": operator.lt, "lte": operator.le}
 OP_SYMBOLS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
 
@@ -157,10 +161,10 @@ def metric_value(
         if hazard is not None:
             raise ValueError("aggregate_building_loss_rate takes a category, not a hazard")
         if category is None:
-            return profile["aggregate_weather_ALRB_10"] * 100
+            return profile["aggregate_weather_ALRB_10"] * LOSS_PER_MILLION
         if category not in CATEGORIES:
             raise ValueError(f"unknown category {category!r}")
-        return profile["category_aggregate_ALRB"][category] * 100
+        return profile["category_aggregate_ALRB"][category] * LOSS_PER_MILLION
     if metric_id in ("building_loss_rate", "building_expected_annual_loss", "hazard_frequency"):
         record = _hazard(research, hub_id, hazard)
         field = {"building_loss_rate": "ALRB", "building_expected_annual_loss": "EALB"}.get(
@@ -171,7 +175,7 @@ def metric_value(
         if record["status"] not in ("valid_value", "valid_zero"):
             raise GoldenUnavailable(f"{hub_id} {hazard} status {record['status']!r}")
         raw = record[field]
-        return raw * 100 if metric_id == "building_loss_rate" else raw
+        return raw * LOSS_PER_MILLION if metric_id == "building_loss_rate" else raw
 
     if metric_id == "snowfall_days":
         return _snow_days_2025(research, hub_id, period)
@@ -278,7 +282,7 @@ def value_unit(research: Research, spec: dict) -> str:
     if spec["metric_id"] != "hazard_frequency":
         return METRIC_UNITS[spec["metric_id"]]
     text = _hazard(research, spec["hub_id"], spec.get("hazard"))["AFREQ_unit_v1_20"]
-    for prefix, unit in (("event-days/year", "event-days/yr"), ("events/year", "events/yr")):
+    for prefix, unit in (("event-days/year", "days/yr"), ("events/year", "events/yr")):
         if text.startswith(prefix):
             return unit
     raise GoldenUnavailable(f"unrecognised AFREQ unit {text!r}")

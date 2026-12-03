@@ -150,7 +150,7 @@ test('J10a: baseline, no changes, a network change and a risk change', async ({ 
   const riskRow = changeRow(page, hub.name, 'Risk change')
   await expect(riskRow).toHaveCount(1)
   await expect(riskRow.locator('[data-figure="value"]')).toHaveText(
-    new RegExp(`${risk?.previous?.display}\\s*→\\s*${risk?.current?.display}\\s*%/yr`),
+    new RegExp(`${risk?.previous?.display}\\s*→\\s*${risk?.current?.display}\\s*\\$ per \\$1M/yr`), // D79
   )
   await expect(riskRow).toContainText('Building-loss index')
   await expect(riskRow).toContainText(

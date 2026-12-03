@@ -20,7 +20,13 @@ Every number and every rank claim in the answer text must be derivable from the 
 - [M12, D73, P5] a rank claim whose subject is a pronoun or implicit ("Its index ranks 5th of 8, and Houston
   ... have higher") may also belong to the hub of the previous hub-naming sentence or the answer's focus hub
   (the hub of a cited breakdown). The hint quotes the failing sentence.
+- [D79] the unit phrase "per $1M" (of building value) is a unit, not a claim; "<$0.01" (a value below the
+  display floor) is accepted when the evidence holds such a value.
 A claim that fails is returned with its text so the validator can ask the model for a correction.
+
+[D79] `round_to_shown` replaces a cited cell's raw value written at more precision than the components show
+("0.121905") by its displayed text ("0.122") after validation, so prose never shows more digits than the
+table.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ from app import metrics
 from app.contracts import (
     Category,
     Cell,
+    CellStatus,
     Column,
     ComparisonContext,
     HubBreakdownContext,
@@ -105,6 +112,14 @@ DAY_IN_DATE_RE = re.compile(
     rf"|\b{_MONTH}\s+(?P<c1>{_ORDINAL_DAY})"  # "January 12th was cold": an ordinal after a month is a date
 )
 ENUMERATION_RE = re.compile(r"(?m)^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?\d+[.)]\s")
+# [D79] "$1M" / "$1 million" in "per $1M of building value" is the unit of the building-loss values, not a
+# number claim: its "1" is masked (same length, so spans stay aligned) before numbers are checked.
+PER_MILLION_RE = re.compile(r"\$\s?(1)(?=\s?(?:M\b|mn\b|million\b))", re.IGNORECASE)
+
+
+def mask_unit_phrases(text: str) -> str:
+    """[D79] Blank the "1" of "$1M" / "$1 million" (the $ per $1M unit) with a letter: not a number."""
+    return PER_MILLION_RE.sub(lambda m: m.group(0).replace("1", "x"), text)
 
 
 @dataclass(frozen=True)
@@ -190,11 +205,15 @@ def allowed_from(
                 if rng is not None:
                     allowed.add(rng.start.day, rng.end.day, rng.start.year, rng.end.year)
         totals = {c.key for c in m.columns if _is_total(c)}
+        floors = {
+            c.key: rule.floor for c in m.columns if (rule := metrics.DISPLAY_RULES.get(c.unit)) and rule.floor
+        }
         for row in m.rows:
             for key, cell in row.cells.items():
                 _add_cell(allowed, cell)
                 if key in totals:
                     allowed.add_derived("sum", cell.value)
+                _add_floor(allowed, cell, floors.get(key))
             if row.rank is not None:
                 of = m.context.ranked_count if isinstance(m.context, RankingContext) else None
                 allowed.add_rank(row.hub_id, row.rank, of or len(m.rows))
@@ -203,6 +222,7 @@ def allowed_from(
                 _add_cell(allowed, cell)
                 if key in totals:
                     allowed.add_derived("sum", cell.value)
+                _add_floor(allowed, cell, floors.get(key))
             allowed.add(*_numbers_in(DATE_RE.sub(" ", exclusion.reason)))
         for code in m.limitation_codes:
             allowed.add(*_numbers_in(metrics.LIMITATION_TEXT[code]))
@@ -253,6 +273,12 @@ def allowed_from(
                 allowed.add(st.first, st.last, st.change, st.min, st.max, st.periods_with_value)
                 allowed.add_derived("difference", st.change)
     return allowed
+
+
+def _add_floor(allowed: Allowed, cell: Cell, floor: float | None) -> None:
+    """[D79] A value shown as "<0.01" may be written so: the floor counts as held when such a value exists."""
+    if floor is not None and cell.value is not None and 0 < abs(cell.value) < floor:
+        allowed.add(floor)
 
 
 def _is_total(column: Column) -> bool:
@@ -342,8 +368,9 @@ PRONOUN_RE = re.compile(
 # "% higher".
 _APPROX = r"(?:(?:about|around|roughly|nearly|almost|approximately|some|just|only|over|under|a|an)\s+)*"
 _UNIT = (
-    r"(?:%/yr|percent(?:age)?\s+points?|points?|pp|days?|cm|mm|km/h|USD(?:/yr)?|events?(?:/yr)?"
-    r"|event-days(?:/yr)?)"
+    r"(?:%/yr|percent(?:age)?\s+points?|points?|pp|days?(?:/yr)?|cm|mm|km/h|USD(?:/yr)?|events?(?:/yr)?"
+    r"|event-days(?:/yr)?"
+    r"|per\s+\$x\s?(?:M|mn|million)(?:\s+(?:of\s+)?(?:county\s+)?building\s+value)?(?:\s+(?:per|a)\s+year|/yr)?)"
 )
 _COMPARATIVE = r"(?:higher|lower|greater|larger|smaller|less|more|fewer)"
 SUM_BEFORE_RE = re.compile(
@@ -354,8 +381,8 @@ SUM_BEFORE_RE = re.compile(
 DIFF_BEFORE_RE = re.compile(
     r"\b(?:higher|lower|more|less|greater|larger|smaller|exceed(?:s|ed|ing)?|outpac\w*|surpass\w*|trail\w*"
     r"|leads?|ahead|behind|rose|fell|grew|increased|decreased|dropped|declined)\b"
-    rf"(?:\s+[^\s.;:,()\d]+){{0,3}}?\s+by\s+{_APPROX}$"
-    rf"|\b(?:difference|gap|spread|margin|increase|decrease|rise|drop|decline|change|lead)\s+of\s+{_APPROX}$",
+    rf"(?:\s+[^\s.;:,()\d]+){{0,3}}?\s+by\s+{_APPROX}\$?$"  # [D79] "by $7 per $1M"
+    rf"|\b(?:difference|gap|spread|margin|increase|decrease|rise|drop|decline|change|lead)\s+of\s+{_APPROX}\$?$",
     re.IGNORECASE,
 )
 DIFF_AFTER_RE = re.compile(
@@ -473,7 +500,7 @@ def check_claims(text: str, allowed: Allowed, shown_evidence: Iterable[str] | No
     previous_hubs: list[str] = []  # P5: hubs of the latest sentence that named any
     for sentence in sentences(text, allowed):
         quoted = " ".join(sentence.split())
-        clean = mask_calendar_days(DATE_RE.sub(lambda m: " " * len(m.group(0)), sentence))
+        clean = mask_unit_phrases(mask_calendar_days(DATE_RE.sub(lambda m: " " * len(m.group(0)), sentence)))
         positions = _hub_positions(clean, allowed)
         named = list(positions)
 
@@ -517,6 +544,11 @@ def check_claims(text: str, allowed: Allowed, shown_evidence: Iterable[str] | No
             decimals = len(frac) - 1 if frac else 0
             if not frac and 1900 <= token <= 2100:  # calendar years
                 continue
+            zeros = len(digits) - len(digits.rstrip("0"))
+            if not frac and zeros and len(digits) > zeros and clean[m.start() - 1 : m.start()] == "$":
+                # [D79] a dollar amount rounded to tens or hundreds ("$1,400" for $1,419 per $1M) is a display
+                # rounding, as "0.14" was for 0.1419 %/yr; counts and other units stay exact
+                decimals = -zeros
             scale_match = SCALE_RE.match(clean, m.end())
             scale = SCALES[scale_match.group(1).lower()] if scale_match else 1.0
             claim = m.group(0) + (scale_match.group(0) if scale_match else "")
@@ -710,8 +742,8 @@ def recency_claims(text: str) -> list[str]:
 # =========================================================================== comparisons (M4b, D36 gap)
 
 VS_RE = re.compile(
-    r"(?<![\w.,])(-?\d[\d,]*(?:\.\d+)?)\s*(?:%|[a-zA-Z/%.\- ]{0,24}?)?\s*"
-    r"(?:vs\.?|versus|compared (?:with|to)|against)\s*(-?\d[\d,]*(?:\.\d+)?)",
+    r"(?<![\w.,])(-?\d[\d,]*(?:\.\d+)?)\s*(?:%|[a-zA-Z/%.\-$ ]{0,40}?)?\s*"
+    r"(?:vs\.?|versus|compared (?:with|to)|against)\s*\$?(-?\d[\d,]*(?:\.\d+)?)",
     re.IGNORECASE,
 )
 MORE_RE = re.compile(r"\b(?:exceed\w*|higher|more|greater|larger|above|outpac\w*|surpass\w*)\b", re.I)
@@ -747,7 +779,7 @@ def misattributed_comparisons(text: str, allowed: Allowed, values: dict[str, set
     hubs and give one "a vs b" pair are checked, so ordinary prose is never flagged."""
     problems: list[str] = []
     for raw in sentences(text, allowed):
-        sentence = DATE_RE.sub(lambda m: " " * len(m.group(0)), raw)
+        sentence = mask_unit_phrases(DATE_RE.sub(lambda m: " " * len(m.group(0)), raw))
         pairs = list(VS_RE.finditer(sentence))
         low = sentence.lower()
         positions = {
@@ -768,3 +800,79 @@ def misattributed_comparisons(text: str, allowed: Allowed, values: dict[str, set
         if swapped or contradicted:
             problems.append(sentence.strip())
     return problems
+
+
+# =========================================================================== displayed precision (D79)
+
+
+def shown_values(matrices: Sequence[Matrix]) -> list[tuple[float, str]]:
+    """[D79] (raw value, displayed text) of every valued cell of the cited evidence: rows, exclusions, and a
+    breakdown's index and category totals (shown with the loss column's rule)."""
+    pairs: list[tuple[float, str]] = []
+
+    def add(cell: Cell | None, unit: str, decimals: int) -> None:
+        if cell is not None and cell.value is not None and cell.status == CellStatus.VALUE:
+            pairs.append((cell.value, metrics.format_display(cell.value, unit, decimals)))
+
+    for m in matrices:
+        columns = {c.key: c for c in m.columns}
+        for cells in [r.cells for r in m.rows] + [e.cells for e in m.excluded]:
+            for key, cell in cells.items():
+                column = columns.get(key)
+                if column is not None:
+                    add(cell, column.unit, column.decimals)
+        ctx = m.context
+        if isinstance(ctx, HubBreakdownContext):
+            loss = next((c for c in m.columns if c.metric_id == "building_loss_rate"), None)
+            unit = loss.unit if loss else metrics.LOSS_PER_MILLION_UNIT
+            decimals = loss.decimals if loss else metrics.REGISTRY["building_loss_rate"].decimals
+            for cell in [ctx.index, *ctx.category_totals.values()]:
+                add(cell, unit, decimals)
+    return pairs
+
+
+def _decimals_of(shown: str) -> int:
+    match = re.search(r"\.(\d+)", shown)
+    return len(match.group(1)) if match else 0
+
+
+def round_to_shown(text: str, pairs: Sequence[tuple[float, str]], protected: Iterable[str] = ()) -> str:
+    """[D79] `text` with every number that is a cited cell's raw value written at more decimals than the
+    cell's displayed text ("0.121905" where the table shows "0.122"; "1893.42" where it shows "1,893")
+    replaced by that displayed text. Only numbers with decimals that equal one cell's value at their own
+    precision and have exactly one displayed text are replaced; numbers in `protected` texts (the user's
+    question), dates, numbers glued to a word and numbers with a scale word are never touched. Idempotent.
+    Deterministic, no model call."""
+    if not text or not pairs:
+        return text
+    keep = {m.group(0).lstrip("-") for t in protected for m in NUMBER_RE.finditer(t)}
+    masked = mask_calendar_days(DATE_RE.sub(lambda m: " " * len(m.group(0)), text))
+    out: list[str] = []
+    last = 0
+    for m in NUMBER_RE.finditer(masked):
+        frac = m.group(2)
+        if not frac:
+            continue
+        start, end = m.start(1), m.end(2)
+        token = text[start:end]
+        if token in keep or SCALE_RE.match(masked, end):
+            continue
+        decimals = len(frac) - 1
+        value = float(token.replace(",", ""))
+        tolerance = 0.5 * 10 ** (-decimals)
+        candidates = {
+            shown.lstrip("-")
+            for raw, shown in pairs
+            if abs(abs(raw) - value) <= tolerance + 1e-12 * max(abs(raw), 1.0)
+            and _decimals_of(shown) < decimals
+        }
+        if len(candidates) != 1:
+            continue
+        shown = candidates.pop()
+        if shown.startswith("<") and start > 0 and text[start - 1] == "$":  # "$0.000563" -> "<$0.01"
+            start, shown = start - 1, "<$" + shown[1:]
+        out.append(text[last:start])
+        out.append(shown)
+        last = end
+    out.append(text[last:])
+    return "".join(out)

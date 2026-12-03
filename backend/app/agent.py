@@ -267,9 +267,10 @@ def _elapsed_ms(t0: float) -> int:
 
 
 def _request_key(tool: str, payload: dict[str, Any]) -> str:
-    return hashlib.sha256(
-        json.dumps({"tool": tool, **payload}, sort_keys=True, default=str).encode()
-    ).hexdigest()
+    """[D79] The key carries the evidence units version, so evidence stored in an older unit (%/yr loss
+    rates) is never reused for a new identical request."""
+    key = {"tool": tool, "units": metrics.EVIDENCE_UNITS_VERSION, **payload}
+    return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _for_model(matrix: Matrix, cap: int, warnings: list[str] | None = None) -> dict[str, Any]:
@@ -338,9 +339,9 @@ Numbers and evidence:
   when no evidence holds the rank. The final answer is checked against the evidence you cite.
 - Never call a tool again with the same arguments: its result does not change; answer from what you hold.
 - Quote values exactly as displayed, never with more decimals than the components show: each cell in a
-  tool result has "shown", the text the table and chart show (e.g. 0.457, not 0.4567); shares are whole
+  tool result has "shown", the text the table and chart show (e.g. 4.57, not 4.5713); shares are whole
   percentages (a share of 0.4127 is "41%", not "41.3%"). Prefer ranks the user can see in a component.
-  Write numbers as plain text, never inline code (bold is fine): "0.457 %/yr", not `0.457`.
+  Write numbers as plain text, never inline code (bold is fine): "$457 per $1M", not `457`.
 - State a comparison between hubs only as the evidence gives it: attribute each value to its own hub and
   period (e.g. "<hub A> had 41 snow days in 2023, <hub B> 23").
 Reusing earlier evidence (the evidence index lists what this conversation already holds):
@@ -363,8 +364,8 @@ Wording (user-facing text: answer, premise_check, caveats, titles, suggestions):
 - Use only hub ids from the hub list. If the user names a hub that is not registered, say so (it can be added
   through hub management); never substitute another hub and give no numbers for it.
 Two dimensions, never merged into one score:
-- Physical Asset Risk: FEMA building loss rates and the building-loss index (% of county building value per
-  year); expected annual loss and exposure in USD scale with county size.
+- Physical Asset Risk: FEMA building loss per $1M of building value, per hazard and as the building-loss
+  index (for comparing hubs); expected annual loss and exposure in USD scale with county size.
 - Disruption Exposure: FEMA annualized hazard frequency per hazard (a modelled long-run average, each in
   its own unit and record period) and, where available, ERA5 weather history for a specific period. When
   both appear, label each in a short phrase ("FEMA long-run frequency", "ERA5 history for 2021-2025") and
@@ -378,7 +379,7 @@ Two dimensions, never merged into one score:
   each hazard's own value (per-hazard metrics from the tools) and say when the hazards diverge between hubs:
   a category total alone can hide a hazard on which the hubs differ widely.
 Interpreting FEMA values (keep these four things apart):
-- Loss rates and the index (%/yr) are normalised: damage relative to each county's own building value. They
+- Loss per $1M and the index are normalised: damage per $1M of each county's own building value. They
   compare how hard a hazard hits each county; they do not say how much loss or exposure a hub holds.
 - Expected annual loss (USD/yr) and exposure (USD) are county-wide building amounts that grow with county
   size; they are not the company's assets.
@@ -427,7 +428,7 @@ Recommendations (where to invest, what to prioritise, what to do):
   construction and roof type, backup power, drainage, past incidents, operational criticality.
 - Never give costs, budgets or budget splits, returns or ROI, shutdown or disruption probabilities, or delay
   estimates. The building-loss index is not a probability of disruption or shutdown and not the company's
-  financial loss.
+  own financial loss.
 Keep FEMA 'Not Applicable' (hazard not modelled; 0 only inside aggregates) distinct from missing data
 (unavailable or 'Insufficient Data', never 0)."""
 
@@ -776,6 +777,26 @@ async def _answer_problem(
     # One corrective message for every text problem: the output gets a single repair (A6).
     problems = [_wording_problem(deps, output, cited), _grounding_problem(deps, output, cited, prompt)]
     return "\n".join(p for p in problems if p) or None
+
+
+def at_shown_precision(output: AgentAnswer, cited: list[Matrix], prompt: str | None) -> AgentAnswer:
+    """[D79] After validation (no extra model call, no repair spent): a cited cell's raw value written with
+    more decimals than the components show is replaced by its displayed text in the answer, premise check and
+    caveats (`grounding.round_to_shown`), so the stored answer, the display and copied text agree. Numbers
+    from the question are never touched."""
+    pairs = grounding.shown_values(cited)
+    keep = [prompt or ""]
+
+    def fix(text: str) -> str:
+        return grounding.round_to_shown(text, pairs, keep)
+
+    return output.model_copy(
+        update={
+            "answer": fix(output.answer),
+            "premise_check": fix(output.premise_check) if output.premise_check else output.premise_check,
+            "caveats": [fix(c) for c in output.caveats],
+        }
+    )
 
 
 def _wording_problem(deps: Deps, output: AgentAnswer, cited: list[Matrix]) -> str | None:
@@ -1252,7 +1273,8 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         if problem:
             await _record(ctx.deps, EventKind.OUTPUT_REPAIR, EventStatus.REJECTED, error=problem)
             raise ModelRetry(problem)
-        return output.model_copy(update={"evidence_ids": ids})
+        cited = [Matrix.model_validate_json(found[i]) for i in ids]
+        return at_shown_precision(output, cited, prompt).model_copy(update={"evidence_ids": ids})
 
     return agent
 
