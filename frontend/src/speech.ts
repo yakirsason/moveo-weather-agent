@@ -28,6 +28,8 @@ export type Recognizer = {
   onresult: ((event: RecognitionResultEvent) => void) | null
   onerror: ((event: RecognitionErrorEvent) => void) | null
   onend: (() => void) | null
+  /** Audio capture began: the microphone permission was granted and the browser is listening (D81 U3). */
+  onaudiostart: (() => void) | null
   start(): void
   stop(): void
   abort(): void
@@ -58,6 +60,9 @@ export function listeningStatus(firstSession: boolean): string {
     ? `Listening… Esc stops. ${SPEECH_DISCLOSURE}`
     : 'Listening… Review the text, then press Ask. Esc stops.'
 }
+
+/** The visible status between the click and the start of audio capture (D81 U3): neutral, never "Listening". */
+export const STARTING_STATUS = 'Starting the microphone… Allow access if the browser asks.'
 
 /** The user-facing message for a recognition error code (SpeechRecognitionErrorEvent.error). */
 export function speechErrorMessage(code: string): string {
@@ -102,18 +107,26 @@ export function transcriptOf(results: RecognitionResultList): { final: string; i
   return { final: final.join(' '), interim: interim.join(' ') }
 }
 
+/**
+ * The dictation session (D81 U3): `starting` from the click until the browser reports that audio capture
+ * began (the microphone permission was granted), then `listening`, and `idle` when the session ends for any
+ * reason (finished, stopped, cancelled, denied). Only `listening` may say "Listening" to the user.
+ */
+export type DictationState = 'idle' | 'starting' | 'listening'
+
 export type DictationEvents = {
   /** Called on every result: the session's final text so far and the current (replaceable) interim text. */
   onText(text: { final: string; interim: string }): void
-  /** Listening started (true) or ended for any reason (false). */
-  onListening(listening: boolean): void
-  /** A recognition error, with its code and user message. Followed by onListening(false). */
+  /** The session state changed (see DictationState). */
+  onState(state: DictationState): void
+  /** A recognition error, with its code and user message. Followed by onState('idle'). */
   onError(error: { code: string; message: string }): void
 }
 
 export type Dictation = {
-  readonly listening: boolean
-  /** Start listening (a no-op while already listening). The browser asks for the microphone on first use. */
+  readonly state: DictationState
+  /** Start a session (a no-op while one is starting or listening). The browser asks for the microphone on
+   * first use; the state is `starting` until audio capture begins. */
   start(): void
   /** Stop listening; the browser still delivers the final result for what was heard. */
   stop(): void
@@ -128,24 +141,32 @@ export function createDictation(
   lang = 'en-US',
 ): Dictation {
   let active: Recognizer | null = null
+  let state: DictationState = 'idle'
   let userStopped = false
+
+  function set(next: DictationState) {
+    if (state === next) return
+    state = next
+    events.onState(next)
+  }
 
   function detach(rec: Recognizer) {
     rec.onresult = null
     rec.onerror = null
     rec.onend = null
+    rec.onaudiostart = null
   }
 
   function finish(rec: Recognizer) {
     if (active !== rec) return
     detach(rec)
     active = null
-    events.onListening(false)
+    set('idle')
   }
 
   return {
-    get listening() {
-      return active !== null
+    get state() {
+      return state
     },
     start() {
       if (active) return
@@ -160,8 +181,15 @@ export function createDictation(
       rec.interimResults = true
       rec.continuous = false
       rec.maxAlternatives = 1
+      // Listening is reported when audio capture begins, i.e. after the permission prompt was accepted. A
+      // browser that never fires audiostart still switches on its first result.
+      rec.onaudiostart = () => {
+        if (active === rec) set('listening')
+      }
       rec.onresult = (event) => {
-        if (active === rec) events.onText(transcriptOf(event.results))
+        if (active !== rec) return
+        set('listening')
+        events.onText(transcriptOf(event.results))
       }
       rec.onerror = (event) => {
         if (active !== rec) return
@@ -172,7 +200,7 @@ export function createDictation(
       rec.onend = () => finish(rec)
       active = rec
       userStopped = false
-      events.onListening(true)
+      set('starting')
       try {
         rec.start()
       } catch {

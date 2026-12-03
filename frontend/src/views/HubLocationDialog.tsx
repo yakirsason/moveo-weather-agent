@@ -7,6 +7,11 @@
 // latest query's response renders, see hubSearch.ts); street addresses and "lat, lon" are searched with Enter
 // or the Search button. A combobox (input) controls a listbox (results): arrows move, Enter chooses, Escape
 // leaves the list first and closes the dialog second.
+//
+// D81 U5: the confirmation (name field, error, Activate / Apply) is a footer outside the scrolling body, so it
+// stays on screen in short viewports (1280×600, 390×600, 844×390): only the checks scroll. U1: an empty name
+// cannot be saved. U6: a relocation that leaves a "Place, ST" name naming the wrong place proposes the new
+// location's name in an editable field, applied with the relocation.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronLeft, LoaderCircle, MapPin, Search, X } from 'lucide-react'
 import { Icon } from '../components/Icon'
@@ -28,7 +33,8 @@ import {
   type SourceRef,
   type ValidationCheck,
 } from './HubsViewApi'
-import { BUTTON, ErrorNote, ICON_BUTTON, INPUT, PRIMARY } from './hubUi'
+import { hubNameError, relocationName } from '../hubNames'
+import { BUTTON, ErrorNote, FieldError, ICON_BUTTON, INPUT, INVALID, PRIMARY } from './hubUi'
 
 export type LocatorMode = { kind: 'add' } | { kind: 'relocate'; hub: Hub }
 export type LocatorNotice = { text: string; hubId?: string }
@@ -83,6 +89,8 @@ export function HubLocationDialog({
   const [validating, setValidating] = useState(false)
   const [validateError, setValidateError] = useState<string | null>(null)
   const [name, setName] = useState('')
+  // Whether the confirmation shows the name field: always for Add; for Relocate only with a proposal (U6).
+  const [nameField, setNameField] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const validationSeq = useRef(0)
@@ -162,7 +170,12 @@ export function HubLocationDialog({
       const v = await hubsApi.validate(candidate, relocating?.hub_id)
       if (mine !== validationSeq.current) return
       setValidation(v)
-      setName(v.proposed?.name ?? candidate.name)
+      const proposal =
+        relocating && v.proposed
+          ? relocationName(relocating.name, v.proposed, candidate.kind)
+          : null
+      setNameField(!relocating || proposal !== null)
+      setName(relocating ? (proposal ?? relocating.name) : (v.proposed?.name ?? candidate.name))
     } catch (err) {
       if (mine === validationSeq.current) setValidateError(errorText(err))
     } finally {
@@ -205,16 +218,28 @@ export function HubLocationDialog({
     }
   }
 
+  const nameError = nameField ? hubNameError(name) : null
+
   async function save() {
-    if (!selected || !validation?.ok) return
+    if (!selected || !validation?.ok || nameError) return
     setSaving(true)
     setSaveError(null)
     try {
       if (relocating) {
-        const hub = await hubsApi.relocate(relocating.hub_id, selected)
-        onDone({ text: `Moved ${hub.name} to the new location.`, hubId: hub.hub_id })
+        const hub = await hubsApi.relocate(
+          relocating.hub_id,
+          selected,
+          nameField ? name.trim() : undefined,
+        )
+        onDone({
+          text:
+            hub.name === relocating.name
+              ? `Moved ${hub.name} to the new location.`
+              : `Moved ${relocating.name} to the new location and renamed it ${hub.name}.`,
+          hubId: hub.hub_id,
+        })
       } else {
-        const hub = await hubsApi.create(selected, name.trim() || undefined)
+        const hub = await hubsApi.create(selected, name.trim())
         onDone({
           text: `Added ${hub.name}. It is available to the analyst now.`,
           hubId: hub.hub_id,
@@ -344,109 +369,117 @@ export function HubLocationDialog({
           {status}
         </p>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
-          {selected ? (
-            <div className="space-y-3 px-2 py-1">
-              {validating && (
-                <p className="flex items-center gap-2 text-meta text-muted">
-                  <Icon icon={LoaderCircle} size={14} className="motion-safe:animate-spin" />
-                  Validating location…
-                </p>
-              )}
-              {validateError && <ErrorNote text={`Validation failed: ${validateError}`} />}
-              {validation && (
-                <Decision
-                  validation={validation}
-                  relocating={relocating != null}
-                  name={name}
-                  onName={setName}
-                  saving={saving}
-                  onSave={() => void save()}
-                />
-              )}
-              {saveError && <ErrorNote text={saveError} />}
-            </div>
-          ) : (
-            <>
-              {state.status === 'error' && (
-                <div className="space-y-2 px-2 py-1">
-                  <ErrorNote text={errorText(state.error)} />
-                  <button type="button" className={BUTTON} onClick={() => runNow(state.query)}>
-                    Try again
-                  </button>
-                </div>
-              )}
-              {loading && !result && (
-                <div className="space-y-1 px-2 py-1" aria-hidden="true">
-                  {[0, 1, 2].map((i) => (
-                    <div key={i} className="h-11 rounded-control bg-subtle" />
-                  ))}
-                </div>
-              )}
-              {state.status === 'done' && kind !== 'empty' && candidates.length === 0 && (
-                <div className="px-2 py-3 text-body">
-                  <p className="font-medium text-ink">No US locations match “{state.query}”.</p>
-                  <p className="mt-1 text-meta text-muted">
-                    Check the spelling, add the state (“Springfield, IL”), or search a street
-                    address or “lat, lon”.
+        {/* The one scrolling region: results or checks, then the source attribution at its end (U5: in a
+            short viewport only this part gives up height; the confirmation footer below never does). */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+          <div className="px-2 py-2">
+            {selected ? (
+              <div className="space-y-3 px-2 py-1">
+                {validating && (
+                  <p className="flex items-center gap-2 text-meta text-muted">
+                    <Icon icon={LoaderCircle} size={14} className="motion-safe:animate-spin" />
+                    Validating location…
                   </p>
-                </div>
-              )}
-              {options.length > 0 && (
-                <>
-                  <p id={`${ids}-list-label`} className="px-2 pt-1 pb-1 text-caption text-muted">
-                    {listLabel}
-                  </p>
-                  <ul
-                    id={listId}
-                    role="listbox"
-                    aria-labelledby={`${ids}-list-label`}
-                    className={loading ? 'opacity-60 transition-opacity' : undefined}
-                  >
-                    {options.map((o, i) => (
-                      <li
-                        key={o.key}
-                        id={optionId(i)}
-                        role="option"
-                        aria-selected={i === active}
-                        aria-disabled={o.candidate && !o.candidate.eligible ? true : undefined}
-                        onPointerDown={(e) => e.preventDefault()} // keep focus in the input
-                        onClick={() => chooseOption(o)}
-                        onMouseMove={() => active !== i && setActive(i)}
-                        className={`flex cursor-pointer items-start gap-2.5 rounded-control px-2 py-2 pointer-coarse:py-2.5 ${
-                          i === active ? 'bg-accent-soft' : 'hover:bg-subtle'
-                        } ${o.candidate && !o.candidate.eligible ? 'cursor-not-allowed text-muted' : ''}`}
-                      >
-                        <Icon icon={MapPin} className="mt-[3px] text-faint" />
-                        {o.city ? (
-                          <span className="text-body text-ink">{o.city}</span>
-                        ) : (
-                          <CandidateLine candidate={o.candidate!} />
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {more > 0 && (
-                    <button
-                      type="button"
-                      className="mx-2 mt-1 rounded-full px-2 py-1 text-meta font-medium text-accent hover:bg-accent-soft pointer-coarse:py-2"
-                      onClick={() => {
-                        setExpanded(true)
-                        input.current?.focus()
-                      }}
-                    >
-                      Show {more} more
+                )}
+                {validateError && <ErrorNote text={`Validation failed: ${validateError}`} />}
+                {validation && <Checks validation={validation} />}
+              </div>
+            ) : (
+              <>
+                {state.status === 'error' && (
+                  <div className="space-y-2 px-2 py-1">
+                    <ErrorNote text={errorText(state.error)} />
+                    <button type="button" className={BUTTON} onClick={() => runNow(state.query)}>
+                      Try again
                     </button>
-                  )}
-                </>
-              )}
-            </>
-          )}
+                  </div>
+                )}
+                {loading && !result && (
+                  <div className="space-y-1 px-2 py-1" aria-hidden="true">
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="h-11 rounded-control bg-subtle" />
+                    ))}
+                  </div>
+                )}
+                {state.status === 'done' && kind !== 'empty' && candidates.length === 0 && (
+                  <div className="px-2 py-3 text-body">
+                    <p className="font-medium text-ink">No US locations match “{state.query}”.</p>
+                    <p className="mt-1 text-meta text-muted">
+                      Check the spelling, add the state (“Springfield, IL”), or search a street
+                      address or “lat, lon”.
+                    </p>
+                  </div>
+                )}
+                {options.length > 0 && (
+                  <>
+                    <p id={`${ids}-list-label`} className="px-2 pt-1 pb-1 text-caption text-muted">
+                      {listLabel}
+                    </p>
+                    <ul
+                      id={listId}
+                      role="listbox"
+                      aria-labelledby={`${ids}-list-label`}
+                      className={loading ? 'opacity-60 transition-opacity' : undefined}
+                    >
+                      {options.map((o, i) => (
+                        <li
+                          key={o.key}
+                          id={optionId(i)}
+                          role="option"
+                          aria-selected={i === active}
+                          aria-disabled={o.candidate && !o.candidate.eligible ? true : undefined}
+                          onPointerDown={(e) => e.preventDefault()} // keep focus in the input
+                          onClick={() => chooseOption(o)}
+                          onMouseMove={() => active !== i && setActive(i)}
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-control px-2 py-2 pointer-coarse:py-2.5 ${
+                            i === active ? 'bg-accent-soft' : 'hover:bg-subtle'
+                          } ${o.candidate && !o.candidate.eligible ? 'cursor-not-allowed text-muted' : ''}`}
+                        >
+                          <Icon icon={MapPin} className="mt-[3px] text-faint" />
+                          {o.city ? (
+                            <span className="text-body text-ink">{o.city}</span>
+                          ) : (
+                            <CandidateLine candidate={o.candidate!} />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {more > 0 && (
+                      <button
+                        type="button"
+                        className="mx-2 mt-1 rounded-full px-2 py-1 text-meta font-medium text-accent hover:bg-accent-soft pointer-coarse:py-2"
+                        onClick={() => {
+                          setExpanded(true)
+                          input.current?.focus()
+                        }}
+                      >
+                        Show {more} more
+                      </button>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          <Attribution
+            sources={[...(result?.attribution ?? []), ...(validation?.attribution ?? [])]}
+            last={!(selected && validation?.ok)}
+          />
         </div>
 
-        <Attribution
-          sources={[...(result?.attribution ?? []), ...(validation?.attribution ?? [])]}
-        />
+        {selected && validation?.ok && (
+          <Confirm
+            ids={ids}
+            relocating={relocating}
+            nameField={nameField}
+            name={name}
+            onName={setName}
+            nameError={nameError}
+            saveError={saveError}
+            saving={saving}
+            onSave={() => void save()}
+          />
+        )}
       </div>
     </dialog>
   )
@@ -475,22 +508,8 @@ function SelectedLocation({ candidate }: { candidate: HubCandidate }) {
   )
 }
 
-/** Validation results and the final action. */
-function Decision({
-  validation,
-  relocating,
-  name,
-  onName,
-  saving,
-  onSave,
-}: {
-  validation: HubValidation
-  relocating: boolean
-  name: string
-  onName: (name: string) => void
-  saving: boolean
-  onSave: () => void
-}) {
+/** The seven validation checks; a failed validation says why nothing can be saved. */
+function Checks({ validation }: { validation: HubValidation }) {
   return (
     <div className="space-y-3">
       <ul aria-label="Validation checks" className="space-y-1 text-meta">
@@ -512,29 +531,7 @@ function Decision({
           </li>
         ))}
       </ul>
-      {validation.ok ? (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          {!relocating && (
-            <label className="flex w-full items-center gap-2 text-meta text-ink-2">
-              Display name
-              <input
-                value={name}
-                onChange={(e) => onName(e.target.value)}
-                maxLength={80}
-                className={`${INPUT} min-w-0 flex-1 py-1`}
-              />
-            </label>
-          )}
-          <button
-            type="button"
-            className={PRIMARY}
-            disabled={saving || (!relocating && !name.trim())}
-            onClick={onSave}
-          >
-            {saving ? 'Saving…' : relocating ? 'Apply new location' : 'Activate hub'}
-          </button>
-        </div>
-      ) : (
+      {!validation.ok && (
         <p className="text-meta text-danger">
           This location cannot be used as a hub. Choose another location or search again.
         </p>
@@ -543,11 +540,80 @@ function Decision({
   )
 }
 
-function Attribution({ sources }: { sources: SourceRef[] }) {
+/** The confirmation footer (D81 U5): outside the scrolling body, so it is always on screen. The name field
+ * (Add; Relocate with a proposed name, U6) cannot be saved empty (U1). */
+function Confirm({
+  ids,
+  relocating,
+  nameField,
+  name,
+  onName,
+  nameError,
+  saveError,
+  saving,
+  onSave,
+}: {
+  ids: string
+  relocating: Hub | null
+  nameField: boolean
+  name: string
+  onName: (name: string) => void
+  nameError: string | null
+  saveError: string | null
+  saving: boolean
+  onSave: () => void
+}) {
+  const errorId = `${ids}-name-error`
+  const hintId = `${ids}-name-hint`
+  const described = [nameError && errorId, relocating && hintId].filter(Boolean).join(' ')
+  return (
+    <div
+      data-testid="hub-confirm"
+      className="space-y-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+    >
+      {saveError && <ErrorNote text={saveError} />}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        {nameField && (
+          <label className="flex min-w-0 basis-full items-center gap-2 text-meta text-ink-2 sm:flex-1 sm:basis-auto">
+            {relocating ? 'New name' : 'Display name'}
+            <input
+              value={name}
+              onChange={(e) => onName(e.target.value)}
+              maxLength={80}
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={described || undefined}
+              className={`${INPUT} min-w-0 flex-1 py-1 ${nameError ? INVALID : ''}`}
+            />
+          </label>
+        )}
+        <button
+          type="button"
+          className={PRIMARY}
+          disabled={saving || nameError !== null}
+          onClick={onSave}
+        >
+          {saving ? 'Saving…' : relocating ? 'Apply new location' : 'Activate hub'}
+        </button>
+        {nameError && <FieldError id={errorId} text={nameError} />}
+        {nameField && relocating && (
+          <p id={hintId} className="w-full text-caption text-muted">
+            The current name, {relocating.name}, names another place.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Attribution({ sources, last }: { sources: SourceRef[]; last: boolean }) {
   const unique = sources.filter((s, i) => sources.findIndex((t) => t.name === s.name) === i)
   if (unique.length === 0) return null
   return (
-    <footer className="space-y-0.5 border-t border-line px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[0.6875rem] leading-4 text-muted">
+    <footer
+      className={`mt-auto space-y-0.5 border-t border-line px-4 pt-2 text-[0.6875rem] leading-4 text-muted ${
+        last ? 'pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pb-2'
+      }`}
+    >
       {unique.map((s) => (
         <p key={s.name}>
           <a href={s.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">

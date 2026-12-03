@@ -274,3 +274,23 @@ def test_m12_memphis_search_lists_tennessee_first_with_explicit_states(env):
         "47157",
         "Shelby County",
     )
+
+
+def test_d81_whitespace_only_names_are_refused_and_relocate_can_rename(env):
+    """D81 U1: a whitespace-only name is refused on create and rename (422), nothing changes. U6: one PATCH
+    with a candidate and a name relocates and renames in one revision (the Relocate confirmation uses it)."""
+    client, _, _ = env
+    resolved = client.post("/api/hubs/resolve", json={"query": "Memphis"}).json()
+    memphis = next(c for c in resolved["candidates"] if c["admin1"] == "Tennessee")
+    assert client.post("/api/hubs", json={"candidate": memphis, "name": "   "}).status_code == 422
+    assert "memphis" not in {h["hub_id"] for h in client.get("/api/hubs").json()}
+
+    client.post("/api/hubs", json={"candidate": memphis, "name": "Memphis, MI"})  # the owner's hosted case
+    blank = client.patch("/api/hubs/memphis", json={"name": " \t "})
+    assert blank.status_code == 422 and "empty" in blank.json()["detail"]
+    (nashville,) = client.post("/api/hubs/resolve", json={"query": "36.1627, -86.7816"}).json()["candidates"]
+    assert client.patch("/api/hubs/memphis", json={"candidate": nashville, "name": "  "}).status_code == 422
+    moved = client.patch("/api/hubs/memphis", json={"candidate": nashville, "name": "Davidson County, TN"})
+    assert moved.status_code == 200, moved.text
+    hub = moved.json()
+    assert (hub["name"], hub["county_fips"], hub["revision"]) == ("Davidson County, TN", "47037", 2)
