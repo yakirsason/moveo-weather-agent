@@ -27,6 +27,8 @@
 - M12h Alerts page refinement (`m12h-alerts-refine`, D80, from `m12g-number-display`): sections per check, one expandable network event per hub addition/removal, explanations in words, coverage once with days missing, bar rankings, status strip (Manual checks); implemented, pending owner review.
 - M12j Alerts rank causes (`m12j-alerts-cause`, D82, owner finding D5): a rank move names only the hubs that actually moved it (joined above for a drop, left from above for a rise, plus hubs that crossed it, additive `hubs_crossed`); stored events verified against their own check or worded neutrally; the D80 network event keeps only genuinely caused moves; check.py full + E2E green; awaiting orchestrator review/merge.
 
+- M12k answer corrections (`m12k-answers`, D83): Midwest winter starter with an explicit period (last 3 winters, Dec–Feb) + season rule, named-storm/event guard in the output validator, brief answers without unrequested mitigation, repeated premise dropped after validation; implemented, pending orchestrator review and live eval.
+
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
 2. The owner decides whether the flash-lite model-quality gaps (E02 metric choice, E04 empty premise check, E05 follow-up, E10 truncated value) need work before delivery.
