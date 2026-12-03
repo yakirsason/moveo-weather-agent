@@ -372,10 +372,80 @@ def _state_suffix(query: str) -> tuple[str, str] | None:
     return None
 
 
-def _by_population(candidates: list[HubCandidate]) -> list[HubCandidate]:
-    """[M12] Eligible places first, largest population first (unknown population last); the source order is
-    kept among equals. Nothing is selected: the user still chooses (`selection_required`)."""
-    return sorted(candidates, key=lambda c: (not c.eligible, -(c.population or -1)))
+# [M12e, D77] US-only place search: ask GeoNames for more places than the UI shows first (6), then rank them.
+PLACE_SEARCH_COUNT = 20
+NEAR_SPELLING_COUNT = 100  # a short prefix matches many places; GeoNames returns the largest first
+NEAR_SPELLING_MIN_CHARS = 4
+
+
+def normalize_place(text: str) -> str:
+    """Comparable form of a place name: no accents, lower case, no '.' or apostrophes, hyphens as spaces,
+    'Saint' as 'st' ('St. Louis' == 'saint louis' == 'st louis')."""
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    folded = re.sub(r"[.'’]", "", folded).replace("-", " ")
+    folded = re.sub(r"\bsaint\b", "st", folded)
+    return " ".join(folded.split())
+
+
+def spelling_distance(a: str, b: str) -> int:
+    """Optimal string alignment distance: insertions, deletions, substitutions and adjacent swaps."""
+    prev2: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            row[j] = min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], prev2[j - 2] + 1)
+        prev2, prev = prev, row
+    return prev[-1]
+
+
+def allowed_distance(query: str) -> int:
+    """Spelling mistakes tolerated for a query of this length: 1 up to 5 letters, 2 up to 9, then 3."""
+    return 1 if len(query) <= 5 else 2 if len(query) <= 9 else 3
+
+
+def near_spelling_prefixes(name: str) -> list[str]:
+    """[M12e] Shorter prefixes to search when the whole name finds no populated place starting with it.
+    GeoNames search matches name prefixes, so a mistake late in the name ('Nashvile') is found through its
+    first half ('Nash'), then through its first three letters. A mistake in the first three letters is not
+    found."""
+    text = name.strip()
+    if len(normalize_place(text)) < NEAR_SPELLING_MIN_CHARS:
+        return []
+    half = max(3, math.ceil(len(text) / 2))
+    return list(dict.fromkeys(p.strip() for p in (text[:half], text[:3]) if len(p.strip()) >= 3))
+
+
+def _populated(feature: str | None) -> bool:
+    """GeoNames populated places (PPL*) and admin areas; airports, parks, dams and peaks rank after them."""
+    return feature is None or feature.startswith(("PPL", "ADM"))
+
+
+def _starts_like(p: PlaceResult, typed: str) -> bool:
+    """A populated place whose name starts with the typed text: the search found what was typed."""
+    return _populated(p.feature_code) and normalize_place(p.name).startswith(normalize_place(typed))
+
+
+def rank_places(
+    candidates: list[tuple[HubCandidate, str | None]], query: str, *, near_spelling: bool = False
+) -> list[HubCandidate]:
+    """[M12 D73 H1, M12e D77] Order: eligible first; populated places before other features; names that
+    start with the typed text before other matches; near spellings by spelling distance; then the largest
+    population (unknown last). The source order is kept among equals. Nothing is selected: the user still
+    chooses (`selection_required`)."""
+    typed = normalize_place(query)
+
+    def key(item: tuple[HubCandidate, str | None]) -> tuple[bool, bool, int, int, int]:
+        c, feature = item
+        place = normalize_place(c.name.split(",")[0])
+        distance = spelling_distance(typed, place) if near_spelling else 0
+        tier = 0 if place.startswith(typed) else 1
+        return (not c.eligible, not _populated(feature), tier, distance, -(c.population or -1))
+
+    return [c for c, _ in sorted(candidates, key=key)]
 
 
 class HubResolver:
@@ -412,15 +482,30 @@ class HubResolver:
             attribution = [CENSUS_SOURCE]
         else:
             name, _, qualifier = query.partition(",")
-            places = await self._geocoder.geocode_place(name.strip())
+            name = name.strip()
+            places = await self._search_places(name)
             split = None if places or qualifier.strip() else _state_suffix(name)
             if split is not None:  # "Memphis TN": GeoNames has no place by that whole name
                 name, qualifier = split
-                places = await self._geocoder.geocode_place(name)
+                places = await self._search_places(name)
+            near_spelling = False
+            if not any(_starts_like(p, name) for p in places):
+                # [M12e] "Nashvile" (nothing), "dalas" (only "Dalasuga Island"): search a shorter prefix and
+                # keep only near spellings (plus features that start with the text, e.g. an airport); if none
+                # is found, the original results stay
+                near = await self._near_spellings(name)
+                if near:
+                    typed = normalize_place(name)
+                    kept = [p for p in places if normalize_place(p.name).startswith(typed)]
+                    seen = {(p.geonames_id, p.lat, p.lon) for p in kept}
+                    places = kept + [p for p in near if (p.geonames_id, p.lat, p.lon) not in seen]
+                    near_spelling = True
             if qualifier.strip():
                 narrowed = [p for p in places if _matches_qualifier(p, qualifier)]
                 places = narrowed or places
-            candidates = _by_population([_place_candidate(p) for p in places])
+            candidates = rank_places(
+                [(_place_candidate(p), p.feature_code) for p in places], name, near_spelling=near_spelling
+            )
             attribution = [GEOCODING_SOURCE]
         eligible = sum(1 for c in candidates if c.eligible)
         return ResolveHubResponse(
@@ -430,6 +515,26 @@ class HubResolver:
             selection_required=eligible > 1,
             attribution=attribution,
         )
+
+    async def _search_places(self, name: str, count: int = PLACE_SEARCH_COUNT) -> list[PlaceResult]:
+        """[M12e] US places only: FEMA NRI covers US counties, so foreign places are never offered."""
+        return await self._geocoder.geocode_place(name, count=count, country_code="US")
+
+    async def _near_spellings(self, name: str) -> list[PlaceResult]:
+        """[M12e] Places whose name is within `allowed_distance` of the typed name, found through shorter
+        prefixes (at most two extra requests, only when the whole name found no populated place starting
+        with it)."""
+        typed = normalize_place(name)
+        for prefix in near_spelling_prefixes(name):
+            places = await self._search_places(prefix, NEAR_SPELLING_COUNT)
+            near = [
+                p
+                for p in places
+                if spelling_distance(typed, normalize_place(p.name)) <= allowed_distance(typed)
+            ]
+            if near:
+                return near
+        return []
 
     async def validate(
         self,

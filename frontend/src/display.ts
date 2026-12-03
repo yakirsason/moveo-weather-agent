@@ -126,9 +126,125 @@ export function niceTicks(min: number, max: number, target = 5): number[] {
   return ticks
 }
 
-/** D50: "#1 of 8" (or "#2 of 8, tied") for a rank among hubs; the rank and its denominator come from the
- * evidence context, never computed here. Null when the hub has no comparable value. */
+/** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 101st ... */
+export function ordinal(n: number): string {
+  const tens = n % 100
+  const suffix =
+    tens >= 11 && tens <= 13
+      ? 'th'
+      : (({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th')
+  return `${n}${suffix}`
+}
+
+/** D50 / D74 U25: a rank among hubs in words, "3rd of 9 hubs" (or "tied 3rd of 9 hubs"); the rank and its
+ * denominator come from the evidence context, never computed here. Null when the hub has no comparable
+ * value. */
 export function rankText(rank: Schemas['RankAmongHubs'] | null | undefined): string | null {
   if (!rank || rank.rank == null) return null
-  return `#${rank.rank} of ${rank.of}${rank.tied_with?.length ? ', tied' : ''}`
+  return `${rank.tied_with?.length ? 'tied ' : ''}${ordinal(rank.rank)} of ${rank.of} hubs`
+}
+
+/** D74 U25: the tooltip of a hazard's rank, e.g. "Chicago ranks 3rd highest of the 9 active hubs with a
+ * value for Inland Flooding" (and who it is tied with). */
+export function rankTitle(
+  rank: Schemas['RankAmongHubs'] | null | undefined,
+  hub: string,
+  hazard: string,
+  names: Map<string, string>,
+): string | undefined {
+  if (!rank || rank.rank == null) return undefined
+  const tied = rank.tied_with?.length
+    ? `, tied with ${rank.tied_with.map((id) => (names.get(id) ?? id).replace(/, [A-Z]{2}$/, '')).join(', ')}`
+    : ''
+  return `${hub} ranks ${ordinal(rank.rank)} highest of the ${rank.of} active hubs with a value for ${hazard}${tied}`
+}
+
+/** D74 U25: a hazard's share of the hub's building-loss index in words: "89% of this hub's total"; a real
+ * but tiny share reads "under 1% ..." (never a false 0%). Only for a hazard with a value: not applicable or
+ * missing hazards show their status, no share. */
+export function shareText(
+  share: number | null | undefined,
+  cell: Schemas['Cell'] | null | undefined,
+): string | null {
+  if (share == null || cell?.status !== 'value') return null
+  const percent = Math.round(share * 100)
+  return `${percent === 0 && share > 0 ? 'under 1%' : `${percent}%`} of this hub's total`
+}
+
+/** D74 U25: coverage for a chart tooltip only when it is partial, "partial: 83 of 90 days"; complete
+ * coverage is not repeated on every point. */
+export function partialCoverageText(cell: Schemas['Cell'] | null | undefined): string | null {
+  const cov = cell?.coverage
+  if (!cov || cov.valid_days >= cov.expected_days) return null
+  return `partial: ${cov.valid_days} of ${cov.expected_days} days`
+}
+
+/** [M12, D74 U24] In-cell bar widths (0..1) for one displayed table column: each cell's value relative to
+ * the largest positive value among the given cells. Decorative only: no number is shown from it, and it never
+ * compares across columns. Missing, insufficient-data and not-applicable cells get no bar (D10), and neither
+ * do zero or negative values. */
+export function barWidths(
+  cells: readonly (Schemas['Cell'] | null | undefined)[],
+): (number | null)[] {
+  const values = cells.map((c) =>
+    c?.status === 'value' && c.value != null && c.value > 0 ? c.value : null,
+  )
+  const max = Math.max(0, ...values.map((v) => v ?? 0))
+  return values.map((v) => (v != null && max > 0 ? v / max : null))
+}
+
+/** Most period columns a pivoted table shows (a year by month); longer series keep the long layout. */
+export const MAX_PIVOT_PERIODS = 12
+
+export type PeriodPivot = {
+  column: ResolvedColumn
+  periods: string[]
+  hubs: { hub_id: string; hub_name: string; cells: (Schemas['Cell'] | undefined)[] }[]
+}
+
+/** [M12, D74 U18] A period-grouped table with one metric, laid out as one row per hub and one column per
+ * period. The cells are the component's own cells, unchanged; hubs and periods keep the order the evidence
+ * gives (first appearance). A hub without a row for a period gets no cell (shown as "—", never 0). Null,
+ * so the long layout stays, when the rows are not a plain hub × period series: more than one metric column,
+ * hazard rows, ranks, a repeated hub-period pair, or more than MAX_PIVOT_PERIODS periods. */
+export function periodPivot(
+  component: Pick<ResolvedTable, 'columns' | 'rows' | 'matrix_kind'>,
+): PeriodPivot | null {
+  const { columns, rows } = component
+  if (columns.length !== 1 || rows.length === 0) return null
+  if (rows.some((r) => !r.period_label || r.hazard || r.rank != null)) return null
+  const column = columns[0]
+  const periods = [...new Set(rows.map((r) => r.period_label as string))]
+  if (periods.length > MAX_PIVOT_PERIODS) return null
+  const byHub = new Map<string, PeriodPivot['hubs'][number]>()
+  const seen = new Set<string>()
+  for (const r of rows) {
+    let hub = byHub.get(r.hub_id)
+    if (!hub) {
+      hub = { hub_id: r.hub_id, hub_name: r.hub_name, cells: periods.map(() => undefined) }
+      byHub.set(r.hub_id, hub)
+    }
+    const pair = `${r.hub_id}|${r.period_label}`
+    if (seen.has(pair)) return null // the same hub and period twice: not a plain series
+    seen.add(pair)
+    const i = periods.indexOf(r.period_label as string)
+    hub.cells[i] = r.cells[column.key]
+  }
+  return { column, periods, hubs: [...byHub.values()] }
+}
+
+/** Hazards a breakdown shows before "Show all" (D74 U19). */
+export const BREAKDOWN_TOP = 4
+
+/** [M12, D74 U19] The rows a breakdown list shows: collapsed, the first BREAKDOWN_TOP rows that hold a value
+ * (the evidence lists hazards largest first), so not-applicable and missing rows sit under the toggle;
+ * expanded, every row. Always in the evidence order, the same objects (nothing recomputed). */
+export function breakdownRows<T extends { cell?: Schemas['Cell'] | null }>(
+  points: T[],
+  expanded: boolean,
+): T[] {
+  if (expanded) return points
+  return points
+    .filter((p) => p.cell?.status === 'value' || p.cell?.status === 'zero')
+    .slice(0, BREAKDOWN_TOP)
 }

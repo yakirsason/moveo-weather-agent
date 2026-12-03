@@ -750,4 +750,47 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - mutation checks: the old welcome grid and the narrow actions column make J11b fail; the old composer makes J14a fail.
 - **Checks:** `npm run e2e` 26/26; `python scripts/check.py` all passed (full mode, 934 pytest).
 - **Screenshots:** 390 and 1440 px in the session scratchpad `m12-ui/` (welcome; composer one line, multi-line, pending, keyboard; long conversation end, scrolled under the header, Hebrew question; Hubs, rename, Alerts; drawer open on Analyst and Hubs; trace with a self-correction (one injected event); breakdown category totals; phone chart tooltip and its dismissal). The first-pass shots (including 768 px) are in `m12-ui/first-pass/`.
+- **Owner preview follow-ups (D74 U14–U18), after merging main @a76d516 (merge commit, no rebase):**
+  - U14: Enter now sends on a touch-capable desktop. The old rule asked whether the primary pointer was coarse; the new one asks whether any fine pointer exists (`composer.enterSends`, unit-tested).
+  - U15: hand cursor on clickable things, "not allowed" on disabled ones.
+  - U16: compact Welcome network card. It has a summary line, hub pills and one sources line; at 390 px it is 210 px tall, about a quarter of the screen.
+  - U17: readable tool-call lines in the trace, with the JSON under "Details".
+  - U18: period-grouped one-metric tables are pivoted to hubs × periods. The hub column is sticky on phones and the CSV is unchanged.
+  - Tests: npm test 49 (new `composer`, `trace-summary` and `pivot` tests); E2E 26/26 with J1, J3, J7, J11a and J11c updated for the new Welcome, pivot, trace and cursor.
+  - Screenshots (`m12-ui/`): 390/1440 `10-welcome-compact`, `11-pivot-table` (390 also `11b-…-scrolled`), `12a-trace-summary`, `12b-trace-details-open`.
+- **Owner phone follow-ups (D74 U19–U20), from the deployed build a76d516:**
+  - U19: breakdowns are compact. They show the first 4 valued hazards with a "Show all 10 hazards" toggle and put the category totals under a closed "Category totals" disclosure; the rows are sliced, never recomputed. Notes are muted and the coverage note is shorter.
+  - U20: a page-coloured fade band sits behind the floating header, and the pill and button are 95 % opaque, so scrolled text and tables no longer read through.
+  - Tests: npm test 52 (new `breakdown` test); E2E 26/26 with J1 (toggle) and J8 (opens the disclosure) updated.
+  - Screenshots (`m12-ui/`): 390 `13a-breakdown-compact`, `13b-breakdown-expanded`, `13c-breakdown-expanded-totals`, `14a-header-over-scrolled-text`, `14b-header-over-scrolled-table`.
+  - Committed as 53ba687.
+- **Owner follow-ups (D74 U21–U26):**
+  - U21: live progress (the owner chose it over token streaming). There is a new read-only `GET /api/conversations/{id}/progress` (`ProgressView`/`ProgressStep`, additive contracts, OpenAPI and client regenerated), which the pending question polls every 800 ms. The steps are shown in words, and a live answer reveals at paragraph level within about 1.2 s. No model text or values are shown before validation; D70's "streaming: not built" still holds.
+  - U22: the title pill is centred on phones.
+  - U23: the composer floats over the conversation (frosted, no band), with a round "Scroll to the end" button.
+  - U24: thin in-cell bars in tables.
+  - U25: breakdown ranks and shares in words, and chart coverage shown only when partial.
+  - U26: modal backdrops cover the scrollbar gutter.
+  - The test-only E2E server holds `[slow]` questions for 1.5 s per model response.
+  - Tests: pytest + `test_progress.py` (3); npm test 64 (new `progress`, `readability`); E2E 27/27 (new J15; J11d centring, J12 floating composer and scroll button).
+  - Screenshots (`m12-ui/`): 390/1440 `15a-live-progress`, `15b-reveal-mid-sequence`, `16-breakdown-wording`, `17a/17b/17c-table-bars-*`, `18a-composer-at-end`, `18b-composer-mid-scroll-with-button`; 390 `18c-keyboard-open`, `19-header-centred`; 1440 `20a/20b-overlay-before/after`.
 - **Status:** committed on `m12-mobile-ui`, not merged.
+
+## 2026-12-03 M12e Hubs page and US-only location search (D77) on `m12e-hubs-search`
+- **Scope:** the owner's Hubs page and location search request plus the phone feedback relayed by the orchestrator; no contract, dependency, paid service or AI call; $0 (scripted mode). Free Open-Meteo Geocoding calls only to record 15 US-only fixtures (`tests/fixtures/geocoding/openmeteo_search_us_*.json`, `countryCode=US`, the same counts the resolver asks for).
+- **Backend:** `geocode_place(..., country_code="US")`; the resolver asks for 20 US places and ranks them (eligible, populated places, names starting with the text, population); near-spelling retry through at most two shorter prefixes when nothing matches (D77 S2). D73 Memphis/Nashville behaviour unchanged. The fixture transport serves the US recording when `countryCode=US` is sent; Toronto, Ontario is now a posted candidate in the tests (no longer offered).
+- **Frontend:** `src/hubSearch.ts` (debounce, abort + sequence guard, query kinds, 6 + more, result text, popular cities); `views/HubLocationDialog.tsx` (shared Add/Relocate modal: sheet on phones, combobox/listbox, loading/empty/error, explicit confirmation with the 7 checks); `views/RowMenu.tsx` ("⋯" menu); `views/hubUi.tsx` (local button/input styles); `HubsView.tsx` rewritten to Location / Region / Actions with a details row and a two-line header.
+- **Misspellings:** recorded fixtures: nashvile → Nashville, TN; chicgo → Chicago, IL; cincinatti → Cincinnati, OH; dalas → Dallas, TX (the whole text found only "Dalasuga Island"); nashvile tn → Nashville, TN only. Verified live through the resolver (free calls, not fixtures): memphs, houstn, denvr, seatle, atlnta, miama, clevland, tuscon, albuquerqe, new yrok, kansas cty, sacremento list the intended city first. Not corrected: pheonix (mistake in the first letters; returns the real "Phenix" places), nicknames ("philly" → Philby, IA), "saint louis" (Saint Louis Park, MN first; "St. Louis" works).
+- **Tests:** backend +9 resolver test functions, 12 cases (US-only, ordering, misspellings, retry bound, helpers); frontend `hubSearch.test.ts` (10); E2E J7c (desktop: table, menu keyboard, details, popular cities, rapid typing = one request, 6 + more, misspelling, stale response held back, empty, error + retry, address by Enter, coordinates by Search, Change, Escape, Relocate dialog with Nashville coordinates → 47037) and J7c-m (390 px); J7, J7b and J11 moved to the menu and the dialog.
+- **Checks:** `python scripts/check.py` all passed (full mode, 945 pytest); `npm run e2e` 28/28 (ports 8191/5351).
+- **Screenshots:** 390 and 1440 px in the session scratchpad `m12e-hubs/` (table, open menu, details, popular cities, "mem", "nashvile", empty, error, confirmation with the 7 checks).
+- **Status:** committed on `m12e-hubs-search`, not merged.
+
+## 2026-12-03 M12f Alerts page UX (D78) on `m12f-alerts-ux`
+- **Scope (owner request):** a focused UI/UX change on the existing monitoring engine; no new alert rule, notification channel, AI call, dependency or infrastructure; $0 (no model calls). Detection logic, thresholds, alert history and coverage warnings unchanged.
+- **Engine vs addition:** the engine already distinguished value, rank, status, revision, coverage (data, never risk), joined and left. It did not say why a rank moved: a hub added or archived and another hub's value change both produced the same `rank` alert. Added (additive contract): `AlertEvent.rank_cause` (`hub_set` / `other_hubs` / `mixed`, derived after detection from the two snapshots: same place among the hubs ranked in both = network change) and `hubs_joined` / `hubs_left` names; `AlertRule.description` (one plain sentence per rule in `backend/alerts.json`, not in the fingerprint). OpenAPI client regenerated; architecture §5, §9.6, §12 updated.
+- **Page:** summary strip (monitored hubs, active rules, new alerts in the last check, last checked), one headline per state (not started, Monitoring started, No changes, N changes by kind, Nothing could be compared) with notes (not compared, failed, partial data) and a check-failure alert that keeps the last good data; Recent changes first (risk changes first; kind, hub, metric, previous → new value, rank, plain reason, time; "New" on the latest check; earlier changes behind a count); one panel per rule with its plain description, status chip, reasons in plain words, the partial-coverage note and the current ranking collapsed ("Show current ranking (8 hubs)"); "Manual checks" stated from the configuration (no internal timer exists).
+- **Tests:** backend `test_d78_*` (6: hub leaving, hub joining, another hub's value, mixed, a hub above losing its rank, events stored before D78); frontend `src/test/alerts.test.ts` (12: one per state plus kinds and wording); E2E J10 rewritten: J10a (not started → baseline → no changes → Memphis added: network changes → relocated to Davidson County: risk change with previous → new value → archived), J10b (recorded incomplete data with 83/90 chips, failed check request), J10c (390 px, no sideways scroll).
+- **Checks:** `python scripts/check.py` all passed (full mode, 940 pytest, npm test 52); `npm run e2e` 28/28.
+- **Screenshots:** 390 and 1440 px in the session scratchpad `m12f-alerts/` (not started, baseline, no changes, network change, new alerts with a value change, expanded ranking with earlier changes, incomplete data, error).
+- **Status:** committed on `m12f-alerts-ux`, not merged.

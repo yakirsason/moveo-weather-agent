@@ -35,8 +35,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const hubsApi = {
   list: (includeArchived: boolean) =>
     request<Hub[]>(`/api/hubs${includeArchived ? '?include_archived=true' : ''}`),
-  resolve: (query: string) =>
-    request<ResolveHubResponse>('/api/hubs/resolve', json('POST', { query })),
+  resolve: (query: string, signal?: AbortSignal) =>
+    request<ResolveHubResponse>('/api/hubs/resolve', { ...json('POST', { query }), signal }),
   validate: (candidate: HubCandidate, hubId?: string) =>
     request<HubValidation>(
       '/api/hubs/validate',

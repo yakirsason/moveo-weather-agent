@@ -183,13 +183,16 @@ class GeocodingClient:
     def __init__(self, http: SourceHttp) -> None:
         self._http = http
 
-    async def geocode_place(self, name: str, *, count: int = 10) -> list[PlaceResult]:
-        """Places matching `name` worldwide (the caller marks non-US results ineligible, so the user sees
-        why a foreign match cannot be used)."""
-        body = await self._http.get_json(
-            OPEN_METEO_GEOCODING_URL,
-            {"name": name, "count": str(count), "language": "en", "format": "json"},
-        )
+    async def geocode_place(
+        self, name: str, *, count: int = 10, country_code: str | None = None
+    ) -> list[PlaceResult]:
+        """Places matching `name` (GeoNames; prefix matching from 3 characters), worldwide or, with
+        `country_code` ("US"), in that country only (Open-Meteo's `countryCode` filter). The caller still
+        marks any non-US result ineligible."""
+        params = {"name": name, "count": str(count), "language": "en", "format": "json"}
+        if country_code:
+            params["countryCode"] = country_code  # [M12e] the hub search asks for US places only
+        body = await self._http.get_json(OPEN_METEO_GEOCODING_URL, params)
         if body.get("error"):
             raise SourceError(f"Open-Meteo Geocoding error: {body.get('reason')}")
         return parse_places(body)

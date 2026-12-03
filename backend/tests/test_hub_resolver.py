@@ -14,10 +14,14 @@ from app.contracts import CandidateKind, HubCandidate, ValidationCheckName, Vali
 from app.hubs import (
     HubResolver,
     InvalidQueryError,
+    allowed_distance,
     availability_probe,
     classify_query,
     load_registry,
+    near_spelling_prefixes,
+    normalize_place,
     place_hints,
+    spelling_distance,
 )
 from app.sources import SourceHttp
 from app.sources.fema import FemaClient
@@ -89,13 +93,20 @@ async def test_state_qualifier_narrows_the_candidates(tmp_path):
     assert response.selection_required is False  # one candidate; the user still confirms it
 
 
-async def test_foreign_places_are_listed_but_ineligible(tmp_path):
-    response = await make_resolver(tmp_path).resolve_candidates("Toronto")
-    canada = next(c for c in response.candidates if c.country_code == "CA")
-    assert canada.eligible is False and "Outside the United States" in (canada.ineligible_reason or "")
-    assert all(c.eligible == (c.country_code == "US") for c in response.candidates)
-    assert response.candidates[0].eligible  # eligible first
+async def test_m12e_the_search_asks_for_us_places_only(tmp_path):
+    """Live QA: "AS" listed Malaysia, Czechia, Norway... each marked ineligible. The search now asks GeoNames
+    for US places only (`countryCode=US`), so "Toronto" offers the US Torontos and never Ontario."""
+    log: list[httpx.Request] = []
+    response = await make_resolver(tmp_path, log).resolve_candidates("Toronto")
+    assert [r.url.params["countryCode"] for r in log] == ["US"]
+    assert response.candidates and all(c.country_code == "US" and c.eligible for c in response.candidates)
+    assert response.candidates[0].name == "Toronto, OH"  # the largest US Toronto
     assert response.selection_required  # Toronto OH, KS, SD, IA
+
+
+async def test_m12e_two_letters_with_no_us_place_is_an_empty_list(tmp_path):
+    response = await make_resolver(tmp_path).resolve_candidates("AS")
+    assert response.candidates == [] and response.selection_required is False
 
 
 async def test_address_search_uses_the_census_geocoder(tmp_path):
@@ -144,10 +155,7 @@ async def test_memphis_validates_to_shelby_county_47157(tmp_path):
 async def test_toronto_is_rejected_as_non_us_without_any_request(tmp_path):
     log: list[httpx.Request] = []
     resolver = make_resolver(tmp_path, log)
-    toronto = next(
-        c for c in (await resolver.resolve_candidates("Toronto")).candidates if c.country_code == "CA"
-    )
-    log.clear()
+    toronto = HubCandidate.model_validate(fx.toronto_canada())  # posted by a client: not offered by search
     validation = await resolver.validate(toronto, active_hubs=SEED)
     assert not validation.ok and validation.proposed is None
     assert status(validation, ValidationCheckName.COUNTRY) == ValidationStatus.FAILED
@@ -382,3 +390,100 @@ async def test_m12_nashville_by_coordinates_validates_to_davidson_county(tmp_pat
         "Nashville-Davidson",
         "Nashville",
     ]
+
+
+# --------------------------------------------------------------------------- M12e (D77): US-only autocomplete
+
+
+def searched(log: list[httpx.Request]) -> list[tuple[str, str, str | None]]:
+    return [
+        (r.url.params["name"], r.url.params["count"], r.url.params.get("countryCode"))
+        for r in log
+        if r.url.host == "geocoding-api.open-meteo.com"
+    ]
+
+
+async def test_m12e_a_partial_name_lists_us_places_eligible_populated_and_largest_first(tmp_path):
+    """Recorded US-only "mem" (20 results, among them an airport, a dam, a park and alternate-name matches
+    such as "Garland, KS"): every place whose name starts with the text comes first, largest first; other
+    features and other names follow."""
+    log: list[httpx.Request] = []
+    response = await make_resolver(tmp_path, log).resolve_candidates("mem")
+    assert searched(log) == [("mem", "20", "US")]
+    names = [c.name for c in response.candidates]
+    assert names[:4] == ["Memphis, TN", "Memphis, FL", "Memphis, TX", "Memphis, MO"]
+    assert names.index("Memphis International Airport, TN") > names.index("Memphis, NY")
+    assert all(c.eligible for c in response.candidates) and response.selection_required
+    assert all(normalize_place(c.name).startswith("memphis") for c in response.candidates[:10])
+    assert "Garland, KS" in names[10:]  # GeoNames matched an alternate name: after the Memphis places
+
+
+async def test_m12e_memphis_and_nashville_stay_first_with_the_us_only_search(tmp_path):
+    resolver = make_resolver(tmp_path)
+    for query, first in [
+        ("Memphis", "Memphis, TN"),
+        ("Nashville", "Nashville, TN"),
+        ("Columbus", "Columbus, OH"),
+    ]:
+        assert (await resolver.resolve_candidates(query)).candidates[0].name == first
+
+
+@pytest.mark.parametrize(
+    ("query", "prefixes", "first"),
+    [
+        ("nashvile", ["nash"], "Nashville, TN"),
+        ("chicgo", ["chi"], "Chicago, IL"),
+        ("cincinatti", ["cinci"], "Cincinnati, OH"),
+        ("dalas", ["dal"], "Dallas, TX"),  # the whole text found only "Dalasuga Island" (not a town)
+    ],
+)
+async def test_m12e_common_misspellings_find_the_city_through_a_shorter_prefix(
+    tmp_path, query, prefixes, first
+):
+    """Open-Meteo matches name prefixes only, so "nashvile" finds nothing and "dalas" finds only an island
+    (recorded). One retry with the first half of the text (or the first three letters) keeps the places within
+    the allowed spelling distance."""
+    log: list[httpx.Request] = []
+    response = await make_resolver(tmp_path, log).resolve_candidates(query)
+    assert searched(log) == [(query, "20", "US")] + [(p, "100", "US") for p in prefixes]
+    assert response.candidates[0].name == first
+    typed = normalize_place(query)
+    for c in response.candidates:  # a near spelling, or a feature that starts with the text (the island)
+        place = normalize_place(c.name.split(",")[0])
+        assert spelling_distance(typed, place) <= allowed_distance(typed) or place.startswith(typed)
+
+
+async def test_m12e_a_misspelling_and_a_state_combine(tmp_path):
+    log: list[httpx.Request] = []
+    response = await make_resolver(tmp_path, log).resolve_candidates("nashvile tn")
+    assert [n for n, _, _ in searched(log)] == ["nashvile tn", "nashvile", "nash"]
+    assert [c.label for c in response.candidates] == ["Nashville, Tennessee (TN), United States"]
+
+
+async def test_m12e_a_mistake_in_the_first_letters_is_not_corrected(tmp_path):
+    """Honest limit: "pheonix" shares only "ph" with Phoenix, so the prefix retries never reach it; the near
+    spellings found are the real places named Phenix (one letter away)."""
+    log: list[httpx.Request] = []
+    response = await make_resolver(tmp_path, log).resolve_candidates("pheonix")
+    assert [n for n, _, _ in searched(log)] == ["pheonix", "pheo", "phe"]
+    names = {c.name.split(",")[0] for c in response.candidates}
+    assert names == {"Phenix"}
+
+
+async def test_m12e_no_near_spelling_gives_an_empty_list_after_two_retries_at_most(tmp_path):
+    log: list[httpx.Request] = []
+    response = await make_resolver(tmp_path, log).resolve_candidates("Nowhereville")
+    assert response.candidates == []
+    assert [n for n, _, _ in searched(log)] == ["Nowhereville", "Nowher", "Now"]
+
+
+def test_m12e_spelling_helpers():
+    assert normalize_place("St. Louis") == normalize_place("saint louis") == "st louis"
+    assert normalize_place("Coeur d'Alêne") == "coeur dalene"
+    assert spelling_distance("new yrok", "new york") == 1  # adjacent swap
+    assert spelling_distance("cincinatti", "cincinnati") == 2
+    assert spelling_distance("memphis", "memphis") == 0
+    assert near_spelling_prefixes("nashvile") == ["nash", "nas"]  # the second only when the first finds none
+    assert near_spelling_prefixes("Albuquerqe") == ["Albuq", "Alb"]
+    assert near_spelling_prefixes("mem") == []  # too short to guess a spelling
+    assert [allowed_distance(q) for q in ("dalas", "nashvile", "cincinatti")] == [1, 2, 3]

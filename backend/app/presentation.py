@@ -15,7 +15,7 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -40,6 +40,8 @@ from app.contracts import (
     Matrix,
     MatrixKind,
     MetricCard,
+    ProgressStep,
+    ProgressView,
     RankAmongHubs,
     RankingContext,
     ResolvedBreakdown,
@@ -1111,4 +1113,78 @@ def build_conversation_detail(db_path: Path, conversation_id: str) -> Conversati
     return ConversationDetail(
         **loaded.conversation.__dict__,
         runs=[build_run_view(db_path, r["id"], reader=loaded) for r in loaded.runs],
+    )
+
+
+# --------------------------------------------------------------------------- live progress (M12, D74 U21)
+
+
+def _named_ids(value: Any, hubs: set[str], metric_ids: set[str]) -> None:
+    """Hub and metric ids named anywhere in a tool's arguments (hub_id / hub_ids, metric_id / metric_ids)."""
+    if isinstance(value, list):
+        for v in value:
+            _named_ids(v, hubs, metric_ids)
+        return
+    if not isinstance(value, dict):
+        return
+    for key, v in value.items():
+        if key in ("hub_id", "metric_id") and isinstance(v, str):
+            (hubs if key == "hub_id" else metric_ids).add(v)
+        elif key in ("hub_ids", "metric_ids") and isinstance(v, list):
+            (hubs if key == "hub_ids" else metric_ids).update(x for x in v if isinstance(x, str))
+        else:
+            _named_ids(v, hubs, metric_ids)
+
+
+def _progress_step(e: sqlite3.Row, hubs: set[str], metric_ids: set[str]) -> ProgressStep:
+    """A run_events row as a progress step: kind, status, tool name, arguments and the sources they ask for.
+    The error / repair text, results and model text are never read."""
+    kind, status = e["kind"], e["status"]
+    raw = json.loads(e["payload_json"]) if e["payload_json"] else None
+    payload = raw if isinstance(raw, dict) else {}
+    fields: dict[str, Any] = {}
+    if kind == EventKind.TOOL_CALL.value and raw is not None:
+        args = payload.get("args") if "args" in payload else raw
+        if isinstance(args, dict):
+            fields["arguments"] = json.dumps(_compact(args), separators=(", ", ": "), default=str)[:2000]
+            own: set[str] = set()
+            _named_ids(args, hubs, own)
+            metric_ids.update(own)
+            fields["sources"] = sorted({metrics.REGISTRY[m].source for m in own if m in metrics.REGISTRY})
+    elif kind == EventKind.MODEL_REQUEST.value:
+        calls = [c for c in payload.get("tool_calls") or [] if isinstance(c, str)]
+        fields["tool_calls"] = [c for c in calls if not c.startswith("final_result")]
+        fields["wrote_answer"] = any(c.startswith("final_result") for c in calls)
+    return ProgressStep(
+        seq=e["seq"],
+        kind=kind,
+        status=status,
+        name=e["name"] if kind != EventKind.MODEL_REQUEST.value else None,
+        duration_ms=e["duration_ms"],
+        **fields,
+    )
+
+
+def build_progress(
+    db_path: Path, conversation_id: str, hub_names: dict[str, str], now: datetime | None = None
+) -> ProgressView | None:
+    """The conversation's running run so far (None: no such conversation). Read-only: two statements, no
+    effect on the run. `hub_names` maps hub ids to display names (the registry, archived hubs included)."""
+    exists, running = store.running_run(db_path, conversation_id)
+    if not exists:
+        return None
+    if running is None:
+        return ProgressView(running=False)
+    run_id, started_at = running
+    hubs: set[str] = set()
+    metric_ids: set[str] = set()
+    steps = [_progress_step(e, hubs, metric_ids) for e in store.list_events(db_path, run_id)]
+    elapsed = (now or datetime.now(UTC)) - datetime.fromisoformat(started_at)
+    return ProgressView(
+        running=True,
+        run_id=run_id,
+        elapsed_ms=max(0, round(elapsed.total_seconds() * 1000)),
+        steps=steps,
+        hub_names={h: hub_names[h] for h in sorted(hubs) if h in hub_names},
+        metric_labels={m: metrics.REGISTRY[m].label for m in sorted(metric_ids) if m in metrics.REGISTRY},
     )

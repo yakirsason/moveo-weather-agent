@@ -20,6 +20,7 @@ from app.config import Settings
 from app.contracts import (
     AlertChange,
     AlertCheckStatus,
+    AlertRankCause,
     AlertRule,
     CellStatus,
     DailyWeather,
@@ -310,6 +311,87 @@ def test_conditions_limit_what_alerts(settings, registry, fema, weather):
     check(c)
     set_status(registry, "minneapolis", status="archived")
     assert check(c).events == []  # rank and membership changes are not watched by this rule
+
+
+# --------------------------------------------------------------------------- why a rank moved (M12f, D78)
+
+
+def test_d78_rank_moved_by_a_hub_leaving_is_a_network_change(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")
+    events = by_hub(check(c).events)
+    detroit = events["detroit"]
+    assert detroit.changes == [AlertChange.RANK]  # detection unchanged
+    assert detroit.rank_cause == AlertRankCause.HUB_SET
+    assert (detroit.hubs_joined, detroit.hubs_left) == ([], ["Minneapolis, MN"])
+    left = events["minneapolis"]  # the hub that left carries no cause: it is the network change itself
+    assert left.rank_cause is None and left.hubs_left == []
+
+
+def test_d78_rank_moved_by_a_hub_joining_is_a_network_change(settings, registry, fema, weather):
+    set_status(registry, "houston", status="archived")
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "houston", status="active", revision=2)
+    events = by_hub(check(c).events)
+    for hub_id in GOLDEN[1:]:
+        assert events[hub_id].rank_cause == AlertRankCause.HUB_SET
+        assert (events[hub_id].hubs_joined, events[hub_id].hubs_left) == (["Houston, TX"], [])
+    assert events["houston"].rank_cause is None
+
+
+def test_d78_rank_moved_by_another_hubs_value_is_not_a_network_change(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    detroit = fema.attrs[fips(registry, "detroit")]
+    for key in [k for k in detroit if k.endswith("_ALRB") and isinstance(detroit[k], float)]:
+        detroit[key] *= 1000  # Detroit (#8) becomes #1: every other hub moves down one place
+    events = by_hub(check(c).events)
+    assert AlertChange.VALUE in events["detroit"].changes
+    assert events["detroit"].rank_cause is None  # its own value changed: a risk change
+    houston = events["houston"]
+    assert houston.changes == [AlertChange.RANK] and houston.rank_cause == AlertRankCause.OTHER_HUBS
+    assert (houston.hubs_joined, houston.hubs_left) == ([], [])
+
+
+def test_d78_hubs_leaving_and_another_value_moving_is_mixed(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")  # #7 leaves
+    detroit = fema.attrs[fips(registry, "detroit")]
+    for key in [k for k in detroit if k.endswith("_ALRB") and isinstance(detroit[k], float)]:
+        detroit[key] *= 1000  # and Detroit (#8) jumps to #1 in the same check
+    events = by_hub(check(c).events)
+    moved = {h: e for h, e in events.items() if e.changes == [AlertChange.RANK]}
+    assert set(moved) == set(GOLDEN[:6])  # Houston ... Chicago each move down one place
+    assert all(e.rank_cause == AlertRankCause.MIXED for e in moved.values())
+    assert all((e.hubs_joined, e.hubs_left) == ([], ["Minneapolis, MN"]) for e in moved.values())
+
+
+def test_d78_a_hub_above_losing_its_rank_is_not_a_pure_network_change(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "houston", status="archived")  # #1 leaves
+    dallas = fema.attrs[fips(registry, "dallas")]  # #5 becomes insufficient data (no rank) in the same check
+    dallas["TRND_EALR"], dallas["TRND_ALRB"] = "Insufficient Data", None
+    events = by_hub(check(c).events)
+    assert events["dallas"].rank_cause is None  # its own status changed
+    chicago = events["chicago"]  # #6 -> #4: moved by Houston leaving AND by Dallas losing its rank
+    assert chicago.changes == [AlertChange.RANK] and chicago.rank_cause == AlertRankCause.MIXED
+    assert events["miami"].rank_cause == AlertRankCause.HUB_SET  # #2 -> #1: only Houston leaving moved it
+
+
+def test_d78_old_stored_events_without_a_cause_still_load(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    set_status(registry, "minneapolis", status="archived")
+    (stored, *_) = check(c).events
+    legacy = json.loads(stored.model_dump_json())
+    for key in ("rank_cause", "hubs_joined", "hubs_left"):
+        legacy.pop(key)
+    event = type(stored).model_validate(legacy)  # events stored before D78
+    assert (event.rank_cause, event.hubs_joined, event.hubs_left) == (None, [], [])
 
 
 # --------------------------------------------------------------------------- missing data and failures

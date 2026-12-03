@@ -41,10 +41,16 @@ test('J3: Denver snowfall 2025, then 2024, then the last five years as a line ch
   await expect(five.answer).toContainText('descriptive only, not an established trend')
   const limitations = await openSection(five.answer, /^Limitations/)
   await expect(limitations).toContainText('descriptive only, not statistically established trends')
-  const table = await readTable(five.answer.getByRole('table'))
-  const period = table.headers.indexOf('Period')
-  expect(table.rows.map((r) => r[period])).toEqual(['2021', '2022', '2023', '2024', '2025'])
-  const value = (year: string) => table.rows.find((r) => r[period] === year)?.at(-1)
+  // D74 U18: a yearly series with one metric is a pivoted table: one row per hub, one column per year,
+  // the metric and unit in the caption; the cells are the same formatted values.
+  const shown = five.answer.getByRole('table')
+  await expect(shown.locator('caption')).toContainText('Snow-day share')
+  const table = await readTable(shown)
+  expect(table.headers).toEqual(['Hub', '2021', '2022', '2023', '2024', '2025'])
+  expect(table.rows).toHaveLength(1)
+  const denver = table.rows[0]
+  expect(denver[0]).toBe('Denver, CO')
+  const value = (year: string) => denver[table.headers.indexOf(year)]
   expect(value('2024')).toBe('7.92')
   expect(value('2025')).toBe('9.32')
 })

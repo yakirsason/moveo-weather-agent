@@ -100,6 +100,20 @@
             "title": "Hub Name",
             "type": "string"
           },
+          "hubs_joined": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hubs Joined",
+            "type": "array"
+          },
+          "hubs_left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hubs Left",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -115,6 +129,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AlertHubState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rank_cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertRankCause"
               },
               {
                 "type": "null"
@@ -299,6 +323,16 @@
         "title": "AlertMetricView",
         "type": "object"
       },
+      "AlertRankCause": {
+        "description": "[M12f, D78] Why a hub's rank moved while its own value and status did not (set on `rank` alerts only).\nDerived from the two snapshots; the detection of the change itself is unchanged.",
+        "enum": [
+          "hub_set",
+          "other_hubs",
+          "mixed"
+        ],
+        "title": "AlertRankCause",
+        "type": "string"
+      },
       "AlertRule": {
         "additionalProperties": false,
         "description": "One rule from `backend/alerts.json`, validated against the Metric Registry at startup.",
@@ -310,6 +344,18 @@
             "minItems": 1,
             "title": "Conditions",
             "type": "array"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "hub_ids": {
             "anyOf": [
@@ -1562,6 +1608,137 @@
           }
         },
         "title": "PeriodSpec",
+        "type": "object"
+      },
+      "ProgressStep": {
+        "description": "[M12, D74 U21] One step the running run has recorded so far (a run_events row). What happened, never\na result: no model text, no values, no error or repair text.",
+        "properties": {
+          "arguments": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arguments"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventKind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EventStatus"
+          },
+          "tool_calls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          },
+          "wrote_answer": {
+            "default": false,
+            "title": "Wrote Answer",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seq",
+          "kind",
+          "status"
+        ],
+        "title": "ProgressStep",
+        "type": "object"
+      },
+      "ProgressView": {
+        "description": "[M12, D74 U21] `GET /api/conversations/{id}/progress`: the conversation's running run so far, for the\nUI to poll while `POST \u2026/messages` is pending. `running` false (and no steps) when nothing runs.",
+        "properties": {
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "hub_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Hub Names",
+            "type": "object"
+          },
+          "metric_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Metric Labels",
+            "type": "object"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "title": "ProgressView",
         "type": "object"
       },
       "RankAmongHubs": {
@@ -3207,6 +3384,46 @@
           }
         },
         "summary": "Post Message"
+      }
+    },
+    "/api/conversations/{conversation_id}/progress": {
+      "get": {
+        "description": "[M12, D74 U21] The steps the conversation's running run has recorded so far, polled by the UI while\n`POST \u2026/messages` is pending. Read-only: it never changes or streams the run, and carries no model\ntext or result values.",
+        "operationId": "get_progress_api_conversations__conversation_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Progress"
       }
     },
     "/api/health": {

@@ -133,6 +133,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{conversation_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Progress
+         * @description [M12, D74 U21] The steps the conversation's running run has recorded so far, polled by the UI while
+         *     `POST …/messages` is pending. Read-only: it never changes or streams the run, and carries no model
+         *     text or result values.
+         */
+        get: operations["get_progress_api_conversations__conversation_id__progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -306,12 +328,17 @@ export interface components {
             hub_id: string;
             /** Hub Name */
             hub_name: string;
+            /** Hubs Joined */
+            hubs_joined?: string[];
+            /** Hubs Left */
+            hubs_left?: string[];
             /** Id */
             id: string;
             /** Message */
             message: string;
             metric: components["schemas"]["AlertMetricView"];
             previous?: components["schemas"]["AlertHubState"] | null;
+            rank_cause?: components["schemas"]["AlertRankCause"] | null;
             /** Rule Id */
             rule_id: string;
             /** Rule Label */
@@ -371,12 +398,21 @@ export interface components {
             unit: string;
         };
         /**
+         * AlertRankCause
+         * @description [M12f, D78] Why a hub's rank moved while its own value and status did not (set on `rank` alerts only).
+         *     Derived from the two snapshots; the detection of the change itself is unchanged.
+         * @enum {string}
+         */
+        AlertRankCause: "hub_set" | "other_hubs" | "mixed";
+        /**
          * AlertRule
          * @description One rule from `backend/alerts.json`, validated against the Metric Registry at startup.
          */
         AlertRule: {
             /** Conditions */
             conditions?: components["schemas"]["AlertCondition"][];
+            /** Description */
+            description?: string | null;
             /**
              * Hub Ids
              * @description Hubs to watch; omit for every active hub
@@ -851,6 +887,55 @@ export interface components {
              * @description Inclusive start date (with 'end'), e.g. 2024-01-01
              */
             start?: string | null;
+        };
+        /**
+         * ProgressStep
+         * @description [M12, D74 U21] One step the running run has recorded so far (a run_events row). What happened, never
+         *     a result: no model text, no values, no error or repair text.
+         */
+        ProgressStep: {
+            /** Arguments */
+            arguments?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            kind: components["schemas"]["EventKind"];
+            /** Name */
+            name?: string | null;
+            /** Seq */
+            seq: number;
+            /** Sources */
+            sources?: string[];
+            status: components["schemas"]["EventStatus"];
+            /** Tool Calls */
+            tool_calls?: string[];
+            /**
+             * Wrote Answer
+             * @default false
+             */
+            wrote_answer: boolean;
+        };
+        /**
+         * ProgressView
+         * @description [M12, D74 U21] `GET /api/conversations/{id}/progress`: the conversation's running run so far, for the
+         *     UI to poll while `POST …/messages` is pending. `running` false (and no steps) when nothing runs.
+         */
+        ProgressView: {
+            /** Elapsed Ms */
+            elapsed_ms?: number | null;
+            /** Hub Names */
+            hub_names?: {
+                [key: string]: string;
+            };
+            /** Metric Labels */
+            metric_labels?: {
+                [key: string]: string;
+            };
+            /** Run Id */
+            run_id?: string | null;
+            /** Running */
+            running: boolean;
+            /** Steps */
+            steps?: components["schemas"]["ProgressStep"][];
         };
         /**
          * RankAmongHubs
@@ -1542,6 +1627,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_progress_api_conversations__conversation_id__progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressView"];
                 };
             };
             /** @description Validation Error */

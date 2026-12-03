@@ -218,6 +218,19 @@ def get_run(db_path: Path, run_id: str) -> sqlite3.Row | None:
         return conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
 
 
+def running_run(db_path: Path, conversation_id: str) -> tuple[bool, tuple[str, str] | None]:
+    """[M12, D74 U21] (conversation exists, its latest still-running run's id and started_at). One
+    read-only statement, scoped to this conversation."""
+    with connect(db_path) as conn:
+        exists, run_id, started_at = conn.execute(
+            "SELECT (SELECT COUNT(*) FROM conversations WHERE id = ?), r.id, r.started_at FROM (SELECT 1)"
+            " LEFT JOIN (SELECT id, started_at FROM runs WHERE conversation_id = ? AND status = 'running'"
+            " ORDER BY seq DESC LIMIT 1) AS r",
+            (conversation_id, conversation_id),
+        ).fetchone()
+    return bool(exists), (run_id, started_at) if run_id else None
+
+
 def load_history(db_path: Path, conversation_id: str, max_runs: int = 20) -> list[str]:
     """Model-message JSON of earlier runs (oldest first), one query."""
     return [h.messages_json for h in load_history_runs(db_path, conversation_id, max_runs)]

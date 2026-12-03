@@ -32,7 +32,10 @@ test('J7b: restore an archived hub from the Hubs view', async ({ page, request }
   await page.getByRole('checkbox', { name: 'Show archived' }).check()
   const row = table.getByRole('row').filter({ hasText: HUB_NAME })
   await expect(row).toContainText('Archived')
-  await row.getByRole('button', { name: 'Restore' }).click()
+  // M12e (D77): row actions live in the "⋯" menu; an archived hub offers only Restore.
+  await row.getByRole('button', { name: `Actions for ${HUB_NAME}` }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Restore'])
+  await page.getByRole('menuitem', { name: 'Restore' }).click()
 
   // Inline confirmation (same pattern as Archive).
   await expect(page.getByText(/Its FEMA record and weather data are checked again/)).toBeVisible()
@@ -52,5 +55,8 @@ test('J7b: restore an archived hub from the Hubs view', async ({ page, request }
   ).toBeVisible()
   await expect(row).not.toContainText('Archived')
   await expect(row).toHaveClass(/bg-accent-soft/) // the restored row is highlighted
-  await expect(row.getByRole('button', { name: 'Archive' })).toBeVisible()
+  await row.getByRole('button', { name: `Actions for ${HUB_NAME}` }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Rename', 'Relocate', 'Archive'])
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 })

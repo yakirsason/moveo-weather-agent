@@ -1,7 +1,7 @@
 // J11 Mobile and layout (M12, D74): on a phone (390 px, touch) every form field is at least 16 px (no iOS
-// focus zoom), nothing scrolls sideways, and the Hubs actions (Rename, Relocate, Archive) and the rename field
-// are on screen and usable; at 768 and 1440 px the welcome hub names and the Hubs table fit without
-// truncation or a sideways scrollbar. The open conversation is marked only on the Analyst view, and
+// focus zoom), nothing scrolls sideways, and the Hubs action menus (M12e: Rename, Relocate, Archive under
+// "⋯") and the rename field are on screen and usable; at 768 and 1440 px the welcome hub names and the Hubs
+// table fit without truncation or a sideways scrollbar. The open conversation is marked only on the Analyst view, and
 // "New analysis" puts the cursor in the question box.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { ask, GOLDEN_ORDER, nav, openAnalyst, showView } from './support.ts'
@@ -82,6 +82,11 @@ test.describe('phone (390 px, touch)', () => {
     await openAnalyst(page)
     await expectNoSidewaysScroll(page)
     await expectFieldsAtLeast16px(page, ['Question'])
+    // D74 U16: the network card is compact, at most about a third of the phone screen.
+    const network = page
+      .getByRole('heading', { name: 'Your distribution network' })
+      .locator('xpath=ancestor::div[contains(@class, "rounded-panel")][1]')
+    expect((await network.boundingBox())!.height).toBeLessThanOrEqual(844 / 3)
     const answer = await ask(page, 'Which distribution hubs are most at risk?')
     await expect(answer.answer.getByRole('table')).toBeVisible()
     await expectNoSidewaysScroll(page)
@@ -103,16 +108,16 @@ test.describe('phone (390 px, touch)', () => {
     for (const name of GOLDEN_ORDER) {
       const row = table.getByRole('row').filter({ hasText: name })
       await expectNotTruncated(row.getByText(name, { exact: true }))
-      for (const action of ['Rename', 'Relocate', 'Archive']) {
-        const button = row.getByRole('button', { name: action })
-        await expect(button).toBeVisible()
-        await expectWithinWidth(page, button)
-      }
+      // M12e (D77): the actions are in one "⋯" menu per row.
+      const menu = row.getByRole('button', { name: `Actions for ${name}` })
+      await expect(menu).toBeVisible()
+      await expectWithinWidth(page, menu)
     }
 
     // The rename field is on screen, 16 px, and takes typing; Cancel leaves the hub unchanged.
     const dallas = table.getByRole('row').filter({ hasText: 'Dallas, TX' })
-    await dallas.getByRole('button', { name: 'Rename' }).click()
+    await dallas.getByRole('button', { name: 'Actions for Dallas, TX' }).click()
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
     const field = page.getByRole('textbox', { name: 'New hub name' })
     await expect(field).toBeFocused()
     await expectWithinWidth(page, field)
@@ -128,7 +133,7 @@ test.describe('phone (390 px, touch)', () => {
     await page.getByRole('button', { name: 'Add hub' }).click()
     await expectFieldsAtLeast16px(page, ['Location search', 'checkbox'])
     await expectNoSidewaysScroll(page)
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Close' }).click()
 
     // Archived hubs: Restore is reachable too.
     await page.getByRole('checkbox', { name: 'Show archived' }).check()
@@ -161,6 +166,22 @@ test.describe('phone (390 px, touch)', () => {
     await expect(page.getByRole('textbox', { name: 'Question' })).toHaveAttribute('dir', 'auto')
     // The header pill now names the conversation.
     await expect(menu.locator('xpath=..')).toContainText(hebrew.slice(0, 20))
+    // D74 U22: the pill is centred on the screen and never overlaps the menu button, even with a long title.
+    const pill = page.getByTestId('title-pill')
+    const checkPill = async () => {
+      // Polled: after the drawer closes the header slides back with the workspace.
+      await expect
+        .poll(async () => {
+          const box = (await pill.boundingBox())!
+          return Math.abs(box.x + box.width / 2 - 195)
+        })
+        .toBeLessThanOrEqual(4)
+      const p = (await pill.boundingBox())!
+      const button = (await menu.boundingBox())!
+      expect(p.x).toBeGreaterThanOrEqual(button.x + button.width + 4)
+      expect(p.x + p.width).toBeLessThanOrEqual(390 - 12)
+    }
+    await checkPill()
 
     // Push drawer: the workspace slides right and stays partly visible; its edge closes the drawer.
     await expect(nav(page)).toHaveCount(0) // closed: hidden from assistive technology
@@ -176,6 +197,12 @@ test.describe('phone (390 px, touch)', () => {
     await expect(nav(page)).toHaveCount(0)
     await expect.poll(async () => (await main.boundingBox())!.x).toBe(0)
     await expect(menu).toBeFocused() // focus returns to the menu button
+
+    // Last (it edits the text in place): a title far longer than the screen: the pill stops at its maximum width and the subtitle truncates.
+    const subtitle = pill.locator('p').nth(1)
+    await subtitle.evaluate((e) => (e.textContent = 'A very long conversation title '.repeat(4)))
+    await checkPill()
+    expect(await subtitle.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
   })
 })
 
@@ -199,9 +226,7 @@ for (const width of [768, 1440]) {
     for (const name of GOLDEN_ORDER) {
       const row = table.getByRole('row').filter({ hasText: name })
       await expectNotTruncated(row.getByText(name, { exact: true }))
-      for (const action of ['Rename', 'Relocate', 'Archive']) {
-        await expectWithinWidth(page, row.getByRole('button', { name: action }))
-      }
+      await expectWithinWidth(page, row.getByRole('button', { name: `Actions for ${name}` }))
     }
   })
 }
@@ -226,6 +251,10 @@ test('J11c: the open conversation is marked only on the Analyst view; New analys
   await showView(page, 'Analyst')
   await expect(current).toHaveCount(1)
 
+  // D74 U15: clickable things show the hand cursor; a disabled one shows "not allowed".
+  const cursor = (l: Locator) => l.evaluate((e) => getComputedStyle(e).cursor)
+  expect(await cursor(nav(page).getByRole('button', { name: 'New analysis' }))).toBe('pointer')
+  expect(await cursor(page.getByRole('button', { name: 'Ask', exact: true }))).toBe('not-allowed')
   await nav(page).getByRole('button', { name: 'New analysis' }).click()
   await expect(page.getByRole('heading', { name: 'Your distribution network' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Question' })).toBeFocused()
