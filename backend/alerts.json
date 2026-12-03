@@ -11,7 +11,7 @@
     {
       "id": "freezing_days_90d",
       "label": "Freezing days, last 90 days, all active hubs",
-      "description": "Days in the last 90 with a modelled minimum below 0 °C (ERA5 history). Frost and ice slow yard, dock and road operations.",
+      "description": "The number of days with a minimum temperature below 0 °C in the rolling last 90 days (ERA5 modelled history). Frost and ice slow yard, dock and road operations.",
       "metric": {
         "metric_id": "freezing_days",
         "period": { "relative": "last_n_days", "n": 90 }

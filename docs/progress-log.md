@@ -807,3 +807,11 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Checks:** `python scripts/check.py` all passed (full mode, 1002 pytest, npm test 87); E2E 31/31 (ports 8211/5371).
 - **Screenshots:** 390 and 1440 px in the session scratchpad `m12g-numbers/` (Midwest winter ranking and comparison table, ranking by building loss, Houston breakdown chart and table).
 - **Status:** committed on `m12g-number-display`, not merged.
+
+## 2026-12-03 M12h Alerts page refinement (D80) on `m12h-alerts-refine`
+- **Scope:** the owner's request that the deployed Alerts page is still too technical and repetitive. Frontend only plus the freezing-days rule description; `backend/app/alerts.py` (detection, thresholds, snapshots, history), contracts and calculations unchanged; no dependency, credential or model call ($0).
+- **Changes:** separate sections per check (risk and exposure, rankings, data coverage, network activity); all alerts caused by one hub addition or removal form ONE expandable network event (every alert inside, per rule); explanations in words instead of "The value changed" (direction, period for rolling rules, day difference for day counts, $ per $1M for loss); coverage stated once above the ranking with the days missing (chips only for hubs that differ; page-level partial-data note removed); compact in-cell bars with exact values, ties keep their rank; status strip (Status, Last check, Checks: Manual, no schedule exists); check time stated once; rankings stay collapsed.
+- **Older events** (before D78) still group their joined/left alerts; their rank moves stay ranking changes without a causal claim.
+- **Tests:** `alerts.test.ts` rewritten and extended (19 tests); J10a–c updated, J10d (owner's Chico check at 1280 px) and J10d-m (390 px) added.
+- **Screenshots:** 390 and 1280 px in the session scratchpad `m12h/`.
+- **Status:** committed on `m12h-alerts-refine`, not merged.

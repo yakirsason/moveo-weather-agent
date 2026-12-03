@@ -1,70 +1,80 @@
-// Alerts (D70, bonus A1; M12f UX, D78; architecture §9.6). Deterministic rule checks from backend/alerts.json:
-// one metric over a set of hubs per rule (never a merged score, D8), recomputed by the engine with no AI model.
+// Alerts (D70, bonus A1; M12f UX, D78; M12h refinement, D80; architecture §9.6). Deterministic rule checks
+// from backend/alerts.json: one metric over a set of hubs per rule (never a merged score, D8), recomputed by
+// the engine with no AI model.
 //
 // Layout (dashboard-design "monitor" order: overview -> what needs attention -> closer look -> act):
-//   header      title, one line of purpose, the monitoring mode (manual) and the one action, Check now
-//   summary     monitored hubs · rules · new alerts · last checked (counts of what the API returns)
-//   headline    what the latest check found (Monitoring started / No changes / N changes / Not compared),
-//               then notes for rules not compared or failed and for partial data
-//   changes     the latest check's changes first (risk, data, ranking, network, hub), each with hub, metric,
-//               before -> after and a plain reason; earlier changes behind a disclosure (nothing dropped)
-//   rules       one panel per rule: what it watches and why, its status, problems in plain words, the
-//               partial-data note, and its current ranking collapsed by default
-// The page logic (states, counts, kinds, wording) lives in src/alerts.ts and is unit-tested there.
-// Numbers: every value is a Cell from the backend snapshot, formatted only by format.ts (CellText); missing
-// data is a status chip, never 0 (D10). Ranks and coverage counts are copied as stored.
+//   header      title, one line of purpose and the one action, Check now
+//   status      monitoring status · last check · how checks run (manual: no schedule exists in this app)
+//   headline    what the latest check found, then notes for rules not compared or failed
+//   changes     the latest check with changes, in separate sections: risk and exposure, rankings, data
+//               coverage, network activity. All alerts caused by one hub addition or removal are ONE network
+//               event that opens to every alert inside; earlier checks behind a disclosure (nothing dropped)
+//   rules       one panel per rule: what it watches, its status, problems in plain words, the coverage stated
+//               once above the ranking, and the ranking (compact bars + exact values) collapsed by default
+// The page logic (states, counts, kinds, grouping, wording, coverage) lives in src/alerts.ts, unit-tested.
+// Numbers: every value is a Cell from the backend snapshot, formatted only by format.ts (CellText,
+// formatCell); missing data is a status chip, never 0 and never a bar (D10). Ranks and coverage counts are
+// copied as stored.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   BellRing,
   ChevronRight,
   CircleAlert,
   CircleCheck,
-  Clock,
   Hand,
   Info,
-  ListChecks,
   RefreshCw,
   TriangleAlert,
-  Warehouse,
   type LucideIcon,
 } from 'lucide-react'
 import {
   api,
   isNetworkError,
   type AlertEvent,
-  type AlertHubState,
   type AlertMetricView,
   type AlertRuleStatus,
   type AlertsView as AlertsData,
 } from '../api/client'
 import {
-  byKind,
+  byCheck,
   changeKind,
+  changeSections,
   checkFailed,
-  coverageNote,
+  checkTime,
+  COVERAGE_RULE,
+  COVERAGE_WHY,
+  coverageSummary,
   explain,
+  groupLine,
   headline,
   isFromLastCheck,
   KIND_HINT,
-  KIND_LABEL,
+  kindLabel,
+  monitoringStatus,
   MONITORING_MODE,
   notes,
   overview,
+  rankingRows,
   rankPlace,
   ruleChip,
   ruleProblem,
+  SECTION_TITLE,
   showsRank,
   showsValue,
+  spec,
+  unitFor,
   type Banner as BannerData,
+  type ChangeItem,
   type ChangeKind,
+  type CoverageSummary,
+  type NetworkGroup,
   type Overview,
   type Tone,
 } from '../alerts'
 import { Icon } from '../components/Icon'
 import { CellText } from '../components/StatusBadge'
 import { dateRange, metricLabel } from '../display'
-import type { NumberSpec } from '../format'
-import { activityLabel, activityTitle } from '../time'
+import { activityTitle } from '../time'
 
 const PRIMARY =
   'inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-body font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40'
@@ -79,6 +89,22 @@ const TONE: Record<Tone, string> = {
   danger: 'bg-danger-soft text-danger ring-danger/25',
 }
 
+const TONE_TEXT: Record<Tone, string> = {
+  neutral: 'text-ink',
+  accent: 'text-accent',
+  ok: 'text-ok',
+  warn: 'text-warn',
+  danger: 'text-danger',
+}
+
+const TONE_DOT: Record<Tone, string> = {
+  neutral: 'bg-faint',
+  accent: 'bg-accent',
+  ok: 'bg-ok',
+  warn: 'bg-warn',
+  danger: 'bg-danger',
+}
+
 const TONE_ICON: Record<Tone, LucideIcon> = {
   neutral: Info,
   accent: BellRing,
@@ -87,8 +113,8 @@ const TONE_ICON: Record<Tone, LucideIcon> = {
   danger: CircleAlert,
 }
 
-// A risk change is what the reader acts on (accent); data changes are data-quality notes (warn); ranking,
-// network and hub updates are neutral facts. Warm hues never decorate.
+// A risk or exposure change is what the reader acts on (accent); data changes are data-quality notes
+// (warn); ranking, network and hub updates are neutral facts. Warm hues never decorate.
 const KIND_TONE: Record<ChangeKind, Tone> = {
   risk: 'accent',
   data: 'warn',
@@ -115,19 +141,24 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-function spec(metric: AlertMetricView): NumberSpec {
-  const { decimals, significant_digits, min_decimals, display_floor } = metric // D79 display rule
-  return { decimals, significant_digits, min_decimals, display_floor }
-}
-
-/** Dimension, metric and unit, effective period and hub scope of the last good check. */
+/** Dimension, unit (unless the name says it), effective period and hub scope of the last good check. */
 function ruleSubtitle(metric: AlertMetricView, status: AlertRuleStatus): string {
   const dimension =
     metric.dimension === 'physical_asset_risk' ? 'Physical asset risk' : 'Disruption exposure'
-  const parts = [dimension, withUnit(metricLabel(metric), metric.unit)]
+  const parts = [dimension]
+  if (!metricLabel(metric).toLowerCase().endsWith(metric.unit.toLowerCase()))
+    parts.push(metric.unit)
   if (metric.period) parts.push(dateRange(metric.period.start, metric.period.end))
   parts.push(status.rule.hub_ids ? `${status.rule.hub_ids.length} listed hubs` : 'all active hubs')
   return parts.join(' · ')
+}
+
+function When({ iso, className }: { iso: string; className?: string }) {
+  return (
+    <time dateTime={iso} title={activityTitle(iso)} className={className}>
+      {checkTime(iso)}
+    </time>
+  )
 }
 
 export function AlertsView() {
@@ -167,32 +198,23 @@ export function AlertsView() {
 
   return (
     <div className="space-y-6 pb-8">
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-title font-semibold text-ink">Alerts</h2>
-            <p className="mt-0.5 text-meta text-muted">
-              Watches your hubs for changes in risk values and rankings, straight from the source
-              data, without the AI model.
-            </p>
-          </div>
-          <button
-            type="button"
-            className={PRIMARY}
-            onClick={() => void runCheck()}
-            disabled={running || !data}
-          >
-            <Icon icon={RefreshCw} className={running ? 'animate-spin' : undefined} />
-            {running ? 'Checking…' : 'Check now'}
-          </button>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-title font-semibold text-ink">Alerts</h2>
+          <p className="mt-0.5 text-meta text-muted">
+            Watches your hubs for changes in risk values and rankings, straight from the source
+            data, without the AI model.
+          </p>
         </div>
-        <p className="flex items-start gap-1.5 text-caption text-muted">
-          <Icon icon={Hand} size={14} className="mt-px" />
-          <span>
-            <span className="font-medium text-ink-2">{MONITORING_MODE.label}.</span>{' '}
-            {MONITORING_MODE.text}
-          </span>
-        </p>
+        <button
+          type="button"
+          className={PRIMARY}
+          onClick={() => void runCheck()}
+          disabled={running || !data}
+        >
+          <Icon icon={RefreshCw} className={running ? 'animate-spin' : undefined} />
+          {running ? 'Checking…' : 'Check now'}
+        </button>
       </header>
 
       {loadError && (
@@ -214,7 +236,7 @@ export function AlertsView() {
 
       {data && o && (
         <>
-          <Summary o={o} />
+          <StatusStrip o={o} />
           <div className="space-y-2">
             {check.state === 'failed' && (
               <Banner banner={checkFailed(check.message, o.lastCheckedAt)} role="alert" />
@@ -231,7 +253,7 @@ export function AlertsView() {
             </p>
           ) : (
             <>
-              <RecentChanges events={data.events ?? []} o={o} />
+              <RecentChanges events={data.events ?? []} rules={data.rules} o={o} />
               <section aria-labelledby="alert-rules" className="space-y-3">
                 <h3 id="alert-rules" className="text-body font-medium text-ink">
                   Monitoring rules
@@ -240,7 +262,8 @@ export function AlertsView() {
                   <RulePanel
                     key={status.rule.id}
                     status={status}
-                    changes={o.newAlerts.filter((e) => e.rule_id === status.rule.id).length}
+                    alerts={o.newAlerts.filter((e) => e.rule_id === status.rule.id).length}
+                    lastCheckedAt={o.lastCheckedAt}
                   />
                 ))}
               </section>
@@ -256,7 +279,7 @@ function Skeleton() {
   return (
     <div className="space-y-3" aria-busy="true">
       <span className="sr-only">Loading alerts…</span>
-      <div className="h-24 rounded-panel bg-subtle" />
+      <div className="h-20 rounded-panel bg-subtle" />
       <div className="h-12 rounded-control bg-subtle" />
       {[0, 1].map((i) => (
         <div key={i} className="h-28 rounded-panel bg-subtle" />
@@ -280,85 +303,76 @@ function Banner({ banner, role }: { banner: BannerData; role?: 'status' | 'alert
   )
 }
 
-// --------------------------------------------------------------------------- summary
+// --------------------------------------------------------------------------- status
 
-function Summary({ o }: { o: Overview }) {
-  const notCompared = o.notCompared.length + o.failed.length
+/** Monitoring status, last check and how checks run, each stated once. */
+function StatusStrip({ o }: { o: Overview }) {
+  const status = monitoringStatus(o)
+  const problems = o.notCompared.length + o.failed.length
   return (
     <dl
       aria-label="Monitoring summary"
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line shadow-panel sm:grid-cols-4"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line shadow-panel sm:grid-cols-3"
     >
-      <Kpi
-        icon={Warehouse}
-        label="Monitored hubs"
-        value={o.monitoredHubs ?? '—'}
-        sub={o.monitoredHubs == null ? 'After the first check' : 'In the current rankings'}
-      />
-      <Kpi
-        icon={ListChecks}
-        label="Active rules"
-        value={o.rules}
-        sub={
-          notCompared > 0 ? (
-            <span className="text-warn">{notCompared} not compared</span>
-          ) : o.lastCheckedAt ? (
-            'All compared'
-          ) : (
-            'Not checked yet'
-          )
-        }
-      />
-      <Kpi
-        icon={BellRing}
-        label="New alerts"
-        value={o.lastCheckedAt ? o.newAlerts.length : '—'}
-        highlight={o.newAlerts.length > 0}
-        sub={o.lastCheckedAt ? 'In the last check' : 'No check yet'}
-      />
-      <Kpi
-        icon={Clock}
-        label="Last checked"
+      <Tile
+        label="Status"
         value={
-          o.lastCheckedAt ? (
-            <time dateTime={o.lastCheckedAt} title={activityTitle(o.lastCheckedAt)}>
-              {activityLabel(o.lastCheckedAt)}
-            </time>
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className={`size-2 rounded-full ${TONE_DOT[status.tone]}`} />
+            <span className={TONE_TEXT[status.tone]}>{status.label}</span>
+          </span>
+        }
+        sub={status.text}
+      />
+      <Tile
+        label="Last check"
+        value={o.lastCheckedAt ? <When iso={o.lastCheckedAt} /> : '—'}
+        sub={
+          !o.lastCheckedAt ? (
+            'Not checked yet'
+          ) : problems > 0 ? (
+            <span className="text-warn">
+              {problems} of {o.rules} rules not compared
+            </span>
           ) : (
-            '—'
+            `All ${o.rules} rules compared`
           )
         }
-        sub={MONITORING_MODE.label}
+      />
+      <Tile
+        label="Checks"
+        className="col-span-2 sm:col-span-1"
+        title={`${MONITORING_MODE.text} ${MONITORING_MODE.detail}`}
+        value={
+          <span className="inline-flex items-center gap-2">
+            <Icon icon={Hand} className="text-muted" />
+            {MONITORING_MODE.label}
+          </span>
+        }
+        sub={MONITORING_MODE.text}
       />
     </dl>
   )
 }
 
-function Kpi({
-  icon,
+function Tile({
   label,
   value,
   sub,
-  highlight = false,
+  className = '',
+  title,
 }: {
-  icon: LucideIcon
   label: string
   value: ReactNode
   sub: ReactNode
-  highlight?: boolean
+  className?: string
+  title?: string
 }) {
   return (
-    <div className="min-w-0 bg-surface px-4 py-3">
-      <dt className="flex items-center gap-1.5 text-caption text-muted">
-        <Icon icon={icon} size={14} />
-        {label}
-      </dt>
-      <dd
-        className={`mt-1 text-figure font-medium tabular-nums ${highlight ? 'text-accent' : 'text-ink'}`}
-      >
-        {value}
-      </dd>
-      <dd className="truncate text-caption text-muted">{sub}</dd>
+    <div className={`min-w-0 bg-surface px-4 py-3 ${className}`} title={title}>
+      <dt className="text-caption text-muted">{label}</dt>
+      <dd className="mt-0.5 text-body font-semibold text-ink tabular-nums">{value}</dd>
+      <dd className="mt-0.5 text-caption text-muted">{sub}</dd>
     </div>
   )
 }
@@ -366,41 +380,58 @@ function Kpi({
 // --------------------------------------------------------------------------- recent changes
 
 const SUMMARY =
-  'group/summary flex cursor-pointer items-center gap-1.5 px-4 py-2.5 text-meta text-ink-2 hover:text-ink focus-visible:-outline-offset-2'
+  'flex cursor-pointer items-center gap-1.5 px-4 py-2.5 text-meta text-ink-2 hover:text-ink focus-visible:-outline-offset-2'
 
-/** The disclosure chevron of a <details> summary (turns when open), as in the answer's Sources. */
-function Chevron() {
+/** The disclosure chevron of a <details> summary (turns when open). Two group names, because a network
+ * event (group/event) can sit inside the earlier-changes disclosure (group/details). */
+function Chevron({ group = 'details' }: { group?: 'details' | 'event' }) {
   return (
     <Icon
       icon={ChevronRight}
       size={14}
-      className="transition-transform group-open/details:rotate-90"
+      className={`transition-transform ${
+        group === 'event' ? 'group-open/event:rotate-90' : 'group-open/details:rotate-90'
+      }`}
     />
   )
 }
 
-function RecentChanges({ events, o }: { events: AlertEvent[]; o: Overview }) {
-  // Events arrive newest check first. The most recent check with changes is shown in full (risk changes
-  // first); older checks sit behind a disclosure with their count, so nothing is dropped silently.
-  const latestAt = events[0]?.checked_at
-  const latest = byKind(events.filter((e) => e.checked_at === latestAt))
-  const earlier = events.filter((e) => e.checked_at !== latestAt)
+function RecentChanges({
+  events,
+  rules,
+  o,
+}: {
+  events: AlertEvent[]
+  rules: AlertRuleStatus[]
+  o: Overview
+}) {
+  // Events arrive newest check first. The most recent check with changes is shown in full, in sections;
+  // older checks sit behind a disclosure with their count, so nothing is dropped silently.
+  const [latest, ...earlier] = byCheck(events)
+  const isNew = latest ? isFromLastCheck(latest.events[0], o.lastCheckedAt) : false
+  const earlierCount = earlier.reduce(
+    (n, c) => n + changeSections(c.events).flatMap((s) => s.items).length,
+    0,
+  )
   return (
     <section aria-labelledby="recent-changes" className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h3 id="recent-changes" className="text-body font-medium text-ink">
           Recent changes
         </h3>
-        {latest.length > 0 && latestAt && !isFromLastCheck(latest[0], o.lastCheckedAt) && (
+        {latest && (
           <p className="text-caption text-muted">
-            From an earlier check,{' '}
-            <time dateTime={latestAt} title={activityTitle(latestAt)}>
-              {activityLabel(latestAt)}
-            </time>
+            {isNew ? (
+              'From the last check'
+            ) : (
+              <>
+                From an earlier check, <When iso={latest.checkedAt} />
+              </>
+            )}
           </p>
         )}
       </div>
-      {latest.length === 0 ? (
+      {!latest ? (
         <p className="rounded-panel border border-dashed border-line-strong px-4 py-5 text-center text-meta text-muted">
           {o.state === 'not_started' || o.state === 'baseline'
             ? 'Changes will be listed here after the next check.'
@@ -408,26 +439,25 @@ function RecentChanges({ events, o }: { events: AlertEvent[]; o: Overview }) {
         </p>
       ) : (
         <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
-          <ul aria-label="Changes in the latest check with changes">
-            {latest.map((event) => (
-              <ChangeRow
-                key={event.id}
-                event={event}
-                isNew={isFromLastCheck(event, o.lastCheckedAt)}
-              />
-            ))}
-          </ul>
+          <div data-check="latest">
+            <CheckChanges events={latest.events} rules={rules} isNew={isNew} />
+          </div>
           {earlier.length > 0 && (
             <details className="group/details border-t border-line">
               <summary className={SUMMARY}>
                 <Chevron />
-                {earlier.length} earlier {earlier.length === 1 ? 'change' : 'changes'}
+                {earlierCount} earlier {earlierCount === 1 ? 'change' : 'changes'}
               </summary>
-              <ul aria-label="Earlier changes" className="border-t border-line/70">
-                {earlier.map((event) => (
-                  <ChangeRow key={event.id} event={event} isNew={false} />
+              <div className="border-t border-line/70 bg-page/60">
+                {earlier.map((c) => (
+                  <div key={c.checkedAt} className="border-t border-line/70 first:border-t-0">
+                    <p className="px-4 pt-2.5 text-caption font-medium text-muted">
+                      Check of <When iso={c.checkedAt} />
+                    </p>
+                    <CheckChanges events={c.events} rules={rules} isNew={false} />
+                  </div>
                 ))}
-              </ul>
+              </div>
             </details>
           )}
         </div>
@@ -436,7 +466,73 @@ function RecentChanges({ events, o }: { events: AlertEvent[]; o: Overview }) {
   )
 }
 
-function ChangeRow({ event, isNew }: { event: AlertEvent; isNew: boolean }) {
+/** One check's alerts in sections: risk and exposure, rankings, data coverage, network activity. */
+function CheckChanges({
+  events,
+  rules,
+  isNew,
+}: {
+  events: AlertEvent[]
+  rules: AlertRuleStatus[]
+  isNew: boolean
+}) {
+  return (
+    <div className="divide-y divide-line/70">
+      {changeSections(events).map((section) => (
+        <div key={section.id} className="py-1">
+          <h4 className="px-4 pt-2 pb-0.5 text-caption font-medium text-muted">
+            {SECTION_TITLE[section.id]}{' '}
+            <span className="font-normal text-faint tabular-nums">{section.items.length}</span>
+          </h4>
+          <ul aria-label={SECTION_TITLE[section.id]} data-section={section.id}>
+            {section.items.map((item) => (
+              <Item key={itemKey(item)} item={item} rules={rules} isNew={isNew} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function itemKey(item: ChangeItem): string {
+  return item.type === 'network' ? `network-${item.group.events[0].id}` : item.event.id
+}
+
+function Item({
+  item,
+  rules,
+  isNew,
+}: {
+  item: ChangeItem
+  rules: AlertRuleStatus[]
+  isNew: boolean
+}) {
+  if (item.type === 'network') return <NetworkRow group={item.group} isNew={isNew} />
+  const rule = rules.find((r) => r.rule.id === item.event.rule_id)?.rule
+  return <ChangeRow event={item.event} rule={rule} isNew={isNew} />
+}
+
+function KindChip({ kind, metric }: { kind: ChangeKind; metric?: AlertMetricView }) {
+  return (
+    <span
+      title={KIND_HINT[kind]}
+      className={`shrink-0 rounded-chip px-2 py-px text-caption ring-1 ring-inset ${TONE[KIND_TONE[kind]]}`}
+    >
+      {kindLabel(kind, metric)}
+    </span>
+  )
+}
+
+function ChangeRow({
+  event,
+  rule,
+  isNew,
+}: {
+  event: AlertEvent
+  rule: AlertRuleStatus['rule'] | undefined
+  isNew: boolean
+}) {
   const kind = changeKind(event)
   const s = spec(event.metric)
   const prev = event.previous ?? null
@@ -444,29 +540,19 @@ function ChangeRow({ event, isNew }: { event: AlertEvent; isNew: boolean }) {
   return (
     <li
       title={tooltip(event.message)}
+      data-alert={event.id}
       data-new={isNew ? 'true' : undefined}
       data-kind={kind}
-      className="grid gap-x-6 gap-y-2 border-t border-line/60 px-4 py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_auto]"
+      className="grid gap-x-6 gap-y-1.5 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]"
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            title={KIND_HINT[kind]}
-            className={`rounded-chip px-2 py-px text-caption ring-1 ring-inset ${TONE[KIND_TONE[kind]]}`}
-          >
-            {KIND_LABEL[kind]}
-          </span>
+          <KindChip kind={kind} metric={event.metric} />
           <span className="font-medium text-ink" data-hub>
             {event.hub_name}
           </span>
-          {isNew && (
-            <span className="inline-flex items-center gap-1 text-caption font-medium text-accent">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-              New
-            </span>
-          )}
         </div>
-        <p className="mt-1 text-meta text-ink-2">{explain(event)}</p>
+        <p className="mt-1 text-meta text-ink-2">{explain(event, rule)}</p>
       </div>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:flex-col sm:items-end sm:text-right">
         <span className="text-caption text-muted">{metricLabel(event.metric)}</span>
@@ -475,7 +561,9 @@ function ChangeRow({ event, isNew }: { event: AlertEvent; isNew: boolean }) {
             {prev && <CellText cell={prev.cell} spec={s} coverage={false} />}
             {prev && cur && <Arrow />}
             {cur && <CellText cell={cur.cell} spec={s} coverage={false} />}
-            <span className="ml-1 text-caption text-muted">{event.metric.unit}</span>
+            <span className="ml-1 text-caption text-muted">
+              {unitFor(cur ?? prev, event.metric)}
+            </span>
           </span>
         )}
         {showsRank(event) && prev && cur && (
@@ -489,14 +577,76 @@ function ChangeRow({ event, isNew }: { event: AlertEvent; isNew: boolean }) {
             {cur.cell.coverage.valid_days}/{cur.cell.coverage.expected_days} days
           </span>
         )}
-        <time
-          dateTime={event.checked_at}
-          title={activityTitle(event.checked_at)}
-          className="text-caption tabular-nums text-muted"
-        >
-          {activityLabel(event.checked_at)}
-        </time>
       </div>
+    </li>
+  )
+}
+
+/** One hub addition or removal: a single row that opens to every alert it caused, per rule. */
+function NetworkRow({ group, isNew }: { group: NetworkGroup; isNew: boolean }) {
+  return (
+    <li data-kind="network" data-network>
+      <details className="group/event">
+        <summary className="flex cursor-pointer items-start gap-2 px-4 py-2.5 focus-visible:-outline-offset-2">
+          <span className="mt-1 text-muted">
+            <Chevron group="event" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <KindChip kind="network" />
+              <span className="font-medium text-ink" data-title>
+                {group.title}
+              </span>
+            </span>
+            <span className="mt-1 block text-meta text-ink-2" data-summary>
+              {group.summary}. Values did not change.{' '}
+              <span className="text-muted group-open/event:hidden">
+                Show {group.events.length} {group.events.length === 1 ? 'alert' : 'alerts'}
+              </span>
+            </span>
+          </span>
+        </summary>
+        <div className="space-y-2 px-4 pb-3 sm:pl-10">
+          {group.byRule.map((r) => (
+            <div key={r.ruleId}>
+              <p className="text-caption font-medium text-muted">{r.ruleLabel}</p>
+              <ul
+                aria-label={r.ruleLabel}
+                className="mt-1 divide-y divide-line/60 rounded-control border border-line/70"
+              >
+                {r.events.map((e) => (
+                  <GroupLine key={e.id} event={e} isNew={isNew} />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
+    </li>
+  )
+}
+
+function GroupLine({ event, isNew }: { event: AlertEvent; isNew: boolean }) {
+  const state = event.current ?? event.previous
+  return (
+    <li
+      title={tooltip(event.message)}
+      data-alert={event.id}
+      data-new={isNew ? 'true' : undefined}
+      className="flex items-baseline justify-between gap-x-3 px-3 py-1.5 text-meta"
+    >
+      <span className="min-w-0">
+        <span className="font-medium text-ink" data-hub>
+          {event.hub_name}
+        </span>{' '}
+        <span className="text-ink-2">{groupLine(event)}</span>
+      </span>
+      {state && (
+        <span className="shrink-0 text-right tabular-nums text-ink-2">
+          <CellText cell={state.cell} spec={spec(event.metric)} coverage={false} />
+          <span className="ml-1 text-caption text-muted">{unitFor(state, event.metric)}</span>
+        </span>
+      )}
     </li>
   )
 }
@@ -511,11 +661,20 @@ function Arrow() {
 
 // --------------------------------------------------------------------------- rules
 
-function RulePanel({ status, changes }: { status: AlertRuleStatus; changes: number }) {
-  const chip = ruleChip(status, changes)
+function RulePanel({
+  status,
+  alerts,
+  lastCheckedAt,
+}: {
+  status: AlertRuleStatus
+  alerts: number
+  /** The page's last check: a rule checked then does not repeat the time. */
+  lastCheckedAt: string | null
+}) {
+  const chip = ruleChip(status, alerts)
   const hubs = status.hubs ?? []
   const problem = ruleProblem(status)
-  const coverage = coverageNote(hubs)
+  const coverage = coverageSummary(hubs)
   const headingId = `alert-rule-${status.rule.id}`
   return (
     <section
@@ -531,14 +690,8 @@ function RulePanel({ status, changes }: { status: AlertRuleStatus; changes: numb
             <span className={`rounded-chip px-2 py-px ring-1 ring-inset ${TONE[chip.tone]}`}>
               {chip.text}
             </span>
-            {status.last_checked_at && (
-              <time
-                dateTime={status.last_checked_at}
-                title={activityTitle(status.last_checked_at)}
-                className="tabular-nums text-muted"
-              >
-                {activityLabel(status.last_checked_at)}
-              </time>
+            {status.last_checked_at && status.last_checked_at !== lastCheckedAt && (
+              <When iso={status.last_checked_at} className="tabular-nums text-muted" />
             )}
           </div>
         </div>
@@ -560,25 +713,20 @@ function RulePanel({ status, changes }: { status: AlertRuleStatus; changes: numb
           {problem.reason && <p className="mt-1 text-caption text-ink-2">{problem.reason}</p>}
         </div>
       )}
-      {coverage && (
-        <p
-          className={`mx-4 mb-3 flex items-start gap-2 rounded-control px-3 py-2 text-meta ring-1 ring-inset ${TONE.warn}`}
-        >
-          <Icon icon={TriangleAlert} size={14} className="mt-0.5" />
-          <span>{coverage}</span>
-        </p>
-      )}
+      {coverage && <CoverageLine coverage={coverage} />}
 
       {hubs.length > 0 && status.metric ? (
         <details className="group/details border-t border-line/70">
           <summary className={SUMMARY}>
             <Chevron />
-            <span className="group-open/details:hidden">Show current ranking ({hubs.length} hubs)</span>
+            <span className="group-open/details:hidden">
+              Show current ranking ({hubs.length} hubs)
+            </span>
             <span className="hidden group-open/details:inline">
               Hide current ranking ({hubs.length} hubs)
             </span>
           </summary>
-          <RankingTable hubs={hubs} metric={status.metric} status={status} />
+          <RankingTable status={status} metric={status.metric} coverage={coverage} />
         </details>
       ) : (
         <p className="border-t border-line/70 px-4 py-2.5 text-meta text-muted">
@@ -591,46 +739,80 @@ function RulePanel({ status, changes }: { status: AlertRuleStatus; changes: numb
   )
 }
 
+/** The ranking's coverage, stated once (D80): "84 of 90 days available — 6 days missing". */
+function CoverageLine({ coverage }: { coverage: CoverageSummary }) {
+  return (
+    <div className="mx-4 mb-3 flex items-start gap-2 text-meta" data-coverage title={COVERAGE_WHY}>
+      <Icon icon={TriangleAlert} size={14} className="mt-0.5 text-warn" />
+      <p className="min-w-0">
+        <span className="font-medium text-warn">{coverage.text}.</span>{' '}
+        <span className="text-ink-2">
+          {coverage.scope} {COVERAGE_WHY} {COVERAGE_RULE}
+        </span>
+      </p>
+    </div>
+  )
+}
+
 function RankingTable({
-  hubs,
-  metric,
   status,
+  metric,
+  coverage,
 }: {
-  hubs: AlertHubState[]
-  metric: AlertMetricView
   status: AlertRuleStatus
+  metric: AlertMetricView
+  coverage: CoverageSummary | null
 }) {
   const s = spec(metric)
+  const rows = rankingRows(status.hubs ?? [], coverage)
   return (
-    <table className="w-full text-body">
+    <table className="w-full table-fixed text-body">
       <caption className="px-4 pb-1.5 text-left text-caption text-muted">
         Current ranking
         {status.last_good_at && (
           <>
             {' '}
-            from the check at{' '}
-            <time dateTime={status.last_good_at} title={activityTitle(status.last_good_at)}>
-              {activityLabel(status.last_good_at)}
-            </time>
+            from the check of <When iso={status.last_good_at} />
           </>
         )}
       </caption>
       <thead className="text-left text-caption text-muted">
         <tr className="border-t border-line/70">
           <th className="w-14 py-1.5 pl-4 font-medium">Rank</th>
-          <th className="px-3 py-1.5 font-medium">Hub</th>
-          <th className="py-1.5 pr-4 text-right font-medium">
+          <th className="px-2 py-1.5 font-medium">Hub</th>
+          <th className="w-[46%] py-1.5 pr-4 text-right font-medium sm:w-[52%]">
             {withUnit(metricLabel(metric), metric.unit)}
           </th>
         </tr>
       </thead>
       <tbody>
-        {hubs.map((h) => (
-          <tr key={h.hub_id} className="border-t border-line/50">
-            <td className="py-1.5 pl-4 tabular-nums text-ink-2">{h.rank ?? '—'}</td>
-            <td className="px-3 py-1.5 break-words text-ink">{h.hub_name}</td>
-            <td className="py-1.5 pr-4 text-right tabular-nums text-ink">
-              <CellText cell={h.cell} spec={s} />
+        {rows.map(({ hub, bar, tied, coverage: chip }) => (
+          <tr key={hub.hub_id} className="border-t border-line/50">
+            <td className="py-1.5 pl-4 tabular-nums text-ink-2">
+              {hub.rank ?? '—'}
+              {tied && <span className="text-caption text-muted"> tied</span>}
+            </td>
+            <td className="px-2 py-1.5 break-words text-ink">{hub.hub_name}</td>
+            <td className="py-1.5 pr-4">
+              <div className="flex items-center justify-end gap-2.5">
+                {/* Decorative bar (aria-hidden): the exact value is beside it; no bar for missing data */}
+                <span
+                  aria-hidden="true"
+                  className={`relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full ${
+                    bar != null ? 'bg-subtle' : ''
+                  }`}
+                >
+                  {bar != null && (
+                    <span
+                      className="absolute inset-y-0 left-0 rounded-full bg-accent/55"
+                      style={{ width: `${(bar * 100).toFixed(2)}%` }}
+                    />
+                  )}
+                </span>
+                <span className="shrink-0 text-right tabular-nums text-ink" data-value>
+                  <CellText cell={hub.cell} spec={s} coverage={chip} />
+                </span>
+              </div>
             </td>
           </tr>
         ))}
