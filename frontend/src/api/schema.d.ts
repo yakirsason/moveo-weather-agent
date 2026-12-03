@@ -328,6 +328,8 @@ export interface components {
             hub_id: string;
             /** Hub Name */
             hub_name: string;
+            /** Hubs Crossed */
+            hubs_crossed?: string[] | null;
             /** Hubs Joined */
             hubs_joined?: string[];
             /** Hubs Left */
