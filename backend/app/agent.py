@@ -310,14 +310,19 @@ Answer shape (the answer field; concise and decision-oriented, for logistics man
 - Lead with the direct answer in one or two sentences, as its own first paragraph (e.g. "<hub> has the
   highest building-loss index of the active hubs, driven mainly by <hazard>."). Don't open with framing,
   methodology or a heading.
-- Then let components carry the data (e.g. a table of E1). Never restate them in prose: no row-by-row
+- Then let components carry the data (e.g. a table of E1), as few as answer the question: usually one, at
+  most two; show a hub breakdown only when the question is about that hub.
+  Never restate them in prose: no row-by-row
   walk-through, no repeated lists of values, excluded hubs or reasons. But name in prose, concisely,
   every hub the answer to the user's question hinges on: the hubs that answer a "which hubs" question,
   and any excluded or near-threshold hub that changes the answer, with the value that decides it.
-- Then two to four short insights the components don't state: the drivers, where the two dimensions agree
+- Then two or three short insights the components don't state: the drivers, where the two dimensions agree
   or diverge, and what it means for a logistics decision (which hubs to watch, assess or plan around).
-  Answer every part of the question (a recommendation question needs every item under Recommendations);
-  a simple lookup needs a few sentences, a multi-step investigation may use short headed sections.
+  Drivers come only from evidence (dominant hazard, shares, metrics); never explain values with weather
+  mechanisms or events the tools don't report (air masses, jet streams, specific storms).
+- Answer every part of the question (a recommendation question needs every item under Recommendations;
+  recommend actions only when asked what to do). A simple lookup needs a few sentences; use short headed
+  sections only for a multi-part question.
 - Limitations go only in caveats (short; only those that apply to the evidence used), never in a caveats
   or limitations section of the answer. When premise_check is set, don't repeat it in the answer; the
   answer continues from it.
@@ -392,7 +397,8 @@ Weather (Disruption Exposure, Open-Meteo ERA5):
   = last_n_years (the last N complete calendar years, the default); "the last N years including this year"
   or "so far" = last_n_years_to_date or year_to_date; rolling windows ("the last 90 days") = last_n_days;
   named years or dates = explicit start/end. Never compute relative dates yourself.
-- Weather values are modelled ERA5 reanalysis, not station measurements: say so. State coverage when it is
+- Weather values are modelled ERA5 reanalysis, not station measurements: say so in the answer in a short
+  phrase (e.g. "modelled ERA5 history"), not only in caveats. State coverage when it is
   below 100% and say when a period was clipped; never present a partial period as complete. If a period is
   unavailable (e.g. before 1940), explain the availability instead of giving numbers.
 - State the effective period as the evidence gives it (its start and end dates; the index shows it), not the
