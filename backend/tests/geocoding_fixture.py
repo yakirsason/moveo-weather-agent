@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -48,6 +49,28 @@ def _county_fixture(lat: float, lon: float) -> dict:
     raise AssertionError(f"no recorded Census response for {lat}, {lon}")
 
 
+def toronto_canada() -> dict:
+    """[M12e] Toronto, Ontario as a place candidate (from the worldwide M7 recording). The US-only search no
+    longer offers it, but a client can still post a foreign candidate: the server must reject it."""
+    from app.hubs import _place_candidate
+    from app.sources.geocoding import parse_places
+
+    place = next(p for p in parse_places(load("openmeteo_search_toronto")) if p.country_code == "CA")
+    return _place_candidate(place).model_dump(mode="json")
+
+
+def place_search(name: str, country_code: str | None) -> dict:
+    """[M12e] An Open-Meteo Geocoding search body. With `countryCode=US`: the US-only response recorded live
+    on 2026-12-03 (`openmeteo_search_us_<name>.json`, same count as the resolver asks for); otherwise the
+    worldwide recording (M7/M12). No recording: an empty result, as the service answers."""
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    stem = f"openmeteo_search_us_{slug}" if country_code == "US" else f"openmeteo_search_{name.lower()}"
+    fixture = GEO_DIR / f"{stem}.json"
+    if not fixture.exists():
+        return {"generationtime_ms": 0.1}
+    return load(stem)
+
+
 def handler(
     log: list[httpx.Request] | None = None,
     *,
@@ -65,10 +88,7 @@ def handler(
         if fail_hosts and host in fail_hosts:
             return httpx.Response(503)
         if host == "geocoding-api.open-meteo.com" and path == "/v1/search":
-            name = params["name"].lower()
-            fixture = GEO_DIR / f"openmeteo_search_{name}.json"
-            body = load(fixture.stem) if fixture.exists() else {"generationtime_ms": 0.1}
-            return httpx.Response(200, json=body)
+            return httpx.Response(200, json=place_search(params["name"], params.get("countryCode")))
         if host == "geocoding.geo.census.gov" and path.endswith("/geographies/coordinates"):
             return httpx.Response(200, json=_county_fixture(float(params["y"]), float(params["x"])))
         if host == "geocoding.geo.census.gov" and path.endswith("/locations/onelineaddress"):

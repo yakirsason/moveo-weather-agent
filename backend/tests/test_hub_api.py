@@ -194,11 +194,7 @@ def test_archived_hubs_leave_the_agent_catalog(env):
 
 def test_rejections_and_errors(env):
     client, _, _ = env
-    toronto = next(
-        c
-        for c in client.post("/api/hubs/resolve", json={"query": "Toronto"}).json()["candidates"]
-        if c["country_code"] == "CA"
-    )
+    toronto = fx.toronto_canada()  # [M12e] the US-only search never offers it; a client may still post it
     r = client.post("/api/hubs", json={"candidate": toronto})
     assert r.status_code == 422 and "Outside the United States" in r.json()["detail"]
     assert client.post("/api/hubs/resolve", json={"query": "95, 10"}).status_code == 422
