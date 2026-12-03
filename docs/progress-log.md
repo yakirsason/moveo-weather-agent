@@ -794,3 +794,16 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Checks:** `python scripts/check.py` all passed (full mode, 940 pytest, npm test 52); `npm run e2e` 28/28.
 - **Screenshots:** 390 and 1440 px in the session scratchpad `m12f-alerts/` (not started, baseline, no changes, network change, new alerts with a value change, expanded ranking with earlier changes, incomplete data, error).
 - **Status:** committed on `m12f-alerts-ux`, not merged.
+
+## 2026-12-03 M12g Number display: precision, plain labels, building loss per $1M (D79) on `m12g-number-display`
+- **Scope:** owner decisions A (fewer digits), B (plain headings and units) and D (loss in dollars), plus the coordinator's phone-QA items (short chart notes, deterministic normalisation to the shown precision, "<0.01" below a cent). No dependency, credential or paid model call; $0 (FunctionModel/scripted only; the orchestrator runs the live evals).
+- **Unit:** `building_loss_rate` and the building-loss index are expected annual building loss per $1M of building value (`$ per $1M/yr` = ALRB × 1,000,000 = %/yr × 10,000), stored as such in the evidence; old %/yr evidence displays as stored and is never reused (units version in the reuse key). Frequencies `days/yr` (was event-days/yr).
+- **Display:** `metrics.DISPLAY_RULES` (3 significant digits, whole dollars from $100, "<0.01" floor; frequencies 1 decimal) mirrored by `format.ts`; additive contract fields `ResolvedColumn.min_decimals/display_floor/help`, `AlertMetricView.min_decimals/display_floor`; OpenAPI and client regenerated.
+- **Labels:** short headers (hazard, category, "All hazards"; "Measure · Hazard" when mixed; breakdown columns by measure), subtitles name the measure, period and source basis; one help sentence per metric as the header tooltip; shorter titles and one-sentence chart notes (D73 semantics kept).
+- **Grounding:** "$1,895 per $1M", "$1,400" roundings, "$1M" as unit text, "<$0.01" only with a tiny value; computed and old-unit numbers still rejected. `agent.at_shown_precision` rewrites over-precise raw values to the shown text after validation (no model call, no repair).
+- **Evals:** goldens converted ×10,000 (each loss entry listed in D79 E1), units renamed, tolerances and rules unchanged; `goldens.py`: all values match the research data.
+- **Alerts:** snapshot unit migration (×10,000, or a new baseline for an unknown change), "$1,895 per $1M/yr" messages, rule description updated; `rank_cause` untouched.
+- **Merged `main`** (D76–D78, D74 U19–U26) into the branch; J10a updated to the new unit.
+- **Checks:** `python scripts/check.py` all passed (full mode, 1002 pytest, npm test 87); E2E 31/31 (ports 8211/5371).
+- **Screenshots:** 390 and 1440 px in the session scratchpad `m12g-numbers/` (Midwest winter ranking and comparison table, ranking by building loss, Houston breakdown chart and table).
+- **Status:** committed on `m12g-number-display`, not merged.

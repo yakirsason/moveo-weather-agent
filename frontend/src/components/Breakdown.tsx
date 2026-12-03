@@ -57,7 +57,7 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
           <div key={s.key}>
             <div className="mb-1.5 flex items-baseline justify-between gap-4 text-caption text-muted">
               <span>{series.length > 1 ? columnText(col) : 'Hazard'}</span>
-              <span>{col.unit}</span>
+              <span title={col.help ?? undefined}>{col.unit}</span>
             </div>
             <ul className="divide-y divide-line/70">
               {breakdownRows(s.points, expanded).map((p) => {

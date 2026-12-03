@@ -40,7 +40,10 @@ const formatters = new Map<number, Intl.NumberFormat>()
 function fixed(places: number): Intl.NumberFormat {
   let f = formatters.get(places)
   if (!f) {
-    f = new Intl.NumberFormat('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })
+    f = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: places,
+      maximumFractionDigits: places,
+    })
     formatters.set(places, f)
   }
   return f
@@ -53,7 +56,8 @@ function significantPlaces(value: number, digits: number): number {
   const magnitude = Math.floor(Math.log10(Math.abs(value)))
   let places = Math.max(0, digits - 1 - magnitude)
   const rounded = Number(value.toFixed(places))
-  if (rounded !== 0 && Math.floor(Math.log10(Math.abs(rounded))) > magnitude) places = Math.max(0, places - 1)
+  if (rounded !== 0 && Math.floor(Math.log10(Math.abs(rounded))) > magnitude)
+    places = Math.max(0, places - 1)
   return places
 }
 

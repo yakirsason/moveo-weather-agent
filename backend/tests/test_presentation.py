@@ -806,7 +806,7 @@ def test_d79_headers_are_short_and_the_subtitle_names_the_measure():
     )
     table = presentation.resolve_component(m, comp("table", "E8"))
     assert [c.label for c in table.columns] == ["Winter Weather", "Cold Wave", "Winter"]
-    assert table.title == "Winter Weather, Cold Wave, Winter"
+    assert table.title == "Winter Weather, Cold Wave, Winter building-loss index"
     assert (table.subtitle or "").startswith("Expected annual building loss per $1M of building value")
     assert all(c.help and "not the company's own loss" in c.help for c in table.columns)
     freq = _col("hazard_frequency:WNTW", "FEMA annualized frequency - WNTW", unit="days/yr", hazard="WNTW")
@@ -839,3 +839,22 @@ def test_d79_tiny_values_show_the_floor_but_export_in_full():
         if r["hub_name"] == "Chicago, IL"
     )
     assert row["value"] == "0.001"
+
+
+def test_d79_a_breakdown_column_is_per_hazard_row_never_all_hazards():
+    """A hub breakdown's rows are its hazards: its expected-annual-loss column is per hazard, so neither the
+    header nor the chart note may call it an all-hazards total."""
+    eal = _col("building_expected_annual_loss", "Building expected annual loss", unit="USD/yr", decimals=0)
+    m = breakdown()
+    m = m.model_copy(
+        update={
+            "columns": [*m.columns, eal],
+            "rows": [r.model_copy(update={"cells": {**r.cells, eal.key: _v(1e6)}}) for r in m.rows],
+        }
+    )
+    table = presentation.resolve_component(m, comp("table", "E4"))
+    assert [c.label for c in table.columns] == ["Loss per $1M", "Expected annual loss"]
+    chart = presentation.resolve_component(m, comp("breakdown", "E4"), in_table=frozenset({eal.key}))
+    assert (
+        "Building expected annual loss isn't on this chart (different measure); see the table." in chart.notes
+    )

@@ -65,10 +65,10 @@ test('J1: network overview, ranking and the drivers of the top hub', async ({ pa
   const breakdown = why.answer.locator('figure').first()
   await expect(breakdown).toContainText(`Evidence ${breakdownId}`)
   expect(why.run.answer_markdown ?? '').not.toMatch(/\bE\d+\b/)
-  // Breakdown bars, largest driver first: Inland Flooding (0.130 %/yr, E02 golden for Houston).
+  // Breakdown bars, largest driver first: Inland Flooding ($1,296 per $1M/yr, E02 golden for Houston, D79).
   const bars = breakdown.getByRole('listitem')
   await expect(bars.first()).toContainText('Inland Flooding')
-  await expect(bars.first()).toContainText('0.130')
+  await expect(bars.first()).toContainText('1,296')
   // D74 U19: compact by default (top four hazards); the toggle shows all ten in the same order.
   await expect(bars).toHaveCount(4)
   await breakdown.getByRole('button', { name: 'Show all 10 hazards' }).click()

@@ -277,7 +277,9 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
       onPointerMove={() => setDismissed(false)}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-2 pb-1">
-        <span className="text-caption text-muted">{first.unit}</span>
+        <span className="text-caption text-muted" title={first.help ?? undefined}>
+          {first.unit}
+        </span>
         {/* A single-hub line chart names its hub here too (time series are one series per hub, labelled with
             the hub's name); otherwise only a table, if any, would say which hub the line is. */}
         {(series.length > 1 || component.type === 'line_chart') && (

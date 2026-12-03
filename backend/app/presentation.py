@@ -258,25 +258,27 @@ def _measure(column: Column) -> str:
     return definition.short_label or definition.label
 
 
-def _base_label(column: Column) -> str | None:
-    """What a FEMA column is about: its hazard, its category, or all hazards (None: the measure says it)."""
+def _base_label(column: Column, by_hazard: bool = False) -> str | None:
+    """What a FEMA column is about: its hazard, its category, or all hazards (None: the measure says it).
+    `by_hazard`: the rows are the hazards (a hub breakdown), so a column without hazard is per row, never an
+    all-hazards total."""
     if column.hazard is not None:
         return metrics.HAZARD_LABELS[column.hazard]
     if column.category is not None:
         return column.category.value
-    if column.metric_id in _ALL_HAZARD_TOTALS:
+    if column.metric_id in _ALL_HAZARD_TOTALS and not by_hazard:
         return "All hazards"
     return None
 
 
-def header_labels(columns: Sequence[Column]) -> dict[str, str]:
+def header_labels(columns: Sequence[Column], by_hazard: bool = False) -> dict[str, str]:
     """[D79] Short header label per column key (see above). Weather columns keep their label (metric and,
     D35, period); a FEMA column without hazard or category (a hub breakdown's rows are the hazards) shows its
     measure."""
     mixed = len({_measure(c) for c in columns}) > 1
     labels: dict[str, str] = {}
     for c in columns:
-        base = _base_label(c) if not metrics.is_weather(c.metric_id) else None
+        base = _base_label(c, by_hazard) if not metrics.is_weather(c.metric_id) else None
         if metrics.is_weather(c.metric_id) or not _current_unit(c):
             labels[c.key] = c.label
         elif base is None:
@@ -286,18 +288,20 @@ def header_labels(columns: Sequence[Column]) -> dict[str, str]:
     return labels
 
 
-def title_text(columns: Sequence[Column]) -> str:
-    """[D79] Default component title: the hazard or category names without the header's measure prefix; a
-    FEMA column without either (an all-hazards total, a hub breakdown's hazard rows) is named by its registry
-    label ("Building-loss index", "Building loss per $1M"); weather columns and old evidence by their
-    header."""
-    headers = header_labels(columns)
+def title_text(columns: Sequence[Column], by_hazard: bool = False) -> str:
+    """[D79] Default component title: the hazard or category names without the header's measure prefix
+    ("Winter building-loss index" for a category's index); a FEMA column without either (an all-hazards
+    total, a hub breakdown's hazard rows) is named by its registry label ("Building-loss index", "Building
+    loss per $1M"); weather columns and old evidence by their header."""
+    headers = header_labels(columns, by_hazard)
     parts = []
     for c in columns:
         definition = metrics.REGISTRY.get(c.metric_id)
-        base = _base_label(c)
+        base = _base_label(c, by_hazard)
         if metrics.is_weather(c.metric_id) or not _current_unit(c) or definition is None:
             parts.append(headers[c.key])
+        elif c.metric_id == "aggregate_building_loss_rate" and c.category is not None:
+            parts.append(f"{c.category.value} building-loss index")
         elif base is None or base == "All hazards":
             parts.append(definition.label)
         else:
@@ -442,14 +446,14 @@ _NOTE_NOUNS: dict[str, tuple[str, str]] = {  # metric -> (singular, plural) afte
 }
 
 
-def _note_names(columns: list[Column]) -> str:
+def _note_names(columns: list[Column], by_hazard: bool = False) -> str:
     """'Winter Weather and Cold Wave frequencies', 'Snow days, 2025' style names of left-out columns."""
     groups: dict[str, list[Column]] = {}
     for c in columns:
         groups.setdefault(c.metric_id, []).append(c)
     parts: list[str] = []
     for metric_id, cols in groups.items():
-        bases = [_base_label(c) for c in cols]
+        bases = [_base_label(c, by_hazard) for c in cols]
         noun = _NOTE_NOUNS.get(metric_id)
         if noun and all(bases) and all(_current_unit(c) for c in cols):
             parts.append(f"{_and([b for b in bases if b])} {noun[1] if len(cols) > 1 else noun[0]}")
@@ -458,12 +462,12 @@ def _note_names(columns: list[Column]) -> str:
     return _and(parts)
 
 
-def chart_note(reason: str, columns: list[Column], in_table: bool) -> str:
+def chart_note(reason: str, columns: list[Column], in_table: bool, by_hazard: bool = False) -> str:
     """[D73 P1, D79] e.g. "Winter Weather and Cold Wave frequencies aren't on this chart (different measure);
     see the table." (the CSV export when no table of the answer shows them)."""
     verb = "aren't" if len(columns) > 1 else "isn't"
     where = "the table" if in_table else "the CSV export"
-    return f"{_note_names(columns)} {verb} on this chart ({reason}); see {where}."
+    return f"{_note_names(columns, by_hazard)} {verb} on this chart ({reason}); see {where}."
 
 
 def _label_terms(column: Column) -> list[str]:
@@ -477,11 +481,13 @@ def _label_terms(column: Column) -> list[str]:
     return [t.strip().lower() for t in terms if t.strip()]
 
 
-def _chart_title(title: str | None, plotted: list[Column], left_out: list[Column]) -> str:
+def _chart_title(
+    title: str | None, plotted: list[Column], left_out: list[Column], by_hazard: bool = False
+) -> str:
     """[M12, UI review M3] A chart's title names only what it plots: the model's title is kept unless it names
     a column that is not plotted (and no plotted column has the same name); otherwise the plotted columns'
     short labels (D79: "Hurricane, Inland Flooding"; the subtitle names the measure)."""
-    default = title_text(plotted)
+    default = title_text(plotted, by_hazard)
     if not title or not left_out:
         return title or default
     shared = {t for c in plotted for t in _label_terms(c)}
@@ -499,9 +505,10 @@ def _series(
     if not columns:
         return [], notes, []
     plotted, left_out = _plotted(columns, rows)
+    by_hazard = matrix.kind == MatrixKind.HUB_BREAKDOWN
     for reason, cols in left_out:
-        notes.append(chart_note(reason, cols, all(c.key in in_table for c in cols)))
-    labels = header_labels(plotted)
+        notes.append(chart_note(reason, cols, all(c.key in in_table for c in cols), by_hazard))
+    labels = header_labels(plotted, by_hazard)
     series: list[ChartSeries] = []
     if matrix.kind == MatrixKind.TIME_SERIES:
         by_hub: dict[str, list[Row]] = {}
@@ -605,11 +612,13 @@ def resolve_component(
     keys = [c.key for c in columns]
     series: list[ChartSeries] = []
     notes: list[str] = []
-    headers = header_labels(columns)  # [D79] short header labels; the subtitle names the measure
-    title = component.title or (title_text(columns) if columns else "Distribution hubs")
+    by_hazard = matrix.kind == MatrixKind.HUB_BREAKDOWN  # rows are the hazards: no "All hazards" header
+    headers = header_labels(columns, by_hazard)  # [D79] short header labels; the subtitle names the measure
+    title = component.title or (title_text(columns, by_hazard) if columns else "Distribution hubs")
     if component.type in CHART_TYPES:
         series, notes, plotted = _series(matrix, columns, rows, in_table)
-        title = _chart_title(component.title, plotted, [c for c in columns if c not in plotted])
+        left_out = [c for c in columns if c not in plotted]
+        title = _chart_title(component.title, plotted, left_out, by_hazard)
     cards = _cards(columns, rows, headers) if component.type == "metric_cards" else []
     return ResolvedTable(
         type=component.type,

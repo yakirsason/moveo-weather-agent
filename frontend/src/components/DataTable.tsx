@@ -84,7 +84,7 @@ function LongTable({ component }: { component: ResolvedTable }) {
             {columns.map((c) => {
               const period = headerPeriod ? columnPeriod(c) : null
               return (
-                <th key={c.key} className={`${TH} text-right`}>
+                <th key={c.key} className={`${TH} text-right`} title={c.help ?? undefined}>
                   <span className="text-ink-2">{metricLabel(c)}</span>
                   <span className="block font-normal">
                     {c.unit}
