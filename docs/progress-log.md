@@ -758,4 +758,9 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - U18: period-grouped one-metric tables are pivoted to hubs × periods. The hub column is sticky on phones and the CSV is unchanged.
   - Tests: npm test 49 (new `composer`, `trace-summary` and `pivot` tests); E2E 26/26 with J1, J3, J7, J11a and J11c updated for the new Welcome, pivot, trace and cursor.
   - Screenshots (`m12-ui/`): 390/1440 `10-welcome-compact`, `11-pivot-table` (390 also `11b-…-scrolled`), `12a-trace-summary`, `12b-trace-details-open`.
+- **Owner phone follow-ups (D74 U19–U20), from the deployed build a76d516:**
+  - U19: breakdowns are compact. They show the first 4 valued hazards with a "Show all 10 hazards" toggle and put the category totals under a closed "Category totals" disclosure; the rows are sliced, never recomputed. Notes are muted and the coverage note is shorter.
+  - U20: a page-coloured fade band sits behind the floating header, and the pill and button are 95 % opaque, so scrolled text and tables no longer read through.
+  - Tests: npm test 52 (new `breakdown` test); E2E 26/26 with J1 (toggle) and J8 (opens the disclosure) updated.
+  - Screenshots (`m12-ui/`): 390 `13a-breakdown-compact`, `13b-breakdown-expanded`, `13c-breakdown-expanded-totals`, `14a-header-over-scrolled-text`, `14b-header-over-scrolled-table`.
 - **Status:** committed on `m12-mobile-ui`, not merged.

@@ -175,6 +175,13 @@ export default function App() {
         {sidebar}
       </div>
 
+      {/* Phones (D74 U20): a fade band under the floating header, so scrolled content never reads through
+          the menu button and title pill. It moves with the workspace and never takes taps. */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed top-0 right-0 left-0 z-20 h-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)] bg-linear-to-b from-page from-75% to-page/0 transition-transform duration-300 ease-out md:hidden ${pushed}`}
+      />
+
       {/* Floating header (phones): a round menu button and a title pill over the content. */}
       <div
         className={`fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-30 flex items-center gap-2 transition-transform duration-300 ease-out md:hidden ${pushed}`}
@@ -241,5 +248,5 @@ export default function App() {
   )
 }
 
-/** Floating controls over the content (phones): translucent with blur, a soft border and shadow. */
-const FLOAT = 'border border-line bg-surface/80 shadow-panel backdrop-blur-md'
+/** Floating controls over the content (phones): nearly opaque (D74 U20) with blur, a soft border and shadow. */
+const FLOAT = 'border border-line bg-surface/95 shadow-panel backdrop-blur-md'

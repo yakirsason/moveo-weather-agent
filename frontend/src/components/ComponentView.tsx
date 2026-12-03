@@ -36,7 +36,7 @@ function coverageNote(component: ResolvedTable): ReactNode {
   }
   const expected = new Set(cells.map((c) => c.coverage!.expected_days))
   const days = expected.size === 1 ? `all ${[...expected][0]} days` : 'every day'
-  return <p className="text-muted">Full coverage: every value has data for {days} of its period.</p>
+  return <p className="text-muted">Full coverage: {days} of each period.</p>
 }
 
 /** One resolved component (chosen by the agent, resolved from evidence by the backend). `showExcluded`
@@ -136,7 +136,7 @@ export function ComponentView({
             </p>
           )}
           {notes.map((n, i) => (
-            <p key={i} className="text-ink-2">
+            <p key={i} className="text-muted">
               {n}
             </p>
           ))}

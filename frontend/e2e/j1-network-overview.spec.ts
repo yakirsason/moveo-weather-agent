@@ -69,6 +69,13 @@ test('J1: network overview, ranking and the drivers of the top hub', async ({ pa
   const bars = breakdown.getByRole('listitem')
   await expect(bars.first()).toContainText('Inland Flooding')
   await expect(bars.first()).toContainText('0.130')
+  // D74 U19: compact by default (top four hazards); the toggle shows all ten in the same order.
+  await expect(bars).toHaveCount(4)
+  await breakdown.getByRole('button', { name: 'Show all 10 hazards' }).click()
+  await expect(bars).toHaveCount(10)
+  await expect(bars.first()).toContainText('Inland Flooding')
+  await breakdown.getByRole('button', { name: 'Show top 4' }).click()
+  await expect(bars).toHaveCount(4)
   await expect(sectionSummary(why.answer, /^Sources/)).toBeVisible()
   await expect(sectionSummary(why.answer, /^Limitations/)).toBeVisible()
   // D74 U17: the trace names the tool call in words; the actual arguments stay under "Details" (QA-09).

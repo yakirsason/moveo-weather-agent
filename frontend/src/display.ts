@@ -172,3 +172,19 @@ export function periodPivot(
   }
   return { column, periods, hubs: [...byHub.values()] }
 }
+
+/** Hazards a breakdown shows before "Show all" (D74 U19). */
+export const BREAKDOWN_TOP = 4
+
+/** [M12, D74 U19] The rows a breakdown list shows: collapsed, the first BREAKDOWN_TOP rows that hold a value
+ * (the evidence lists hazards largest first), so not-applicable and missing rows sit under the toggle;
+ * expanded, every row. Always in the evidence order, the same objects (nothing recomputed). */
+export function breakdownRows<T extends { cell?: Schemas['Cell'] | null }>(
+  points: T[],
+  expanded: boolean,
+): T[] {
+  if (expanded) return points
+  return points
+    .filter((p) => p.cell?.status === 'value' || p.cell?.status === 'zero')
+    .slice(0, BREAKDOWN_TOP)
+}
