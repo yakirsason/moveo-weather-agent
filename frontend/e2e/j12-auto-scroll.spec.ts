@@ -80,4 +80,21 @@ test('J12: follow the new question; do not yank a reader who scrolled up', async
   await expect(pill).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await expect(pill).toHaveCount(0)
+
+  // 4. D74 U23: the floating composer never covers the end of the conversation: at the end, the last
+  //    answer's Copy button is the element under its own centre. Scrolled up, a round button returns there.
+  const toEnd = page.getByRole('button', { name: 'Scroll to the end' })
+  await expect(toEnd).toHaveCount(0)
+  const copy = articles.last().getByRole('button', { name: 'Copy answer' })
+  await expect(copy).toBeInViewport()
+  const hit = await copy.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+  expect(hit, 'Copy answer is not covered by the composer').toBe(true)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(toEnd).toBeVisible()
+  await toEnd.click()
+  await expect(copy).toBeInViewport()
+  await expect(toEnd).toHaveCount(0)
 })

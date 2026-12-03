@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import type { ResolvedTable } from '../api/client'
 import {
+  barWidths,
   columnPeriod,
   labelsNeedPeriod,
   metricLabel,
@@ -11,6 +13,34 @@ import { CellText } from './StatusBadge'
 
 const TH = 'px-3 py-2 align-bottom font-medium first:pl-4 last:pr-4'
 const TD = 'px-3 py-1.5 first:pl-4 last:pr-4'
+
+/** [M12, D74 U24] A value cell with a thin, faint bar under its number: the cell's value relative to the
+ * largest in its column (`display.barWidths`), growing leftwards from the right edge of the right-aligned
+ * number. Decorative (aria-hidden); the number, its status chip and the CSV are unchanged. */
+function BarCell({
+  width,
+  className,
+  children,
+}: {
+  width: number | null
+  className: string
+  children: ReactNode
+}) {
+  return (
+    <td className={`${TD} ${className}`}>
+      <span className="relative block pb-1">
+        {children}
+        {width != null && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 bottom-0 h-[3px] min-w-0.5 rounded-full bg-accent/35"
+            style={{ width: `${(width * 100).toFixed(2)}%` }}
+          />
+        )}
+      </span>
+    </td>
+  )
+}
 
 /** Evidence table. A period-grouped series with one metric is shown pivoted (hubs × periods, D74 U18);
  * everything else uses the long layout below.
@@ -39,6 +69,8 @@ function LongTable({ component }: { component: ResolvedTable }) {
   const leading = Number(showHub) + Number(showHazard) + Number(showPeriod)
   // In a grouped series the hub repeats on every row; repeats are muted so each hub reads as one block.
   const repeatsHub = (i: number) => showPeriod && i > 0 && rows[i - 1].hub_id === rows[i].hub_id
+  // One bar scale per value column, over the displayed rows (D74 U24); never across columns.
+  const bars = new Map(columns.map((c) => [c.key, barWidths(rows.map((r) => r.cells[c.key]))]))
 
   return (
     <div className="overflow-x-auto">
@@ -95,12 +127,13 @@ function LongTable({ component }: { component: ResolvedTable }) {
                 <td className={`${TD} tabular-nums text-ink-2`}>{row.period_label}</td>
               )}
               {columns.map((c) => (
-                <td
+                <BarCell
                   key={c.key}
-                  className={`${TD} whitespace-nowrap text-right tabular-nums text-ink`}
+                  width={bars.get(c.key)?.[i] ?? null}
+                  className="whitespace-nowrap text-right tabular-nums text-ink"
                 >
                   <CellText cell={row.cells[c.key]} spec={c} />
-                </td>
+                </BarCell>
               ))}
               {showDominant && (
                 <td className={`${TD} text-ink-2`}>
@@ -152,6 +185,8 @@ function PivotTable({ component, pivot }: { component: ResolvedTable; pivot: Per
   const names = new Map(Object.entries(component.hub_names ?? {}))
   const { column } = pivot
   const STICKY = 'sticky left-0 z-[1] bg-surface shadow-[inset_-1px_0_0_var(--color-line)]'
+  // One bar scale per displayed period column (D74 U24): hubs compared within a period.
+  const bars = pivot.periods.map((_, i) => barWidths(pivot.hubs.map((h) => h.cells[i])))
   return (
     <>
       {/* The metric and unit stay put above the scrolling columns; the table's own caption names it for
@@ -173,7 +208,7 @@ function PivotTable({ component, pivot }: { component: ResolvedTable; pivot: Per
             </tr>
           </thead>
           <tbody className="divide-y divide-line/70">
-            {pivot.hubs.map((h) => (
+            {pivot.hubs.map((h, row) => (
               <tr key={h.hub_id} className="group/row">
                 <td
                   className={`${TD} ${STICKY} whitespace-nowrap text-ink group-hover/row:bg-subtle`}
@@ -181,12 +216,13 @@ function PivotTable({ component, pivot }: { component: ResolvedTable; pivot: Per
                   {h.hub_name}
                 </td>
                 {h.cells.map((cell, i) => (
-                  <td
+                  <BarCell
                     key={pivot.periods[i]}
-                    className={`${TD} whitespace-nowrap text-right tabular-nums text-ink group-hover/row:bg-subtle/60`}
+                    width={bars[i][row]}
+                    className="whitespace-nowrap text-right tabular-nums text-ink group-hover/row:bg-subtle/60"
                   >
                     <CellText cell={cell} spec={column} />
-                  </td>
+                  </BarCell>
                 ))}
               </tr>
             ))}

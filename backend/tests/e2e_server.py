@@ -12,6 +12,8 @@ The real FastAPI app with:
   2025, Denver 2024, Houston/Miami/St. Louis 2021-2024) are served from it; any other day (e.g. Denver
   2021-2023, or a newly added hub) gets M3's clearly synthetic series (`openmeteo_fixture.synthetic_body`).
   Specs assert only values that come from recordings. Any other host fails loudly.
+- [M12, D74 U21] a question containing `[slow]` holds every model response for SLOW_S seconds (an async
+  wait, so the server keeps answering), so the live-progress journey can watch the steps arrive.
 
 Never imported by the app; test-only (it lives in tests/ and is not collected by pytest).
 """
@@ -19,6 +21,7 @@ Never imported by the app; test-only (it lives in tests/ and is not collected by
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import shutil
@@ -30,7 +33,10 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, UserPromptPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from app.agent import scripted_model
 from app.config import Settings
 from app.hubs import load_registry
 from app.main import create_app
@@ -91,6 +97,31 @@ def handler(request: httpx.Request) -> httpx.Response:
     return _recorded_sources(request)
 
 
+SLOW_MARKER = "[slow]"
+SLOW_S = 1.5
+
+
+def _prompt(messages: list[ModelMessage]) -> str:
+    for message in reversed(messages):
+        if isinstance(message, ModelRequest):
+            for part in message.parts:
+                if isinstance(part, UserPromptPart) and isinstance(part.content, str):
+                    return part.content
+    return ""
+
+
+def slow_scripted_model() -> FunctionModel:
+    """The scripted model; a `[slow]` question waits SLOW_S seconds before each response (not streamed)."""
+    inner = scripted_model()
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if SLOW_MARKER in _prompt(messages):
+            await asyncio.sleep(SLOW_S)
+        return inner.function(messages, info)
+
+    return FunctionModel(respond, model_name="scripted")
+
+
 def build_app(db_dir: Path):
     settings = Settings(
         model_id="function:scripted",
@@ -98,7 +129,7 @@ def build_app(db_dir: Path):
         today_override=TODAY,
         source_max_retries=0,
     )
-    return create_app(settings, transport=httpx.MockTransport(handler))
+    return create_app(settings, model=slow_scripted_model(), transport=httpx.MockTransport(handler))
 
 
 def main(argv: list[str] | None = None) -> int:

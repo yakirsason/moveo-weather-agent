@@ -182,9 +182,11 @@ export default function App() {
         className={`pointer-events-none fixed top-0 right-0 left-0 z-20 h-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)] bg-linear-to-b from-page from-75% to-page/0 transition-transform duration-300 ease-out md:hidden ${pushed}`}
       />
 
-      {/* Floating header (phones): a round menu button and a title pill over the content. */}
+      {/* Floating header (phones): a round menu button pinned left and a title pill centred on the screen
+          (D74 U22). The row has equal side margins, so its centre is the viewport's; the pill keeps a button's
+          width plus a gap clear on both sides, so it never overlaps the button, and long titles truncate. */}
       <div
-        className={`fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-30 flex items-center gap-2 transition-transform duration-300 ease-out md:hidden ${pushed}`}
+        className={`fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-30 flex min-h-11 items-center justify-center transition-transform duration-300 ease-out md:hidden ${pushed}`}
       >
         <button
           ref={menuButton}
@@ -192,11 +194,14 @@ export default function App() {
           onClick={() => setDrawer(true)}
           aria-label="Open navigation"
           aria-expanded={drawer}
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${FLOAT} text-ink-2`}
+          className={`absolute top-1/2 left-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full ${FLOAT} text-ink-2`}
         >
           <Icon icon={Equal} />
         </button>
-        <div className={`min-w-0 rounded-full px-4 py-1.5 text-center ${FLOAT}`}>
+        <div
+          data-testid="title-pill"
+          className={`max-w-[calc(100%-6.5rem)] min-w-0 rounded-full px-4 py-1.5 text-center ${FLOAT}`}
+        >
           <p className="truncate text-body leading-tight font-semibold text-ink">
             AI Weather Risk Analyst
           </p>

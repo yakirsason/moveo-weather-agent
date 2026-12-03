@@ -85,6 +85,16 @@
   /* Elevation: panels sit on hairlines; only popovers float. */
   --shadow-panel: 0 1px 2px rgb(15 23 42 / 0.04);
   --shadow-pop: 0 10px 28px -8px rgb(15 23 42 / 0.28), 0 0 0 1px rgb(15 23 42 / 0.06);
+
+  /* Motion (M12, D74 U21): live progress steps and the answer's reveal rise in at paragraph level, never
+   * character by character. Instant under reduced motion (below: no duration, no delay). */
+  --animate-rise: rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
 }
 
 /* Base: the whole app uses the system stack and the page token; figures use lining numerals. */
@@ -92,6 +102,17 @@
   html {
     /* No horizontal jump when the page scrollbar appears or disappears. */
     scrollbar-gutter: stable;
+    /* While a modal is open (D74 U26) the page behind is locked and the reserved gutter dropped, so a fixed
+       backdrop covers the whole window instead of leaving a ~15 px strip on the right; the page shifts only
+       behind the backdrop. Two rules, so a browser without :modal still applies the aria-modal one. */
+    &:has([aria-modal='true']) {
+      overflow: hidden;
+      scrollbar-gutter: auto;
+    }
+    &:has(:modal) {
+      overflow: hidden;
+      scrollbar-gutter: auto;
+    }
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -145,6 +166,7 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
 }

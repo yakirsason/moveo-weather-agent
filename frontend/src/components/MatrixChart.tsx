@@ -12,8 +12,15 @@ import {
 } from 'recharts'
 import { useEffect, useRef, useState } from 'react'
 import type { Cell, ResolvedColumn, ResolvedTable } from '../api/client'
-import { columnText, componentTitle, isTimeSeries, labelsNeedPeriod, niceTicks } from '../display'
-import { formatCell, formatCoverage, formatTick, isIncompleteCoverage, plotValue } from '../format'
+import {
+  columnText,
+  componentTitle,
+  isTimeSeries,
+  labelsNeedPeriod,
+  niceTicks,
+  partialCoverageText,
+} from '../display'
+import { formatCell, formatTick, plotValue } from '../format'
 
 type Datum = { label: string; [seriesKey: string]: number | string | null }
 
@@ -167,7 +174,7 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
               const cell = cells.get(`${s.key}\u0000${String(label)}`)
               if (!cell) return null
               const col = seriesColumn(s.key)
-              const coverage = formatCoverage(cell)
+              const coverage = partialCoverageText(cell) // D74 U25: only when partial
               return (
                 <p key={s.key} className="flex items-baseline gap-2">
                   {series.length > 1 && (
@@ -185,9 +192,7 @@ export function MatrixChart({ component }: { component: ResolvedTable }) {
                     {formatCell(cell, col)} {cell.value != null ? col.unit : ''}
                   </span>
                   {coverage && (
-                    <span
-                      className={`tabular-nums ${isIncompleteCoverage(cell) ? 'text-warn-on-tip' : 'text-white/60'}`}
-                    >
+                    <span className="whitespace-nowrap tabular-nums text-warn-on-tip">
                       {coverage}
                     </span>
                   )}

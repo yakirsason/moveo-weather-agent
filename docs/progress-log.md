@@ -763,4 +763,15 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
   - U20: a page-coloured fade band sits behind the floating header, and the pill and button are 95 % opaque, so scrolled text and tables no longer read through.
   - Tests: npm test 52 (new `breakdown` test); E2E 26/26 with J1 (toggle) and J8 (opens the disclosure) updated.
   - Screenshots (`m12-ui/`): 390 `13a-breakdown-compact`, `13b-breakdown-expanded`, `13c-breakdown-expanded-totals`, `14a-header-over-scrolled-text`, `14b-header-over-scrolled-table`.
+  - Committed as 53ba687.
+- **Owner follow-ups (D74 U21–U26):**
+  - U21: live progress (the owner chose it over token streaming). There is a new read-only `GET /api/conversations/{id}/progress` (`ProgressView`/`ProgressStep`, additive contracts, OpenAPI and client regenerated), which the pending question polls every 800 ms. The steps are shown in words, and a live answer reveals at paragraph level within about 1.2 s. No model text or values are shown before validation; D70's "streaming: not built" still holds.
+  - U22: the title pill is centred on phones.
+  - U23: the composer floats over the conversation (frosted, no band), with a round "Scroll to the end" button.
+  - U24: thin in-cell bars in tables.
+  - U25: breakdown ranks and shares in words, and chart coverage shown only when partial.
+  - U26: modal backdrops cover the scrollbar gutter.
+  - The test-only E2E server holds `[slow]` questions for 1.5 s per model response.
+  - Tests: pytest + `test_progress.py` (3); npm test 64 (new `progress`, `readability`); E2E 27/27 (new J15; J11d centring, J12 floating composer and scroll button).
+  - Screenshots (`m12-ui/`): 390/1440 `15a-live-progress`, `15b-reveal-mid-sequence`, `16-breakdown-wording`, `17a/17b/17c-table-bars-*`, `18a-composer-at-end`, `18b-composer-mid-scroll-with-button`; 390 `18c-keyboard-open`, `19-header-centred`; 1440 `20a/20b-overlay-before/after`.
 - **Status:** committed on `m12-mobile-ui`, not merged.

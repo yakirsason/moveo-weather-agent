@@ -1,8 +1,15 @@
 import { useId, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import type { HazardCode, ResolvedTable } from '../api/client'
-import { BREAKDOWN_TOP, breakdownRows, columnText, rankText } from '../display'
-import { categoryTotals, formatShare, HAZARD_LABELS, plotValue } from '../format'
+import {
+  BREAKDOWN_TOP,
+  breakdownRows,
+  columnText,
+  rankText,
+  rankTitle,
+  shareText,
+} from '../display'
+import { categoryTotals, HAZARD_LABELS, plotValue } from '../format'
 import { Icon } from './Icon'
 import { CellText } from './StatusBadge'
 
@@ -21,7 +28,9 @@ const RANKED_COLUMN = 'building_loss_rate'
  * context, so a category total the answer cites is on screen; no bars (they are sums of the rows above).
  * [M12, D74 U19] Compact by default: the top four hazards with a value, then "Show all N hazards" (not
  * applicable and missing rows sit under it); the category totals are in a closed disclosure. Both stay in
- * the component, and values, order and bar scale do not change when expanded. */
+ * the component, and values, order and bar scale do not change when expanded.
+ * [M12, D74 U25] Ranks and shares in words ("3rd of 9 hubs", "89% of this hub's total", a full sentence in
+ * the tooltip); a hazard without a value shows its status only, no share; one muted line explains the bars. */
 export function Breakdown({ component }: { component: ResolvedTable }) {
   const columns = new Map(component.columns.map((c) => [c.key, c]))
   const standings = component.breakdown?.hazards ?? {}
@@ -29,6 +38,9 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
   const categories = categoryTotals(component)
   const categoriesId = useId()
   const [expanded, setExpanded] = useState(false)
+  const names = new Map(Object.entries(component.hub_names ?? {}))
+  const hubId = component.breakdown?.hub_id
+  const hub = ((hubId && names.get(hubId)) || 'This hub').replace(/, [A-Z]{2}$/, '')
   if (series.length === 0) {
     return <p className="px-4 py-6 text-body text-muted">No numeric values to show.</p>
   }
@@ -54,6 +66,7 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
                 const hazard = HAZARD_BY_LABEL.get(p.label)
                 const standing = ranked && hazard ? standings[hazard] : undefined
                 const rank = rankText(standing?.rank)
+                const share = shareText(standing?.share, p.cell)
                 return (
                   <li
                     key={p.label}
@@ -79,10 +92,10 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
                     </span>
                     {ranked && (
                       <span className="col-span-3 flex justify-end gap-3 text-caption whitespace-nowrap tabular-nums text-muted sm:col-span-1">
-                        <span title="Share of the hub's building-loss index">
-                          {standing?.share != null ? `share ${formatShare(standing.share)}` : ''}
+                        <span title="This hazard's part of the hub's building-loss index">
+                          {share ?? ''}
                         </span>
-                        <span title="Building-loss rate rank among the active hubs">
+                        <span title={rankTitle(standing?.rank, hub, p.label, names)}>
                           {rank ?? ''}
                         </span>
                       </span>
@@ -91,6 +104,11 @@ export function Breakdown({ component }: { component: ResolvedTable }) {
                 )
               })}
             </ul>
+            <p className="mt-1.5 text-caption text-muted">
+              {ranked
+                ? "Bars compare this hub's hazards (longest = largest). Ranks compare the active hubs."
+                : "Bars compare this hub's hazards (longest = largest)."}
+            </p>
             {s.column_key === RANKED_COLUMN && categories && (
               <details className="group/totals mt-3 text-caption text-muted">
                 <summary className="flex w-fit select-none items-center gap-1 hover:text-ink">

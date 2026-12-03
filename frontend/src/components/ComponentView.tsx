@@ -77,7 +77,7 @@ export function ComponentView({
   const units = [...new Set(component.columns.map((c) => c.unit))].join(', ')
   const meta = subtitleParts(component.subtitle).filter((part) => part !== units)
   const indexRank = rankText(component.breakdown?.index_rank) // D50: the hub's index rank, from evidence
-  if (indexRank) meta.unshift(`Index rank ${indexRank}`)
+  if (indexRank) meta.unshift(`Ranks ${indexRank} overall`) // D74 U25: "Ranks 6th of 9 hubs overall"
   const coverage = coverageNote(component)
   const hasFooter = excluded.length > 0 || notes.length > 0 || coverage != null
 

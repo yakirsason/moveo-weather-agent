@@ -166,6 +166,22 @@ test.describe('phone (390 px, touch)', () => {
     await expect(page.getByRole('textbox', { name: 'Question' })).toHaveAttribute('dir', 'auto')
     // The header pill now names the conversation.
     await expect(menu.locator('xpath=..')).toContainText(hebrew.slice(0, 20))
+    // D74 U22: the pill is centred on the screen and never overlaps the menu button, even with a long title.
+    const pill = page.getByTestId('title-pill')
+    const checkPill = async () => {
+      // Polled: after the drawer closes the header slides back with the workspace.
+      await expect
+        .poll(async () => {
+          const box = (await pill.boundingBox())!
+          return Math.abs(box.x + box.width / 2 - 195)
+        })
+        .toBeLessThanOrEqual(4)
+      const p = (await pill.boundingBox())!
+      const button = (await menu.boundingBox())!
+      expect(p.x).toBeGreaterThanOrEqual(button.x + button.width + 4)
+      expect(p.x + p.width).toBeLessThanOrEqual(390 - 12)
+    }
+    await checkPill()
 
     // Push drawer: the workspace slides right and stays partly visible; its edge closes the drawer.
     await expect(nav(page)).toHaveCount(0) // closed: hidden from assistive technology
@@ -181,6 +197,12 @@ test.describe('phone (390 px, touch)', () => {
     await expect(nav(page)).toHaveCount(0)
     await expect.poll(async () => (await main.boundingBox())!.x).toBe(0)
     await expect(menu).toBeFocused() // focus returns to the menu button
+
+    // Last (it edits the text in place): a title far longer than the screen: the pill stops at its maximum width and the subtitle truncates.
+    const subtitle = pill.locator('p').nth(1)
+    await subtitle.evaluate((e) => (e.textContent = 'A very long conversation title '.repeat(4)))
+    await checkPill()
+    expect(await subtitle.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
   })
 })
 
