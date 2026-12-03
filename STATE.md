@@ -26,6 +26,8 @@
 - M12g number display (`m12g-number-display`, D79): building loss per $1M of building value ($ per $1M/yr), display rules (3 sig. digits, whole dollars from $100, <0.01; frequencies 1 decimal), plain headers/subtitles/help, short chart notes, shown-precision normalisation, eval goldens ×10,000, alerts unit migration; main merged in; check.py full + E2E 31/31 green; awaiting orchestrator review/merge and live eval.
 - M12h Alerts page refinement (`m12h-alerts-refine`, D80, from `m12g-number-display`): sections per check, one expandable network event per hub addition/removal, explanations in words, coverage once with days missing, bar rankings, status strip (Manual checks); implemented, pending owner review.
 
+- M9 submission docs (`m9-submission-docs`): README, design, deploy, demo script, architecture §13–§15, submission folder (requirements traceability, evaluation results, checklist, AI-session export, submission message), secrets scan of tree + history; docs only; `TODO(final)` markers for the final counts, deploy and regression; awaiting orchestrator review/merge.
+
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
 2. The owner decides whether the flash-lite model-quality gaps (E02 metric choice, E04 empty premise check, E05 follow-up, E10 truncated value) need work before delivery.
