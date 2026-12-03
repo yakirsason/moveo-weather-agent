@@ -245,48 +245,50 @@ export default function App() {
         {sidebar(false)}
       </div>
 
-      {/* Phones (D74 U20): a fade band under the floating header, so scrolled content never reads through
-          the menu button and title pill. It moves with the workspace and never takes taps. */}
       <div
-        aria-hidden="true"
-        className={`pointer-events-none fixed top-0 right-0 left-0 z-20 h-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)] bg-linear-to-b from-page from-75% to-page/0 transition-transform duration-300 ease-out md:hidden ${pushed}`}
-      />
-
-      {/* Floating header (phones): a round menu button pinned left and a title pill centred on the screen
-          (D74 U22). The row has equal side margins, so its centre is the viewport's; the pill keeps a button's
-          width plus a gap clear on both sides, so it never overlaps the button, and long titles truncate. */}
-      <div
-        className={`fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-30 flex min-h-11 items-center justify-center transition-transform duration-300 ease-out md:hidden ${pushed}`}
-      >
-        <button
-          ref={menuButton}
-          type="button"
-          onClick={() => setDrawer(true)}
-          aria-label="Open navigation"
-          aria-expanded={drawer}
-          className={`absolute top-1/2 left-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full ${FLOAT} text-ink-2`}
-        >
-          <Icon icon={Equal} />
-        </button>
-        <div
-          data-testid="title-pill"
-          className={`max-w-[calc(100%-6.5rem)] min-w-0 rounded-full px-4 py-1.5 text-center ${FLOAT}`}
-        >
-          <p className="truncate text-body leading-tight font-semibold text-ink">
-            AI Weather Risk Analyst
-          </p>
-          <p dir="auto" className="truncate text-caption leading-tight text-muted">
-            {subtitle}
-          </p>
-        </div>
-      </div>
-
-      <main
+        data-testid="workspace"
         className={`relative z-10 flex min-h-dvh min-w-0 flex-1 flex-col bg-page transition-[transform,border-radius] duration-300 ease-out md:min-h-0 ${pushed} ${
           drawer ? 'max-md:rounded-[1.75rem] max-md:shadow-pop' : ''
         }`}
       >
-        <div
+        {/* Phones: the floating header lives inside the workspace, in a zero-height sticky strip, so it
+              moves with the workspace as one layer when the drawer opens (separately animated fixed layers
+              lagged behind it on iOS) and stays pinned while the page scrolls.
+              D74 U20: a fade band under it, so scrolled content never reads through the menu button and title
+              pill; it never takes taps. D74 U22: a round menu button pinned left and a title pill centred on
+              the screen. The row has equal side margins, so its centre is the viewport's; the pill keeps a
+              button's width plus a gap clear on both sides, so it never overlaps the button, and long titles
+              truncate. */}
+        <div className="sticky top-0 z-30 h-0 shrink-0 md:hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 right-0 left-0 h-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)] rounded-t-[1.75rem] bg-linear-to-b from-page from-75% to-page/0"
+          />
+          <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 flex min-h-11 items-center justify-center">
+            <button
+              ref={menuButton}
+              type="button"
+              onClick={() => setDrawer(true)}
+              aria-label="Open navigation"
+              aria-expanded={drawer}
+              className={`absolute top-1/2 left-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full ${FLOAT} text-ink-2`}
+            >
+              <Icon icon={Equal} />
+            </button>
+            <div
+              data-testid="title-pill"
+              className={`max-w-[calc(100%-6.5rem)] min-w-0 rounded-full px-4 py-1.5 text-center ${FLOAT}`}
+            >
+              <p className="truncate text-body leading-tight font-semibold text-ink">
+                AI Weather Risk Analyst
+              </p>
+              <p dir="auto" className="truncate text-caption leading-tight text-muted">
+                {subtitle}
+              </p>
+            </div>
+          </div>
+        </div>
+        <main
           className={`mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-[calc(max(0.75rem,env(safe-area-inset-top))+4rem)] md:px-8 ${
             collapsed ? 'md:pt-20 xl:pt-8' : 'md:pt-8'
           }`}
@@ -313,8 +315,8 @@ export default function App() {
               <AlertsView />
             </div>
           )}
-        </div>
-      </main>
+        </main>
+      </div>
       {drawer && (
         <button
           type="button"

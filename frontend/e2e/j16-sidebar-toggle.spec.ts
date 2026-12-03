@@ -16,8 +16,8 @@ test('J16: desktop: close and reopen the sidebar; the choice survives a reload',
   await expect(reopen).toBeFocused()
   await expect(page.getByRole('button', { name: 'New analysis' })).toBeVisible()
   // The workspace takes the freed width.
-  const main = page.getByRole('main')
-  await expect.poll(async () => (await main.boundingBox())!.x).toBeLessThan(5)
+  const workspace = page.getByTestId('workspace')
+  await expect.poll(async () => (await workspace.boundingBox())!.x).toBeLessThan(5)
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Your distribution network' })).toBeVisible()
