@@ -11,6 +11,7 @@ import type {
   AlertsView,
 } from '../api/client.ts'
 import {
+  attribute,
   byCheck,
   byKind,
   changeItems,
@@ -142,8 +143,9 @@ const view = (rules: AlertRuleStatus[], events: AlertEvent[] = []): AlertsView =
   events,
 })
 
-/** The owner's deployed check: Chico, CA added (two rules), three hubs moved down one place only because of
- * it (four alerts), St. Louis moved for both reasons, and Denver's freezing days rose from 6 to 7. */
+/** The owner's deployed check, as stored before D82: Chico, CA added (two rules), three hubs moved down one
+ * place only because of it (four alerts), St. Louis moved 1st -> 2nd with the over-broad D78 cause "mixed,
+ * Chico, CA joined" although Chico ranks 7th (below it), and Denver's freezing days rose from 6 to 7. */
 function chicoCheck(): AlertEvent[] {
   const joined = (ruleId: string, label: string, rank: number) =>
     event({
@@ -453,8 +455,8 @@ test('a rank moved by other hubs values is a ranking change; mixed causes say bo
   const stLouis = chicoCheck()[1]
   assert.equal(changeKind(stLouis), 'ranking')
   assert.equal(
-    explain(stLouis),
-    "Moved from 1st to 2nd: Chico, CA was added, and other hubs' values changed. Its own value did not change (5 days).",
+    explain(stLouis), // stored before D82 and not verified against its check: no claim
+    'Moved from 1st to 2nd. Its own value did not change (5 days).',
   )
   const legacy = event({}) // stored before D78: no cause, no claim about why
   assert.equal(changeKind(legacy), 'ranking')
@@ -465,19 +467,198 @@ test('a rank moved by other hubs values is a ranking change; mixed causes say bo
 })
 
 test('a rank moved only by a hub being added is a network change, not a risk change', () => {
-  const e = event({ rank_cause: 'hub_set', hubs_joined: ['Memphis, TN'] })
+  const e = event({ rank_cause: 'hub_set', hubs_joined: ['Memphis, TN'], hubs_crossed: [] })
   assert.equal(changeKind(e), 'network')
   assert.equal(
     explain(e),
-    'Moved from 3rd to 4th because Memphis, TN was added. Its own value did not change (0.0500 %/yr).',
+    'Moved from 3rd to 4th because Memphis, TN was added above it. Its own value did not change (0.0500 %/yr).',
   )
   const left = event({
     rank_cause: 'hub_set',
     hubs_left: ['Minneapolis, MN'],
+    hubs_crossed: [],
     previous: hub('detroit', 8, 8),
     current: hub('detroit', 7, 7),
   })
-  assert.match(explain(left), /^Moved from 8th to 7th because Minneapolis, MN was removed\./)
+  assert.match(
+    explain(left),
+    /^Moved from 8th to 7th because Minneapolis, MN, ranked above it, was removed\./,
+  )
+})
+
+// --------------------------------------------------------------------------- which hubs moved it (D82)
+
+test('D82: the hubs that moved a rank are named in the direction it moved', () => {
+  const overtaken = event({
+    metric: FREEZE,
+    rank_cause: 'other_hubs',
+    hubs_crossed: ['Denver, CO'],
+    previous: days('st_louis', 5, 4, 9),
+    current: days('st_louis', 5, 5, 10),
+  })
+  assert.equal(changeKind(overtaken), 'ranking')
+  assert.equal(
+    explain(overtaken),
+    'Moved from 4th to 5th because Denver, CO now ranks above it. Its own value did not change (5 days).',
+  )
+  const rose = event({
+    rank_cause: 'other_hubs',
+    hubs_crossed: ['Dallas, TX', 'Denver, CO'],
+    previous: hub('chicago', 6, 8),
+    current: hub('chicago', 4, 8),
+  })
+  assert.match(
+    explain(rose),
+    /^Moved from 6th to 4th because Dallas, TX and Denver, CO no longer rank above it\./,
+  )
+  const mixed = event({
+    rank_cause: 'mixed',
+    hubs_joined: ['Chico, CA'],
+    hubs_crossed: ['Denver, CO'],
+    previous: hub('st_louis', 4, 9),
+    current: hub('st_louis', 6, 10),
+  })
+  assert.equal(changeKind(mixed), 'ranking') // other hubs' values also moved it: not a network change
+  assert.match(
+    explain(mixed),
+    /^Moved from 4th to 6th because Chico, CA was added above it and Denver, CO now ranks above it\./,
+  )
+  const many = event({
+    rank_cause: 'other_hubs',
+    hubs_crossed: ['A', 'B', 'C', 'D', 'E'],
+    previous: hub('x', 1, 8),
+    current: hub('x', 6, 8),
+  })
+  assert.match(explain(many), /because A, B, C and 2 other hubs now rank above it\./)
+  const unnamed = event({ rank_cause: 'other_hubs', hubs_crossed: [] })
+  assert.match(explain(unnamed), /because other hubs' values changed\./)
+})
+
+test('D82: the owner example (St. Louis 4th -> 5th, Chico, CA added 8th) never names Chico for St. Louis', () => {
+  const check = [
+    event({
+      metric: FREEZE,
+      hub_id: 'chico',
+      hub_name: 'Chico, CA',
+      changes: ['joined'],
+      previous: null,
+      current: days('chico', 1, 8, 10),
+    }),
+    event({
+      metric: FREEZE,
+      hub_id: 'st_louis',
+      hub_name: 'St. Louis, MO',
+      rank_cause: 'mixed', // as stored before D82
+      hubs_joined: ['Chico, CA'],
+      previous: days('st_louis', 5, 4, 9),
+      current: days('st_louis', 5, 5, 10),
+    }),
+    event({
+      metric: FREEZE,
+      hub_id: 'houston',
+      hub_name: 'Houston, TX',
+      rank_cause: 'hub_set',
+      hubs_joined: ['Chico, CA'],
+      previous: days('houston', 0, 8, 9),
+      current: days('houston', 0, 9, 10),
+    }),
+  ]
+  const [, stLouis, houston] = attribute(check)
+  assert.equal(stLouis.rank_cause, 'other_hubs') // Chico (8th) ranks below St. Louis (5th)
+  assert.deepEqual(stLouis.hubs_joined, [])
+  assert.equal(
+    explain(stLouis),
+    "Moved from 4th to 5th because other hubs' values changed. Its own value did not change (5 days).",
+  )
+  assert.doesNotMatch(explain(stLouis), /Chico/)
+  assert.equal(houston.rank_cause, 'hub_set') // Chico (8th) ranks above Houston (9th): verified
+  assert.deepEqual(houston.hubs_joined, ['Chico, CA'])
+  const sections = changeSections(check)
+  assert.deepEqual(
+    sections.map((s) => [s.id, s.items.length]),
+    [
+      ['ranking', 1],
+      ['network', 1],
+    ],
+  )
+  const net = sections[1].items[0]
+  assert.ok(net.type === 'network')
+  if (net.type !== 'network') return
+  assert.deepEqual(
+    net.group.events.map((e) => e.hub_name),
+    ['Chico, CA', 'Houston, TX'],
+  ) // St. Louis is not in the Chico event
+  assert.equal(net.group.summary, '1 rule · 1 other hub moved down one place')
+})
+
+test('D82: stored events are verified against their own check, or make no claim', () => {
+  // two hubs added, one above and one below; a removal below a hub that rose
+  const check = [
+    event({
+      hub_id: 'a',
+      hub_name: 'A, TX',
+      changes: ['joined'],
+      previous: null,
+      current: hub('a', 2, 10),
+    }),
+    event({
+      hub_id: 'b',
+      hub_name: 'B, TX',
+      changes: ['joined'],
+      previous: null,
+      current: hub('b', 6, 10),
+    }),
+    event({
+      hub_id: 'x',
+      rank_cause: 'hub_set',
+      hubs_joined: ['A, TX', 'B, TX'],
+      previous: hub('x', 3, 8),
+      current: hub('x', 4, 10),
+    }),
+    event({
+      hub_id: 'c',
+      hub_name: 'C, OH',
+      changes: ['left'],
+      current: null,
+      previous: hub('c', 7, 8),
+    }),
+    event({
+      hub_id: 'y',
+      rank_cause: 'mixed',
+      hubs_left: ['C, OH'],
+      previous: hub('y', 5, 8),
+      current: hub('y', 4, 10),
+    }),
+  ]
+  const out = attribute(check)
+  assert.deepEqual(out[2].hubs_joined, ['A, TX']) // B ranks below X: not named
+  assert.match(explain(out[2]), /^Moved from 3rd to 4th because A, TX was added above it\./)
+  assert.equal(out[4].rank_cause, 'other_hubs') // C was below Y: it cannot have lifted Y
+  assert.match(explain(out[4]), /because other hubs' values changed\./)
+  // the added hub's own alert is not in the list (e.g. an older, truncated page): nothing is claimed
+  const alone = attribute([check[2]])[0]
+  assert.equal(alone.rank_cause, null)
+  assert.equal(changeKind(alone), 'ranking')
+  assert.equal(explain(alone), 'Moved from 3rd to 4th. Its own value did not change (0.0500 %/yr).')
+  // derived since D82: passed through unchanged
+  const fresh = event({ rank_cause: 'hub_set', hubs_joined: ['A, TX'], hubs_crossed: [] })
+  assert.equal(attribute([fresh])[0], fresh)
+})
+
+test('D82 / D4: counts are not inflated; a move with other causes leaves the network event', () => {
+  const events = chicoCheck()
+  const items = changeItems(events)
+  assert.equal(items.length, 3) // one network event for 6 alerts, one ranking change, one exposure change
+  assert.equal(events.length, 8)
+  const net = items.find((i) => i.type === 'network')
+  assert.ok(net?.type === 'network' && net.group.events.length === 6)
+  const ranking = items.find((i) => i.kind === 'ranking')
+  assert.ok(ranking?.type === 'event')
+  if (ranking?.type !== 'event') return
+  assert.equal(
+    explain(ranking.event),
+    "Moved from 1st to 2nd because other hubs' values changed. Its own value did not change (5 days).",
+  ) // Chico, CA (7th) is not named for St. Louis (2nd)
 })
 
 test('joined and left hubs are network changes; coverage and status are data changes', () => {

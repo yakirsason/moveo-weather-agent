@@ -816,6 +816,15 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Screenshots:** 390 and 1280 px in the session scratchpad `m12h/`.
 - **Status:** committed on `m12h-alerts-refine`, not merged.
 
+## 2026-12-03 M12j Alerts rank causes (D82) on `m12j-alerts-cause`
+- **Scope:** owner finding D5 (hosted QA): ranking changes attributed to unrelated hub additions ("Moved from 4th to 5th: Chico, CA was added, …" although Chico ranks 8th, below St. Louis). Cause derivation and wording only; detection, thresholds, snapshots, history and missing-data handling unchanged; no dependency or model call ($0).
+- **Backend:** `alerts.rank_attribution` (replaces `rank_cause`): competition ranks, rank = 1 + hubs strictly above; a drop is explained by joined hubs now above it and hubs that overtook it, a rise by left hubs that were above it and hubs no longer above it; `hubs_joined`/`hubs_left` list only those hubs; additive `AlertEvent.hubs_crossed` names the crossing hubs (null before D82). OpenAPI client regenerated; architecture §5.
+- **Frontend:** named causes in the direction of the move ("because Denver, CO now ranks above it"); the network event keeps only `hub_set` moves; stored events verified against their own check's joined/left alerts (`attribute`), else no claim.
+- **D4:** counts unchanged (headline items, alerts in brackets, rule chips per alert).
+- **Tests:** backend 9 new `test_d82_*` + 2 D78 tests updated; `alerts.test.ts` 4 new + 2 updated; J10d runs on the stored and the derived shape of the St. Louis/Chico check.
+- **Screenshots:** 390 and 1280 px in the session scratchpad `m12j/`.
+- **Status:** committed on `m12j-alerts-cause`, not merged.
+
 ## 2026-12-03 M9 submission documentation on `m9-submission-docs`
 - **Scope:** docs and repository hygiene only; no code, test, contract or dependency change; no model calls ($0).
 - **Brief re-read** (the PDF outside the repository) and mapped requirement by requirement: `docs/submission/requirements-traceability.md`. Of 23 items, 20 are met. Two are partial: Miami vs Houston (the default model often compares the combined Flood index) and alerts (no active schedule, in-app delivery only, live webhook check pending). One is open: the AI-session export (owner).

@@ -1059,9 +1059,10 @@ class AlertRankCause(StrEnum):
     """[M12f, D78] Why a hub's rank moved while its own value and status did not (set on `rank` alerts only).
     Derived from the two snapshots; the detection of the change itself is unchanged."""
 
-    HUB_SET = "hub_set"  # only hubs joining or leaving the rule explain it (same place among the other hubs)
-    OTHER_HUBS = "other_hubs"  # same hub set: other hubs' values or statuses moved it
-    MIXED = "mixed"  # hubs joined or left, and other hubs' values also moved it
+    # [M12j, D82] counted in the direction the rank moved (competition ranks: only hubs strictly above count)
+    HUB_SET = "hub_set"  # only hubs joining above it (a drop) or leaving from above it (a rise) explain it
+    OTHER_HUBS = "other_hubs"  # only hubs ranked in both snapshots that crossed it (values or statuses)
+    MIXED = "mixed"  # both
 
 
 class AlertCheckStatus(StrEnum):
@@ -1130,8 +1131,14 @@ class AlertEvent(BaseModel):
     # [M12f, D78] A `rank` alert whose own value and status did not change: why the rank moved, and the hubs
     # that joined or left the rule in this check (names), so a network change never reads as a risk change
     rank_cause: AlertRankCause | None = None
+    # [M12j, D82] only the hubs that actually moved it: for a drop, the joined hubs ranked above it now; for
+    # a rise, the hubs that left and ranked above it before (events stored earlier may list every joined or
+    # left hub of the check; the UI verifies those before naming them)
     hubs_joined: list[str] = Field(default_factory=list)
     hubs_left: list[str] = Field(default_factory=list)
+    # [M12j, D82] hubs in both snapshots that crossed it in the direction it moved (a drop: now above it, not
+    # before; a rise: above it before, not now), set with `rank_cause`; None for events stored before D82
+    hubs_crossed: list[str] | None = None
 
 
 class AlertRuleStatus(BaseModel):

@@ -10,7 +10,8 @@ no LLM, and compares the result with the rule's last good snapshot:
   noise below the display precision never alerts; and by rank among the rule's hubs, status (e.g. value ->
   insufficient data) and hub revision (rename, relocation, restore). Hubs joining or leaving the rule's hub
   set (added, archived, restored) are reported with the rank changes they cause; a rank alert whose own
-  value did not change says why the rank moved (`rank_cause`: the hub set, other hubs, or both; D78), so a
+  value did not change says why the rank moved (`rank_cause`: the hub set, other hubs, or both; D78) and
+  names only the hubs that actually moved it (D82: a hub added or removed below it never does), so a
   network change never reads as a change in risk;
 - **a failed source never alerts and never overwrites the last good snapshot**: the rule's check is marked
   incomplete, with the hubs and reasons, and nothing is compared (a partial set would shift ranks);
@@ -359,43 +360,74 @@ def describe(
     return f"{hub_name}: " + "; ".join(parts) + "."
 
 
-def _place_among(hub_id: str, states: dict[str, AlertHubState], common: set[str]) -> int:
-    """How many of the `common` hubs rank strictly above the hub (competition ranks: ties share a place)."""
+def _strictly_above(hub_id: str, states: dict[str, AlertHubState]) -> set[str]:
+    """The hubs ranked strictly above the hub in one snapshot. With competition ranks (ties share a rank, the
+    next rank is skipped) the hub's rank is 1 + their number, so a hub level with it never counts."""
     own = states[hub_id].rank
     assert own is not None
-    return sum(1 for h in common if h != hub_id and (r := states[h].rank) is not None and r < own)
+    return {h for h, s in states.items() if h != hub_id and s.rank is not None and s.rank < own}
 
 
-def rank_cause(
+@dataclass(frozen=True)
+class RankAttribution:
+    """[M12j, D82] Why a hub's rank moved while its own value and status did not: the hubs that moved it, in
+    the direction it moved (hub ids, ordered by rank in the snapshot that shows them above it)."""
+
+    cause: AlertRankCause
+    joined: list[str]  # a drop: hubs that joined and rank above it now
+    left: list[str]  # a rise: hubs that left and ranked above it before
+    crossed: list[str]  # hubs in both snapshots now above it (a drop) or no longer above it (a rise)
+
+
+def rank_attribution(
     hub_id: str,
     changes: list[AlertChange],
     previous: dict[str, AlertHubState],
     current: dict[str, AlertHubState],
-) -> AlertRankCause | None:
-    """[M12f, D78] Why a `rank` alert's rank moved while the hub's own value and status did not. Explains the
-    alert; it never decides whether one is raised. With a changed hub set, the move is a network change
-    (`hub_set`) when the hub keeps its place among the hubs ranked in both snapshots and no hub above it
-    gained or lost its rank; otherwise other hubs' values or statuses moved it as well (`mixed`). With the
-    same hub set, other hubs' values or statuses moved it (`other_hubs`)."""
+) -> RankAttribution | None:
+    """[M12f, D78; M12j, D82] Explains a `rank` alert whose own value and status did not change; it never
+    decides whether an alert is raised.
+
+    The rank is 1 + the hubs strictly above it, so a move is exactly: joined hubs now above it (each pushes it
+    down one place), left hubs that were above it (each lifts it one place), and hubs in both snapshots that
+    crossed it (moved above it, or are no longer above it: a value or status change, a tie counting as not
+    above). Only the causes in the direction of the move are named: a drop by joined hubs above it and hubs
+    that overtook it; a rise by left hubs that were above it and hubs it is no longer below. A hub added or
+    removed below it, or level with it, never explains its move. `hub_set` when only joined/left hubs explain
+    it, `other_hubs` when only crossing hubs do, `mixed` when both."""
     if AlertChange.RANK not in changes or AlertChange.VALUE in changes or AlertChange.STATUS in changes:
         return None
     before, now = previous.get(hub_id), current.get(hub_id)
-    if before is None or now is None or before.rank is None or now.rank is None:
+    if before is None or now is None or before.rank is None or now.rank is None or before.rank == now.rank:
         return None
-    if previous.keys() == current.keys():
-        return AlertRankCause.OTHER_HUBS
-    both = previous.keys() & current.keys()
-    own_before, own_now = before.rank, now.rank
+    above_before, above_now = _strictly_above(hub_id, previous), _strictly_above(hub_id, current)
+    if now.rank > before.rank:  # moved down
+        network = above_now - previous.keys()
+        crossed = (above_now & previous.keys()) - above_before
+        by_rank = current
+    else:  # moved up
+        network = above_before - current.keys()
+        crossed = (above_before & current.keys()) - above_now
+        by_rank = previous
 
-    def above(h: str) -> bool:  # ranked above the hub in either snapshot
-        p, c = previous[h].rank, current[h].rank
-        return (p is not None and p < own_before) or (c is not None and c < own_now)
+    def ordered(ids: set[str]) -> list[str]:
+        return sorted(ids, key=lambda h: (by_rank[h].rank or 10**6, by_rank[h].hub_name))
 
-    if any((previous[h].rank is None) != (current[h].rank is None) and above(h) for h in both):
-        return AlertRankCause.MIXED  # a hub above it also gained or lost its rank (a status change)
-    common = {h for h in both if previous[h].rank is not None and current[h].rank is not None}
-    same_place = _place_among(hub_id, previous, common) == _place_among(hub_id, current, common)
-    return AlertRankCause.HUB_SET if same_place else AlertRankCause.MIXED
+    if network and crossed:
+        cause = AlertRankCause.MIXED
+    elif network:
+        cause = AlertRankCause.HUB_SET
+    elif crossed:
+        cause = AlertRankCause.OTHER_HUBS
+    else:  # cannot happen with competition ranks; never state a cause that is not supported
+        return None
+    drop = now.rank > before.rank
+    return RankAttribution(
+        cause=cause,
+        joined=ordered(network) if drop else [],
+        left=[] if drop else ordered(network),
+        crossed=ordered(crossed),
+    )
 
 
 def compare_snapshots(
@@ -416,8 +448,9 @@ def compare_snapshots(
         state = current.get(hub_id) or previous[hub_id]
         return (hub_id not in current, state.rank or 10**6, state.hub_name)
 
-    joined = [current[h].hub_name for h in sorted(current.keys() - previous.keys(), key=order)]
-    left = [previous[h].hub_name for h in sorted(previous.keys() - current.keys(), key=order)]
+    def name(hub_id: str) -> str:
+        return (current.get(hub_id) or previous[hub_id]).hub_name
+
     events: list[AlertEvent] = []
     for hub_id in sorted(previous.keys() | current.keys(), key=order):
         before, now = previous.get(hub_id), current.get(hub_id)
@@ -426,9 +459,8 @@ def compare_snapshots(
         )
         if not changes:
             continue
-        name = (now or before).hub_name  # type: ignore[union-attr]
-        cause = rank_cause(hub_id, changes, previous, current)
-        network = cause in (AlertRankCause.HUB_SET, AlertRankCause.MIXED)
+        hub_name = name(hub_id)
+        why = rank_attribution(hub_id, changes, previous, current)
         events.append(
             AlertEvent(
                 id=uuid.uuid4().hex,
@@ -436,15 +468,16 @@ def compare_snapshots(
                 rule_label=rule.label,
                 checked_at=checked_at,
                 hub_id=hub_id,
-                hub_name=name,
+                hub_name=hub_name,
                 changes=changes,
                 previous=before,
                 current=now,
                 metric=metric,
-                message=describe(name, changes, before, now, metric),
-                rank_cause=cause,
-                hubs_joined=joined if network else [],
-                hubs_left=left if network else [],
+                message=describe(hub_name, changes, before, now, metric),
+                rank_cause=why.cause if why else None,
+                hubs_joined=[name(h) for h in why.joined] if why else [],
+                hubs_left=[name(h) for h in why.left] if why else [],
+                hubs_crossed=[name(h) for h in why.crossed] if why else None,
             )
         )
     return events
