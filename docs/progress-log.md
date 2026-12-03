@@ -815,3 +815,12 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Tests:** `alerts.test.ts` rewritten and extended (19 tests); J10a–c updated, J10d (owner's Chico check at 1280 px) and J10d-m (390 px) added.
 - **Screenshots:** 390 and 1280 px in the session scratchpad `m12h/`.
 - **Status:** committed on `m12h-alerts-refine`, not merged.
+
+## 2026-12-03 M12k answer corrections (D83) on `m12k-answers`
+- **Scope:** the owner's hosted-QA findings D2 (Midwest winter starter asked for a period), D3 (Hurricane Irma attribution), D6 (concise answers without unrequested mitigation) and D11 (number formatting, CSV, repeated premise). No dependency, contract, model or paid call ($0).
+- **D2:** starter "Analyze Midwest winter disruption over the last 3 winters (Dec–Feb)"; the rule maps a season to explicit Dec–Feb date ranges, one metric each, and forbids presenting calendar-year values as a season. Verified with a FunctionModel run through the API (three winter columns, no clipping).
+- **D3:** the D76 storm rule was already deployed; added the deterministic `grounding.named_events` guard (named storms, "the <year> … freeze/derecho/outbreak") to the output validator's single repair; names from the user's questions or the cited evidence pass.
+- **D6:** insights name hubs to watch or assess, no mitigation unless asked; a brief-answer request gets one to three sentences without headings. SYSTEM_RULES 11,281 → 11,272 characters (offsets: wording already enforced by validators).
+- **D11:** D79 (merged after the deployed build) covers number display and CSV parity; added `agent.without_repeats` (a first paragraph or caveat that repeats premise_check is dropped after validation).
+- **Tests:** `tests/test_answer_corrections.py` (32), `tests/test_answer_quality.py` updated.
+- **Status:** committed on `m12k-answers`, not merged; live verification by the orchestrator.

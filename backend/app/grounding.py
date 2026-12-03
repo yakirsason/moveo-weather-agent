@@ -22,6 +22,8 @@ Every number and every rank claim in the answer text must be derivable from the 
   (the hub of a cited breakdown). The hint quotes the failing sentence.
 - [D79] the unit phrase "per $1M" (of building value) is a unit, not a claim; "<$0.01" (a value below the
   display floor) is accepted when the evidence holds such a value.
+- [D83] named storms and dated events ("Hurricane Irma", "the 2021 Texas freeze") that neither the user's
+  questions nor the cited evidence contain: the tools never report individual events (`named_events`).
 A claim that fails is returned with its text so the validator can ask the model for a correction.
 
 [D79] `round_to_shown` replaces a cited cell's raw value written at more precision than the components show
@@ -876,3 +878,87 @@ def round_to_shown(text: str, pairs: Sequence[tuple[float, str]], protected: Ite
         last = end
     out.append(text[last:])
     return "".join(out)
+
+
+# =========================================================================== named weather events (D83)
+# The tools report FEMA long-run estimates and ERA5 daily history, never individual storms or dated events, so
+# "driven by Hurricane Irma" or "the 2021 Texas freeze" is an unsupported attribution (D76 rule, deployed
+# answer). Kept narrow: a storm-type word followed by a capitalised name, or "the <year> <event noun>". Hazard
+# names ("Hurricane", "Winter Weather", "Ice Storm", "Severe Storm"), title-case labels ("Hurricane Loss",
+# "Severe Storm Frequency") and anything the user's questions or the cited evidence contain pass.
+
+_STORM_TYPE = (
+    r"(?:[Hh]urricanes?|[Tt]ropical\s+[Ss]torms?|[Ww]inter\s+[Ss]torms?|[Ss]uperstorms?|[Tt]yphoons?"
+    r"|[Cc]yclones?|[Ss]torms?)"
+)
+NAMED_STORM_RE = re.compile(rf"\b{_STORM_TYPE}\s+([A-Z][a-z]{{2,}})\b")
+YEAR_EVENT_RE = re.compile(
+    r"\b[Tt]he\s+(?:19|20)\d{2}\s+(?:[A-Z][a-z]+\s+){0,2}"
+    r"(?:freeze|blizzard|derecho|polar\s+vortex|(?:tornado|storm|flood|ice\s+storm|winter\s+storm)\s+outbreak)\b"
+)
+# Title-case words that follow a storm-type word in labels, headings and prose without naming a storm.
+NOT_A_STORM_NAME = frozenset(
+    """Activity Alley Alleys Analysis And Annual Are Assessment Belt Building Category Coast Coastal
+    Comparison Concerns Context Count Counts Damage Damages Data Day Days Disruption Dominance
+    Driver Drivers Event Events Exposure Exposures For Flood Flooding Frequency Frequencies From
+    Hazard Hazards Has Hub Hubs Ice Impact Impacts Index Inland Insights Is Landfall Landfalls Level
+    Levels Loss Losses Metric Metrics Mitigation Model Modelled Network Of Or Outlook Overview Path
+    Paths Per Preparedness Profile Rate Rates Rank Ranks Record Records Region Resilience Risk Risks
+    Season Seasons Severity Share Shares Strike Strikes Summary Surge Surges The Threat Threats
+    Total Totals Track Tracks Value Values Was Watch Warning Warnings Wave Waves Weather Were Wind
+    Winds With Zone Zones""".split()
+)
+
+
+def named_events(text: str, allowed_text: str = "") -> list[str]:
+    """[D83] Named storms ("Hurricane Irma", "Tropical Storm Allison", "Winter Storm Uri") and dated events
+    ("the 2021 Texas freeze") in `text` that `allowed_text` (the user's questions and the cited evidence) does
+    not contain. The tools never report such events, so an answer may not attribute values to them."""
+    allowed = allowed_text.lower()
+    prose = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))  # headings
+    found = [
+        m.group(0)
+        for m in NAMED_STORM_RE.finditer(prose)
+        if m.group(1) not in NOT_A_STORM_NAME and not re.search(rf"\b{m.group(1).lower()}\b", allowed)
+    ]
+    found += [m.group(0) for m in YEAR_EVENT_RE.finditer(prose) if m.group(0).lower() not in allowed]
+    return list(dict.fromkeys(" ".join(f.split()) for f in found))
+
+
+# =========================================================================== repeated premise check (D83)
+PREMISE_LABEL_RE = re.compile(r"^[\s*_#>]*premise(?:\s+check)?[\s*_]*:", re.IGNORECASE)
+PARAGRAPH_BREAK_RE = re.compile(r"\n[ \t]*\n\s*")
+REPEAT_RATIO = 0.85
+
+
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+(?:[.,][0-9]+)*", text.lower()))
+
+
+def restates(text: str, premise: str) -> bool:
+    """[D83] `text` repeats `premise` almost word for word (or is labelled as the premise check)."""
+    from difflib import SequenceMatcher
+
+    if PREMISE_LABEL_RE.match(text):
+        return True
+    a, b = _words(PREMISE_LABEL_RE.sub("", text)), _words(premise)
+    if not a or not b:
+        return False
+    return SequenceMatcher(None, a, b, autojunk=False).ratio() >= REPEAT_RATIO
+
+
+def without_repeated_premise(answer: str, premise: str | None) -> str:
+    """[D83] The UI shows premise_check in its own box above the answer. When the answer's first
+    paragraph repeats it (or is labelled "Premise check:"), that paragraph is dropped, provided the answer
+    keeps at least one more paragraph. Removing text never adds a claim, so the validated grounding still
+    holds. Idempotent."""
+    if not premise or not answer:
+        return answer
+    lead = answer.lstrip()
+    brk = PARAGRAPH_BREAK_RE.search(lead)
+    if brk is None:
+        return answer
+    rest = lead[brk.end() :]
+    if not rest.strip() or not restates(lead[: brk.start()], premise):
+        return answer
+    return rest

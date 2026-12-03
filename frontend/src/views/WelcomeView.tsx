@@ -4,7 +4,8 @@ import { api, isNetworkError, type HealthResponse, type Hub } from '../api/clien
 // Starter questions are ordinary prompts (P2): clicking one sends it like typed text.
 const STARTER_QUESTIONS = [
   'Which distribution hubs are most at risk?',
-  'Analyze winter disruption across the Midwest',
+  // An explicit, supported period (D83): winters are Dec–Feb date ranges, never calendar years.
+  'Analyze Midwest winter disruption over the last 3 winters (Dec–Feb)',
   'Compare Miami and Houston',
   'Where should we prioritize resilience investments?',
 ]

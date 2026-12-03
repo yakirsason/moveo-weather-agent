@@ -2,7 +2,9 @@
 answer first, components carry the data, two to four insights, follow-ups in suggestions), displayed
 precision only, limitations only in caveats, no positional words, and FEMA long-run frequency labelled apart
 from ERA5 history. The rules stay general (no case ids, golden values or hub names in the new rules) and
-no longer than before. FunctionModel only: no paid model calls."""
+no longer than before. [D83] Insights name hubs to watch, never mitigation unless asked; a request for a brief
+answer gets one to three sentences without headings. Phrases are compared with whitespace collapsed, so a
+rewrap of the rules is not a failure. FunctionModel only: no paid model calls."""
 
 from __future__ import annotations
 
@@ -35,8 +37,11 @@ ANSWER_QUALITY_PRINCIPLES = (
     "show a hub breakdown only when the question is about that hub",
     "never explain values with weather\n  mechanisms or events the tools don't report",
     "recommend actions only when asked what to do",
-    "use short headed\n  sections only for a multi-part question",
+    "short headed sections only for a multi-part question",
     "what it means for a logistics decision",
+    # [D83] no mitigation unless asked; brief answers stay brief
+    "(which hubs to watch or assess; no mitigation unless asked)",
+    "asked for a brief answer, give one to three sentences, no headings",
     "Answer every part of the question",
     "follow-up questions in suggestions, not in the answer",
     # repetition
@@ -72,6 +77,10 @@ PRESERVED = (  # completeness, grounding, premise checks, two dimensions, I1-I5 
 )
 
 
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
 def _section(title: str) -> str:
     start = RULES.index(title)
     end = re.search(r"\n[A-Z][^\n]*:\n", RULES[start + len(title) :])
@@ -103,14 +112,14 @@ def test_d75_instructions_reach_the_model_with_the_answer_quality_principles(tmp
     finally:
         env.close()
     instructions = next(m.instructions for m in seen if isinstance(m, ModelRequest) and m.instructions)
-    instructions = instructions.replace("\r\n", "\n")
+    instructions = _flat(instructions)
     for phrase in ANSWER_QUALITY_PRINCIPLES:
-        assert phrase in instructions, phrase
+        assert _flat(phrase) in instructions, phrase
 
 
 def test_d75_existing_rules_are_preserved() -> None:
     for phrase in PRESERVED:
-        assert phrase in RULES, phrase
+        assert _flat(phrase) in _flat(RULES), phrase
 
 
 def test_d75_overlapping_rules_were_merged_not_appended() -> None:
@@ -121,6 +130,7 @@ def test_d75_overlapping_rules_were_merged_not_appended() -> None:
         "Answer length adapts to the question",
         "At most one extra relevant check",
         "then the components, then the explanation",
+        "which hubs to watch, assess or plan around",  # [D83] invited mitigation advice
     ):
         assert removed not in RULES, removed
     assert RULES.count("Limitations go only in caveats") == 1

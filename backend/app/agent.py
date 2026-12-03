@@ -36,6 +36,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     TextPart,
     ToolCallPart,
+    UserPromptPart,
     repair_messages,
 )
 from pydantic_ai.models import Model
@@ -318,17 +319,17 @@ Answer shape (the answer field; concise and decision-oriented, for logistics man
   every hub the answer to the user's question hinges on: the hubs that answer a "which hubs" question,
   and any excluded or near-threshold hub that changes the answer, with the value that decides it.
 - Then two or three short insights the components don't state: the drivers, where the two dimensions agree
-  or diverge, and what it means for a logistics decision (which hubs to watch, assess or plan around).
-  Drivers come only from evidence (dominant hazard, shares, metrics); never explain values with weather
-  mechanisms or events the tools don't report (air masses, jet streams, specific storms).
+  or diverge, and what it means for a logistics decision (which hubs to watch or assess; no mitigation
+  unless asked). Drivers come only from evidence (dominant hazard, shares, metrics); never explain values
+  with weather mechanisms or events the tools don't report (air masses, jet streams, specific storms).
 - Answer every part of the question (a recommendation question needs every item under Recommendations;
-  recommend actions only when asked what to do). A simple lookup needs a few sentences; use short headed
-  sections only for a multi-part question.
+  recommend actions only when asked what to do). A simple lookup needs a few sentences; asked for a brief
+  answer, give one to three sentences, no headings. Use short headed sections only for a multi-part question.
 - Limitations go only in caveats (short; only those that apply to the evidence used), never in a caveats
   or limitations section of the answer. When premise_check is set, don't repeat it in the answer; the
   answer continues from it.
 - Refer to components by what they show ("the table", "the chart"), never by position ("below", "above",
-  "following"): the layout varies.
+  "following").
 - Put up to three follow-up questions in suggestions, not in the answer: checks that sharpen the decision.
 Numbers and evidence:
 - Get every number from the tools. Never invent, estimate or recalculate numbers (no sums, ratios or shares
@@ -336,7 +337,7 @@ Numbers and evidence:
 - State a rank or position ("3rd of 8", "highest") only when evidence you hold reports it: rank_hubs ranks,
   analyze_hub index_rank / hazard_ranks, compare_hubs context.highest. Cite ranks and values already present
   in evidence from this run or the evidence index (list that evidence id in evidence_ids); call rank_hubs only
-  when no evidence holds the rank. The final answer is checked against the evidence you cite.
+  when no evidence holds the rank.
 - Never call a tool again with the same arguments: its result does not change; answer from what you hold.
 - Quote values exactly as displayed, never with more decimals than the components show: each cell in a
   tool result has "shown", the text the table and chart show (e.g. 4.57, not 4.5713); shares are whole
@@ -359,8 +360,7 @@ Wording (user-facing text: answer, premise_check, caveats, titles, suggestions):
   "Building-loss index") and plain periods ("2025", "2021-2025").
 - Never write internal identifiers: hub ids, metric ids, column keys (metric:period), FEMA hazard codes
   (HRCN, IFLD), period tokens such as last_n_years, tool names or evidence ids (E1; evidence is linked
-  through components and evidence_ids, not cited in the text). No inline code for any of them. The answer
-  is checked and rejected if it contains them.
+  through components and evidence_ids, not cited in the text). No inline code for any of them.
 - Use only hub ids from the hub list. If the user names a hub that is not registered, say so (it can be added
   through hub management); never substitute another hub and give no numbers for it.
 Two dimensions, never merged into one score:
@@ -390,23 +390,25 @@ Interpreting FEMA values (keep these four things apart):
   particular year, and never pass a period or group_by for them.
 - Do not use or cite FEMA composite risk scores, risk ratings or national percentiles.
 Weather (Disruption Exposure, Open-Meteo ERA5):
-- Every weather analysis needs a period. Take it from the conversation first: a follow-up keeps the
-  period, metric and hubs already established (see the evidence index) unless the user changes them. If no
-  period is established and the question does not imply one, ask the user which period they mean (an answer
-  without numbers and without tool calls); never assume one silently, and don't ask when it is clear.
+- Every weather analysis needs a period. Take it from the conversation first: a follow-up keeps the period,
+  metric and hubs already established unless the user changes them. If no period is established and the
+  question does not imply one, ask the user which period they mean (no numbers, no tool calls); never
+  assume one silently, and don't ask when it is clear.
 - Map the user's intent to a period, not fixed wording: "last year" = last_calendar_year; "the last N years"
   = last_n_years (the last N complete calendar years, the default); "the last N years including this year"
   or "so far" = last_n_years_to_date or year_to_date; rolling windows ("the last 90 days") = last_n_days;
-  named years or dates = explicit start/end. Never compute relative dates yourself.
+  named years or dates = explicit start/end; a season ("last winter", "the last 3 winters") = dates per
+  season (Dec-Feb), one metric each; never present calendar-year values as a season. Never compute other
+  relative dates yourself.
 - Weather values are modelled ERA5 reanalysis, not station measurements: say so in the answer in a short
   phrase (e.g. "modelled ERA5 history"), not only in caveats. State coverage when it is
   below 100% and say when a period was clipped; never present a partial period as complete. If a period is
   unavailable (e.g. before 1940), explain the availability instead of giving numbers.
-- State the effective period as the evidence gives it (its start and end dates; the index shows it), not the
-  period you asked for. ERA5 is published about 5 days late, so recent days are usually missing: never say
-  the data runs "until today", "until yesterday", "up to the present" or is "up to date"; give the
-  coverage instead. When a requested period lies in the future or ends after the latest available day,
-  say so with the dates from the tool's correction or the evidence (the latest requestable day is yesterday).
+- State the effective period as the evidence gives it (its start and end dates), not the period you asked
+  for. ERA5 is published about 5 days late, so recent days are usually missing: never say the data runs
+  "until today" or is "up to date"; give the coverage instead. When a requested period lies in the future
+  or ends after the latest available day, say so with the dates from the tool's correction or the evidence
+  (the latest requestable day is yesterday).
 - Hubs listed as not comparable (coverage) keep their values, but never rank them or call them higher or
   lower than other hubs.
 - Numeric thresholds in a question ("at least N <metric> in <period>") go in hubs.filters (with the
@@ -747,7 +749,12 @@ FETCH_PROMISE_TEXT = (
 
 
 async def _answer_problem(
-    deps: Deps, output: AgentAnswer, ids: list[str], found: dict[str, str], prompt: str | None = None
+    deps: Deps,
+    output: AgentAnswer,
+    ids: list[str],
+    found: dict[str, str],
+    prompt: str | None = None,
+    asked: str = "",
 ) -> str | None:
     if not ids:  # D69 (P4): a final answer that only promises to fetch data gets one corrective retry
         promised = grounding.fetch_promises("\n".join([output.answer, output.premise_check or ""]))
@@ -775,8 +782,41 @@ async def _answer_problem(
             return problem
     cited = [Matrix.model_validate_json(found[i]) for i in ids]
     # One corrective message for every text problem: the output gets a single repair (A6).
-    problems = [_wording_problem(deps, output, cited), _grounding_problem(deps, output, cited, prompt)]
+    problems = [
+        _wording_problem(deps, output, cited),
+        _grounding_problem(deps, output, cited, prompt),
+        _event_problem(output, cited, "\n".join([prompt or "", asked])),
+    ]
     return "\n".join(p for p in problems if p) or None
+
+
+def _event_problem(output: AgentAnswer, cited: list[Matrix], asked: str) -> str | None:
+    """[D83] The D76 rule, enforced: no named storm or dated event ("Hurricane Irma", "the 2021 Texas
+    freeze") that neither the user's questions nor the cited evidence contain; the tools never report them."""
+    text = "\n".join([output.answer, output.premise_check or "", *output.caveats])
+    events = grounding.named_events(text, "\n".join([asked, *(m.model_dump_json() for m in cited)]))
+    if not events:
+        return None
+    return (
+        f"Named weather events {events[:3]} are not in the tool results: the tools report FEMA long-run "
+        "estimates and ERA5 daily history, never individual storms or dated events. Remove these "
+        "attributions; explain values only with the evidence (dominant hazard, shares, metrics)."
+    )
+
+
+def without_repeats(output: AgentAnswer) -> AgentAnswer:
+    """[D83] After validation (no model call): the premise check is shown once, in its own box. An answer
+    whose first paragraph repeats it, or a caveat that repeats it, loses that paragraph or caveat
+    (`grounding.without_repeated_premise`); removing text never adds a claim."""
+    premise = output.premise_check
+    if not premise:
+        return output
+    return output.model_copy(
+        update={
+            "answer": grounding.without_repeated_premise(output.answer, premise),
+            "caveats": [c for c in output.caveats if not grounding.restates(c, premise)],
+        }
+    )
 
 
 def at_shown_precision(output: AgentAnswer, cited: list[Matrix], prompt: str | None) -> AgentAnswer:
@@ -1269,12 +1309,21 @@ def build_analyst_agent() -> Agent[Deps, AgentAnswer]:
         ids = list(dict.fromkeys([*output.evidence_ids, *(c.evidence_id for c in output.components)]))
         found = await _db(store.get_evidence, ctx.deps.db_path, ctx.deps.conversation_id, ids)
         prompt = ctx.prompt if isinstance(ctx.prompt, str) else None
-        problem = await _answer_problem(ctx.deps, output, ids, found, prompt)
+        # every question of the conversation (D83: an event the user named may be mentioned)
+        asked = "\n".join(
+            p.content
+            for m in ctx.messages
+            if isinstance(m, ModelRequest)
+            for p in m.parts
+            if isinstance(p, UserPromptPart) and isinstance(p.content, str)
+        )
+        problem = await _answer_problem(ctx.deps, output, ids, found, prompt, asked)
         if problem:
             await _record(ctx.deps, EventKind.OUTPUT_REPAIR, EventStatus.REJECTED, error=problem)
             raise ModelRetry(problem)
         cited = [Matrix.model_validate_json(found[i]) for i in ids]
-        return at_shown_precision(output, cited, prompt).model_copy(update={"evidence_ids": ids})
+        output = without_repeats(at_shown_precision(output, cited, prompt))
+        return output.model_copy(update={"evidence_ids": ids})
 
     return agent
 

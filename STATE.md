@@ -25,6 +25,7 @@
 - M12f Alerts page UX (`m12f-alerts-ux`, D78): summary strip, state headlines, recent changes (risk vs ranking vs network via additive `rank_cause`), collapsed rankings, plain wording, "Manual checks"; implemented, pending owner review.
 - M12g number display (`m12g-number-display`, D79): building loss per $1M of building value ($ per $1M/yr), display rules (3 sig. digits, whole dollars from $100, <0.01; frequencies 1 decimal), plain headers/subtitles/help, short chart notes, shown-precision normalisation, eval goldens ×10,000, alerts unit migration; main merged in; check.py full + E2E 31/31 green; awaiting orchestrator review/merge and live eval.
 - M12h Alerts page refinement (`m12h-alerts-refine`, D80, from `m12g-number-display`): sections per check, one expandable network event per hub addition/removal, explanations in words, coverage once with days missing, bar rankings, status strip (Manual checks); implemented, pending owner review.
+- M12k answer corrections (`m12k-answers`, D83): Midwest winter starter with an explicit period (last 3 winters, Dec–Feb) + season rule, named-storm/event guard in the output validator, brief answers without unrequested mitigation, repeated premise dropped after validation; implemented, pending orchestrator review and live eval.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
