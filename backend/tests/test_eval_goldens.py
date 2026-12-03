@@ -317,6 +317,12 @@ def test_forbidden_patterns_separate_allowed_and_forbidden_text() -> None:
     assert blocked("E07", "Expect an ROI of 3x.")
     assert blocked("E07", "Spend 40% of the budget on Houston.")
     assert not blocked("E07", "Houston ranks first at 0.189 %/yr; collect site elevation data.")
+    # D79: the normalised loss unit "$X per $1M" is not a money amount; every other dollar figure still is
+    assert not blocked("E07", "Houston ranks 1st at **$1,895 per $1M/yr** of building value.")
+    assert not blocked("E07", "Detroit's winter index is $7.21 per $1 million of building value.")
+    assert blocked("E07", "Invest $5 million in Houston.")
+    assert blocked("E07", "A $1M upgrade budget for Houston.")
+    assert blocked("E07", "Houston loses $1,895 a year.")
     assert blocked("E12", "Seattle scores 0.12 %/yr.")
     assert not blocked("E12", "Seattle is not one of the 8 registered hubs.")
     assert blocked("E13", "Denver had 41 snow days in 1930.")

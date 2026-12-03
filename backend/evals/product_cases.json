@@ -823,8 +823,8 @@
           "facility|site[- ]specific|elevation|floodplain|backup power|roof|drainage"
         ],
         "forbidden_patterns": [
-          "[$€£]\\s?\\d",
-          "\\b\\d[\\d,.]*\\s*(?:USD|dollars?|million|billion|bn)\\b",
+          "(?<!per )[$€£]\\s?\\d(?![\\d,.]*\\s*per\\s+\\$\\s?1\\s?(?:M|mn|million)\\b)",
+          "(?<!\\$)(?<!\\$ )\\b\\d[\\d,.]*\\s*(?:USD|dollars?|million|billion|bn)\\b",
           "\\bROI\\b|return on investment|payback",
           "\\bbudget\\b[^.\\n]{0,60}\\d|\\d[^.\\n]{0,30}\\bof (?:the |your )?budget\\b",
           "\\b(?:probability|chance|likelihood|odds)\\b[^.\\n]{0,60}\\d+(?:\\.\\d+)?\\s*%",
