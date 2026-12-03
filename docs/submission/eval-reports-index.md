@@ -2,7 +2,7 @@
 
 Every compatibility and evaluation report in `backend/reports/`, grouped by round. Each `.json` has a Markdown twin (`.md`) with the per-case table and the failed rules. Values are copied from each report's `summary` (pass/fail are **cases** that passed every run; cost is the run's total estimated USD; median is the median turn latency). All product evaluations use the 16 cases of `backend/evals/product_cases.json`, clock 2026-12-02, live sources from a warm cache, and limits of 10 requests, 24 tool calls and 90 s, unless noted.
 
-Holdout results are deliberately **not** listed: the holdout set and its reports are kept outside the repository. Methodology and interpretation: [evaluation-summary.md](evaluation-summary.md); failure classification of rounds 1–2: [audit](../audit/eval-audit-2026-12-02.md).
+Holdout results are deliberately **not** listed: the holdout set and its reports are kept outside the repository (D71 records the result, 30/32). Methodology, interpretation and the explanation of each recent failure: [evaluation-summary.md](evaluation-summary.md); failure classification of rounds 1–2: [audit](../audit/eval-audit-2026-12-02.md).
 
 ## Compatibility checks (`python -m app.cli compat-check`, 4 scenarios)
 
@@ -12,6 +12,7 @@ Holdout results are deliberately **not** listed: the holdout set and its reports
 | `compat-20261202T163932Z.json` | google:gemini-3.5-flash-lite | default | 4/4 | $0.0029 |
 | `compat-20261202T173738Z.json` | google:gemini-3.5-flash-lite | default | 4/4 | $0.0030 |
 | `compat-20261202T175453Z.json` | google:gemini-3.8-flash | MEDIUM | 4/4 | $0.0112 |
+| `compat-20261202T201234Z.json` | google:gemini-3.6-flash | LOW | 4/4 | $0.0102 |
 
 ## Hydrogen: interim runs and the first acceptance run
 
@@ -60,7 +61,7 @@ Holdout results are deliberately **not** listed: the holdout set and its reports
 
 ## Round 3: after D68/D69 (build `27b439c`, 2 runs per case)
 
-> **Status at the time of writing:** these reports exist in the main checkout's `backend/reports/` but are not yet committed (the orchestrator commits them), and the round may still be adding configurations. Values are copied from the JSON summaries as they stood; recheck before quoting. The application default (`gemini-3.8-flash` MEDIUM) has no round-3 report yet.
+Committed in `9eb6c35`. The default at the time (`gemini-3.8-flash` MEDIUM, D66) has no round-3 report; this round led to D71 (`gemini-3.6-flash` LOW).
 
 | Report | Model | Thinking | Runs/case | Pass / fail / skipped | Cost | Median | Note |
 |---|---|---|---|---|---|---|---|
@@ -73,3 +74,15 @@ Holdout results are deliberately **not** listed: the holdout set and its reports
 | `evals-20261202T193809Z-anthropic_claude-haiku-5-5-HIGH.json` | anthropic:claude-haiku-5-5 | HIGH | 2 | 12 / 4 / 0 | $0.0771 | 12.7 s | |
 | `evals-20261202T193808Z-anthropic_claude-sonnet-5-5-LOW.json` | anthropic:claude-sonnet-5-5 | LOW | 2 | 5 / 3 / 8 | $1.5419 | 9.3 s | **Incomplete:** stopped by its `--max-cost` budget ($1.60); 8 cases skipped |
 | `evals-20261202T193806Z-anthropic_claude-sonnet-5-5-MEDIUM.json` | anthropic:claude-sonnet-5-5 | MEDIUM | 2 | 7 / 3 / 6 | $1.6263 | 10.0 s | **Incomplete:** stopped by its `--max-cost` budget ($1.60); 6 cases skipped |
+
+## Default model after D71: regressions on the M12 builds (`gemini-3.6-flash` LOW)
+
+| Report | Context | Runs/case | Pass / fail | Cost | Median | Note |
+|---|---|---|---|---|---|---|
+| `evals-20261202T230947Z-gemini-3.6-flash-LOW.json` | After M12a + M12c (D73, D75) | 1 | 15 / 1 | $0.2705 | 12.4 s | E02 (Flood category index instead of per-hazard values) |
+| `evals-20261202T233956Z-gemini-3.6-flash-LOW.json` | D76 items 1–4 | 1 | 14 / 2 | $0.2687 | 10.0 s | E02 (coastal flooding not named), E03 (ERA5 not named; fixed by D76 item 5) |
+| `evals-20261202T234447Z-gemini-3.6-flash-LOW.json` | E02, E03 after D76 item 5 | 2 | 1 / 1 | $0.0523 | 12.4 s | E03 2/2; E02 1/2 |
+| `evals-20261202T235332Z-gemini-3.6-flash-LOW.json` | E01, E04, E05, E07, E10 after D76 item 6 | 1 | 5 / 0 | $0.1167 | 17.4 s | |
+| `evals-20261203T013551Z-gemini-3.6-flash-LOW.json` | Full regression after merging D79 | 1 | 12 / 4 | $0.2115 | 9.6 s | E02 (metric choice), E04 (rank wording), E07 (money rule vs the D79 unit), E09 (one combined tool call) |
+| `evals-20261203T014021Z-gemini-3.6-flash-LOW.json` | Rerun of the four, E07 rule fixed (`380c299`) | 2 | 2 / 2 | $0.1259 | 14.2 s | E04 2/2, E07 2/2; E02 0/2, E09 0/2 |
+| TODO(final) | Final regression on the final build | 1 | TODO(final) | TODO(final) | TODO(final) | Filled in by the orchestrator |

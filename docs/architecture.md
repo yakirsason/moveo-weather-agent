@@ -1,6 +1,6 @@
 # Architecture: AI Weather Risk Analyst
 
-**Status:** consolidated design (Phase 3, 2026-12-02). This is the **single source of truth** for the current design.
+**Status:** consolidated design (Phase 3, 2026-12-02), finalised for submission (M9, 2026-12-03). This is the **single source of truth** for the current design. The methodology, the decision summary and the assumptions, limitations and trade-offs are in §13–§15.
 
 **Based on:**
 - D1–D21 and approved amendments A1–A8 ([decisions.md](decisions.md));
@@ -26,7 +26,7 @@ The product reports two separate analytical dimensions and never merges them int
 
 | Dimension | Question it answers | Data | KPI |
 |---|---|---|---|
-| **Physical Asset Risk** | Where is long-term weather damage to buildings highest? | FEMA National Risk Index v1.20 (county, release-based) | **Building-loss prioritization index**: the sum of the 10 hazard ALRBs, as % of county building value per year. The dominant hazard is always shown |
+| **Physical Asset Risk** | Where is long-term weather damage to buildings highest? | FEMA National Risk Index v1.20 (county, release-based) | **Building-loss index**: expected annual building loss in USD per $1M of the county's building value (FEMA ALRB × 1,000,000, D79), summed over the 10 selected hazards. The dominant hazard and its share are always shown |
 | **Disruption Exposure** | How often does disruptive weather occur? | FEMA hazard frequencies (per hazard, never summed) and Open-Meteo ERA5 history for any supported period | Per-metric values: snow days, freezing days, precipitation, maximum gusts, … |
 
 Neither dimension is a shutdown probability, a shipment delay or a company financial loss.
@@ -40,6 +40,7 @@ flowchart LR
     C[Chat workspace + answer components]
     S[Conversation sidebar]
     H[Hub management P2]
+    AV[Alerts view bonus]
   end
   subgraph BE[Backend: Python 3.11+, FastAPI, modular monolith]
     API[main.py<br/>REST + OpenAPI]
@@ -50,10 +51,12 @@ flowchart LR
     HR[hubs.py<br/>Hub Registry + onboarding resolver]
     SRC[sources/<br/>FEMA · Open-Meteo archive ·<br/>geocoding clients · cache · dedupe]
     ST[store.py<br/>SQLite]
+    AL[alerts.py + loading.py<br/>alert rules, no LLM]
   end
   LLM[(LLM provider:<br/>one configured model)]
   EXT[(FEMA NRI · Open-Meteo archive &<br/>geocoding · US Census Geocoder)]
-  W & C & S & H -->|JSON| API
+  W & C & S & H & AV -->|JSON| API
+  API --> AL --> EN
   API --> AG --> LLM
   AG -->|tools| EN
   EN --> MR & HR & SRC
@@ -119,10 +122,13 @@ frontend/
                           # (pinned, with typescript 5.9.3: TS 7 has no JS API); [M6] charts
   src/
     api/                  # generated OpenAPI types + thin fetch client
-    views/                # WelcomeView, ChatView, HubsView [P2]
-    components/           # Sidebar, MessageInput, AnswerView, DataTable, MatrixChart (bar|line),
-                          # MetricCards, Breakdown, SourcesPanel, AnalysisTrace, StatusBanner
-docs/                     # decisions, product-decisions, architecture, review, plan, ai-session/
+    views/                # WelcomeView, HubsView + HubLocationDialog + RowMenu [P2], AlertsView [D70]
+    components/           # ChatView, ConversationSidebar, AnswerView, DataTable, MatrixChart (bar|line),
+                          # MetricCards, Breakdown, SourcesPanel, AnalysisTrace, StatusBanner, Icon
+    *.ts                  # format (the one number formatter), display, trace, progress, speech, alerts, …
+  e2e/                    # Playwright journeys J1–J16
+docs/                     # design, architecture, decisions, product-decisions, plan, deploy, demo script,
+                          # progress log, audit/, submission/, ai-session/ (owner's export)
 research/                 # Phase 1 + onboarding feasibility evidence (read-only)
 ```
 
@@ -649,7 +655,7 @@ A Hubs view with these functions:
 ### 9.5 States
 | State | Display |
 |---|---|
-| Pending | Thinking indicator with elapsed time; input disabled for this conversation; [P2] live trace events via polling |
+| Pending | Elapsed time and the latest live progress steps (polling `GET …/progress`, D74 U21; no model text or values before validation); input disabled for this conversation |
 | `partial` | Amber banner: what is available and what failed (`StatusBanner`, readable `error.message`; retry if `retryable`) |
 | `failed` | Red banner with a retry button if `retryable` |
 | [M5b] Source failed for some hubs | Amber "Some source data is unavailable" banner listing `source_issues` (with "Ask again" when retryable); the cells show "Unavailable" |
@@ -677,7 +683,7 @@ An **Alerts** view in the navigation column (`views/AlertsView.tsx`; states, cou
 | Fallback model | None: one model per run, no routing and no fallback (D66, D71). The trace hook still records `fallback` events if a fallback is ever configured |
 | Reasoning | Gemini thinking settings in config (`google_thinking_config` or the provider-agnostic `Thinking` capability). Exact supported values are verified in M0 (D22) |
 | Secrets | `.env` (gitignored); `.env.example` committed; keys never logged or traced |
-| Deployment (M9a prepared; M9c Render Blueprint `render.yaml`, not deployed) | One container (`Dockerfile`): FastAPI serves the built frontend from `STATIC_DIR` at `/` with SPA fallback (`app/web.py`, outside the OpenAPI schema), SQLite at `DB_PATH` on a persistent volume, single instance. `RequestGuard`: bodies over `MAX_REQUEST_BYTES` → 413; optional `ACCESS_TOKEN` gate (HTTP Basic/Bearer, off by default; `/api/health` open); [D72] `REQUIRE_ACCESS_TOKEN=true` without a token → 503 on every route except health (fail closed); state-changing requests marked cross-site by the browser (`Sec-Fetch-Site`, else `Origin` vs `Host`) → 403 and form content types → 415 (always on); `API_DOCS=false` in the container. All unset in development. See [deploy.md](deploy.md) |
+| Deployment (Render Blueprint `render.yaml`; deployed at https://weather-risk-analyst-hr6l.onrender.com, access token required) | One container (`Dockerfile`): FastAPI serves the built frontend from `STATIC_DIR` at `/` with SPA fallback (`app/web.py`, outside the OpenAPI schema), SQLite at `DB_PATH` on a persistent volume, single instance. `RequestGuard`: bodies over `MAX_REQUEST_BYTES` → 413; optional `ACCESS_TOKEN` gate (HTTP Basic/Bearer, off by default; `/api/health` open); [D72] `REQUIRE_ACCESS_TOKEN=true` without a token → 503 on every route except health (fail closed); state-changing requests marked cross-site by the browser (`Sec-Fetch-Site`, else `Origin` vs `Host`) → 403 and form content types → 415 (always on); `API_DOCS=false` in the container. All unset in development. See [deploy.md](deploy.md) |
 | Reproducibility | `TODAY_OVERRIDE` for evaluations and tests; pinned dependency versions |
 
 ## 11. Testing (summary)
@@ -687,7 +693,7 @@ An **Alerts** view in the navigation column (`views/AlertsView.tsx`; states, cou
 | Unit | Engine (golden values from `research/data-feasibility/results`), ranks and ties, filters, grouping and descriptive stats, D10 statuses, period resolution, request keys, view slicing, CSV = display | pytest, fixed clock, recorded fixtures |
 | Integration | Source clients (httpx `MockTransport` + recorded JSON, including the onboarding fixtures); store (cascade, isolation, reuse); agent ↔ tools via `FunctionModel` scripts (parallel, dependent, invalid arguments → retry, timeout → partial, view change with no tool call); API with `TestClient` + OpenAPI snapshot | `models.ALLOW_MODEL_REQUESTS=False`; live checks only with `-m live` |
 | AI evaluation | M0 minimal live compatibility check (Gemini: tool calling, structured output) and the final product evaluation (live tools, persistence, API) | `python -m app.cli compat-check` · `python -m app.cli run-evals` |
-| End-to-end | A small, focused browser suite over the acceptance journeys (D28): `frontend/e2e/j1…j8-*.spec.ts`, plus [D70] `j10-alerts.spec.ts` | Playwright (`@playwright/test`, exact pin) on the installed Google Chrome, scripted-model mode (deterministic) + a short live run before delivery |
+| End-to-end | A small, focused browser suite over the acceptance journeys (D28): `frontend/e2e/j1…j16-*.spec.ts` (J1–J8 product journeys, J7b/J7c hubs, J9 voice, J10 alerts, J11–J16 mobile layout, auto-scroll, trace wording, composer, live progress, sidebar) | Playwright (`@playwright/test`, exact pin) on the installed Google Chrome, scripted-model mode (deterministic) + a short live run before delivery |
 
 **Scripted-model mode (M6):** `MODEL_ID=function:scripted` runs the real agent, tools, store and API with a deterministic keyword script (`app/scripted.py`, pure; adapted to a `FunctionModel` in `agent.py`) instead of Gemini. It calls the real tools, so every number still comes from the engine; its narrative contains no numbers. Test triggers: `[scripted-fail]` (provider failure before any tool → `failed`) and `[scripted-partial]` (failure after the first tool → `partial`). Frontend unit tests run with `npm test` (Node's built-in test runner with type stripping; no dependency).
 
@@ -702,7 +708,7 @@ The cases and journeys are in [implementation-plan.md](implementation-plan.md) �
 ## 12. Alerts (bonus A1, D70)
 
 The brief's bonus "a scheduled or webhook-triggered alert when a hub's risk score changes", built without an
-LLM and without a merged score (D8). Plan: `docs/plans/bonus-plan.md` §2 (option A1, shared loading option a).
+LLM and without a merged score (D8). Approved as option A1 in D70 (bonus assessment, 2026-12-02).
 
 **Rules** (`backend/alerts.json`, path `ALERTS_FILE`; loaded and validated against the Metric Registry at
 startup, so an unknown metric or a duplicate id stops the app): `id`, `label`, ONE `metric` (`MetricRequest`:
@@ -724,7 +730,7 @@ rule's last good snapshot:
 | Displayed value changed (`presentation.display_text`, the shared formatter's rule) | `value` alert; float noise below the display precision never alerts |
 | Rank among the rule's hubs changed (engine competition rank, ties share a rank) | `rank` alert |
 | A hub joined or left the set (added, restored, archived) | `joined` / `left` (reported with the rank condition, since they shift ranks) |
-| [D78] A rank moved while the hub's own value and status did not | the `rank` alert carries `rank_cause`: `hub_set` (same place among the hubs ranked in both snapshots and no hub above it gained or lost a rank: a network change, with `hubs_joined`/`hubs_left`), `other_hubs` (same hub set) or `mixed`; derived after detection, so which alerts are raised is unchanged |
+| [D78, D82] A rank moved while the hub's own value and status did not | `alerts.rank_attribution` names only the hubs that actually moved it. With competition ranks, rank = 1 + the hubs strictly above, so a move is exactly: hubs that joined and now rank above it (each pushes it down one place), hubs that left and ranked above it (each lifts it one place), and hubs in both snapshots that crossed it (`hubs_crossed`: moved above it, or are no longer above it; a tie counts as not above). Only causes in the direction of the move are named; a hub added or removed below it, or level with it, never explains the move. `rank_cause` is `hub_set` (only joined/left hubs: a network change, with `hubs_joined`/`hubs_left`), `other_hubs` (only crossing hubs) or `mixed` (both). Derived after detection, so which alerts are raised is unchanged; events stored before D82 may list every joined or left hub of their check, and the Alerts view verifies them before naming any |
 | Status changed (e.g. value → insufficient data) | `status` alert; the new state keeps `value = null` and the status word (D10: never 0) |
 | Hub revision changed (rename D37, relocation, restore D44) | `revision` alert |
 | Weather: the hub's observed days or ranking eligibility changed, or another hub's eligibility moved its rank | `coverage` (D34): reported as a change in data coverage, never as a value or rank (risk) change |
@@ -743,6 +749,14 @@ IMMEDIATE`), so a CLI run and a server check never store the same alert twice. *
 and the Alerts view (§9.6), which therefore states "Manual checks" (D78). **Not built** (plan A2/A3): an in-process timer, an outbound webhook, rules created
 in chat, LLM-written alert text.
 
+**Access and scheduling in the deployment.** The webhook sits behind the same `RequestGuard` as every other route
+except `/api/health` (`app/web.py`): with `ACCESS_TOKEN` set it needs `Authorization: Bearer <token>` or HTTP Basic
+with the token as the password (any user name); without it the response is 401. A token-less deployment with
+`REQUIRE_ACCESS_TOKEN=true` answers 503. Scripts send no `Origin`/`Sec-Fetch-Site` header, so the D72 cross-site
+check does not affect them; a form content type would get 415. **No automatic schedule is active**: the app has
+no timer and `render.yaml` defines no cron job, so checks run only when someone presses Check now, calls the
+webhook or runs the CLI. An external scheduler (cron, Windows Task Scheduler, a CI job) can call either.
+
 **Store** (§6): fixed statement counts: a good check = 6 statements in one transaction (read state, read
 snapshots, upsert state, delete the rule's snapshots, batched insert of snapshots, batched insert of events); a
 failed check = 1; listing = 3 (events: one statement that always includes the whole latest check). Alert tables are independent of conversations (deleting one leaves them).
@@ -757,3 +771,96 @@ failed check = 1; listing = 3 (events: one statement that always includes the wh
    8th (network change), and the restored revision is the new baseline for that hub. Relocating a hub to another
    county changes its own value: a risk change with the previous and new value (J10a). The same flow runs from a terminal with
    `python -m app.cli check-alerts`. E2E: `frontend/e2e/j10-alerts.spec.ts`.
+
+## 13. Data sources and risk methodology
+
+### 13.1 Data sources
+
+| Source | Client | What is used | Version, licence, freshness |
+|---|---|---|---|
+| **FEMA National Risk Index, Counties** (ArcGIS FeatureServer, one consolidated `STCOFIPS IN (…)` query) | `sources/fema.py` | Per hazard: `ALRB` (expected annual building loss rate), `EALB` (expected annual building loss, USD), `EXPB` (building exposure, USD), `AFREQ` (annualized frequency); `BUILDVALUE`, `NRI_VER`. The per-hazard `_EALR` rating text is read **only** to determine the D10 data status (Not Applicable, Insufficient Data, No Expected Annual Losses); it is never shown, ranked or compared | v1.20, December 2025 (`FEMA_EXPECTED_VERSION`); release-based long-term estimates, never a statistic for a particular year; FEMA citation statement shown in the UI and CSV |
+| **Open-Meteo Historical Weather API** (`archive-api.open-meteo.com`, `models=era5`, the hub's timezone) | `sources/openmeteo.py` | 7 daily variables per request (snowfall, minimum and maximum temperature, precipitation, rain, maximum wind and gusts); the metrics use snowfall, minimum temperature, precipitation and gusts | ERA5 reanalysis (Copernicus) from 1940-01-01; about 5 days behind; CC BY 4.0; free tier non-commercial (D12) |
+| **Open-Meteo Geocoding** (US places only, D77) and **US Census Geocoder** (addresses, county FIPS) | `sources/geocoding.py` | Hub onboarding only: candidates, county FIPS, state, region; timezone from GeoNames | Not cached; attribution shown in the Hubs view |
+
+All outbound HTTP goes through `sources/http.py` (10 s timeout, ≤ 2 retries, run deadline, 5 concurrent requests, in-flight de-duplication, source cache; §7, §10).
+
+### 13.2 Two dimensions, never merged (D8)
+
+1. **Physical Asset Risk: the building-loss index.** For a hub's county, the expected annual building loss per **$1M of building value** for each of the 10 selected hazards (FEMA `ALRB` × 1,000,000, D79; the same number as the earlier "% of building value per year" × 10,000). The index is the **sum over the 10 hazards** (or over one category: Winter = Winter Weather + Cold Wave + Ice Storm; Flood = Inland + Coastal Flooding; Hurricane; Severe Storm = Tornado + Hail + Strong Wind; Heat = Heat Wave; D5), computed by `metrics.aggregate_building_loss_rate`. Each ranking shows the **dominant hazard and its share**, because inland flooding is the largest part of most hubs' index (D4). Expected losses add, so the sum is meaningful; overlapping losses between hazards cannot be ruled out and are disclosed (`POTENTIAL_HAZARD_OVERLAP`).
+   - It is size-normalised (per $1M), so a small and a large county compare fairly. Absolute USD (`building_expected_annual_loss`, `building_exposure`) is available but only shows scale (`COUNTY_DOLLAR_SCALE`).
+   - It is **not** the company's own loss, a shutdown probability or a delay estimate (`BUILDING_INDEX_NOT_DISRUPTION`).
+2. **Disruption Exposure: how often disruptive weather occurs.** Per metric, never combined:
+   - FEMA `hazard_frequency` per hazard, in that hazard's own unit and record period (e.g. Winter Weather days/yr over 2005–2024, Tornado events/yr over 1986–2023). **Frequencies are never summed across hazards**: a category request is rejected with a correction (§5.2).
+   - ERA5 history for any period from 1940: snow days (snowfall > 0, D6), % of days with snowfall, total snowfall, freezing days (Tmin < 0 °C), total precipitation, maximum gust. Each is computed over the days that have data, with `coverage` = days with data / days in the period.
+
+The two dimensions can disagree (Minneapolis has the most winter event-days but a low winter building-loss index). The agent is instructed to cross-check the other dimension and say so (D69 I4), and charts never put two units or dimensions on one axis (§5.5).
+
+### 13.3 Missing data (D10, D33, D34)
+
+| Case | Treatment |
+|---|---|
+| FEMA "Not Applicable" (hazard does not occur there) | 0 **inside an aggregate only**, and flagged (`NOT_APPLICABLE_COUNTED_AS_ZERO`); shown as "Not applicable" per hazard, never as 0 |
+| FEMA "Insufficient Data" | Never 0. The per-hazard cell keeps its status, and an aggregate that includes it has no value (`INCOMPLETE_DATA`) |
+| FEMA "No Expected Annual Losses" | A real 0 (status `zero`) |
+| ERA5 nulls (publication delay, gaps) | Lower `coverage`; never 0. A period ending within the delay is clipped to yesterday and disclosed (`PERIOD_CLIPPED`) |
+| Unequal or partial coverage | Counts and totals rank only hubs with equal observed days; `snowfall_percentage` needs ≥ 95 % coverage, or identical observed days for every compared hub (D34, D43, D61). Other hubs are excluded with their values and a reason, never extrapolated |
+| A source fails for some hubs | Those cells are `unavailable` with the source error; the rest of the answer stands (§5.6) |
+
+Ties get equal ranks (competition ranking 1, 2, 2, 4); the display order is stable by value, then hub id.
+
+### 13.4 Excluded on purpose
+
+FEMA `_ALR_NPCTL` (a blend of building, population and agriculture percentiles), the `_RISKS`/`_RISKR` composite risk score and rating, the `_EALR` rating as a comparison measure, and the composite `ALR_VALB` are not used to compare hubs (research findings §6). No composite "weather risk score" is computed.
+
+## 14. Design decisions (summary)
+
+The full record, with rationale and status, is [decisions.md](decisions.md) (D1–D80, A1–A8) and [product-decisions.md](product-decisions.md) (P1–P9). The decisions that shape the system most:
+
+| Area | Decision | IDs |
+|---|---|---|
+| Data | FEMA NRI v1.20 and Open-Meteo ERA5 as the two sources; county-level hubs; ALRB as the asset-risk metric; 10 hazards in 5 categories; explicit ERA5 model and timezone | D1–D6, D11 |
+| Methodology | Two dimensions never merged; frequencies never summed; missing-data statuses preserved; comparability before ranking; descriptive trends only | D8, D10, D34, D43, D61, P4 |
+| Agent | One agent with five general tools over a Metric Registry; no question-specific routing; Pydantic AI; controlled limits (10 requests, 24 tool calls, 90 s, one output repair); no fallback model | D15, D16, A1, D21, D66, D71 |
+| Numbers | Numbers come only from the engine; `AgentAnswer` references evidence by ID; output validator for numbers, ranks, arithmetic and wording; normalisation to the displayed precision | D19, D20, D36, D73, D79 |
+| Results | One strongly typed `Matrix` for every result kind; evidence stored immutably and reused within a conversation | D24, D27, D57 |
+| Model | Gemini through Pydantic AI; default `gemini-3.6-flash`, LOW thinking; Anthropic only for evaluation runs | D22, D62–D67, D71 |
+| Storage | SQLite (stdlib), versioned migrations, no ORM; evidence and trace in one table | C2, D18 |
+| Hubs | Hub management through the UI; deterministic resolver; revisions; archive and restore; US-only search | D26, D37, D44, D56, D73, D77 |
+| Presentation | Display precision rules; plain labels; loss in $ per $1M; CSV = display; no risk colour ramp | D38, D49, D52, D79 |
+| Bonuses | Voice (browser dictation, never auto-send) and deterministic alerts; live progress instead of token streaming | D70, D74 U21, D78, D80 |
+| Deployment | One container on Render with a persistent disk, single instance; access token, fail-closed, CSRF and CSV-injection hardening | D72 |
+| Process | Progress by verified milestones, no time estimates; evaluation rules aligned to approved decisions without changing prompts or goldens | D23, D63, D64, D68 |
+
+## 15. Assumptions, limitations and trade-offs
+
+### 15.1 Assumptions
+
+- **A hub is represented by its county** for FEMA data (FIPS from the Census Geocoder) and by its coordinates for ERA5 weather. The eight seed hubs were verified in Phase 1 (St. Louis is St. Louis City, FIPS 29510, D11).
+- **"Last year"** is the last complete calendar year relative to the clock (2025 on 2026-12-02); "the last N years" means N complete calendar years (D31). `TODAY_OVERRIDE` fixes the clock for tests and evaluations.
+- **A snow day** is a day with modelled snowfall > 0 (D6); **a freezing day** has a modelled minimum below 0 °C.
+- **Building damage stands in for long-term physical risk** to a facility; the company's own losses, stock and operations are unknown to the system.
+
+### 15.2 Limitations
+
+- **County-level, release-based hazard data.** FEMA values describe the county, not the site, and are long-term estimates from one release (v1.20), never statistics for a given year.
+- **Modelled weather.** ERA5 is reanalysis at a grid cell, not a station: Denver 2025 has 34 modelled snow days against 26 at a NOAA station (D13). The last ~5 days are not yet published.
+- **Overlap in the index.** Storm surge and hurricane rain may feed more than one hazard model, so the sum can overlap; inland flooding dominates most hubs, and the dominant share is always shown.
+- **No forecasts, probabilities or money.** The product analyses history and long-term risk. It refuses shutdown probabilities, delay estimates, costs, budgets and returns; recommendations name hubs for a resilience assessment, the drivers, general considerations and the facility data still needed (P5).
+- **Descriptive trends only.** Period statistics are first, last, change, minimum and maximum; there is no regression or significance test.
+- **LLM judgement varies.** The engine guarantees the numbers, but the metric chosen, the completeness and the wording can differ between runs and models (see [submission/evaluation-summary.md](submission/evaluation-summary.md) §4.2, e.g. E02).
+- **Non-numeric claims are instructed, not verified.** D36 checks numbers, ranks and arithmetic; causal statements are constrained by instructions (D76: drivers only from evidence), not parsed.
+- **Single user, single instance.** One SQLite file; one shared access token instead of per-user accounts; no per-client rate limit. Alerts are checked on demand (no internal schedule) and delivered in the app only.
+- **Data terms.** The Open-Meteo free tier is for non-commercial use; production use would need a commercial plan.
+
+### 15.3 Trade-offs
+
+| Choice | Benefit | Cost |
+|---|---|---|
+| The LLM never produces numbers; components reference evidence | Every figure is traceable and testable; no numeric hallucination in tables or charts | More structure (`Matrix`, evidence index, validator); a repair round-trip when prose numbers are wrong |
+| Two separate dimensions instead of one score | Honest about different quantities, units and periods | The user gets two answers to "which hub is riskiest", and the agent must explain the difference |
+| Five general tools instead of question-specific workflows | Handles new questions, follow-ups and combinations | Behaviour depends more on the model's planning (E02, E09) |
+| Deterministic scorer, no LLM judge | Reproducible, cheap, strict | Wording rules can be brittle (E04 rank wording, E07 money rule after D79) |
+| Synchronous answers with live progress, no token streaming | Nothing unvalidated is shown (D70) | The user waits for the whole answer (median about 10 s with the default model) |
+| SQLite, one process | Zero operations, transactional, inspectable; fits a single-analyst tool | One instance only; not a multi-user service |
+| A cheaper, faster default model (`gemini-3.6-flash` LOW) | Median about 10–12 s, about $0.012–0.02 per question | Occasional metric-choice gaps that a larger model or higher thinking level might avoid |
+| One shared access token on the deployment | Simple, no account system | No per-user identity or quotas |

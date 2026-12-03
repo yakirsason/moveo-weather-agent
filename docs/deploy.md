@@ -1,8 +1,13 @@
-# Cloud deployment (M9a prepared; M9c: Render Blueprint and security hardening, not deployed)
+# Cloud deployment
 
-The owner approved a Render deployment and the D72 security hardening (2026-12-02). This page describes how to
-run the single-container image on Render (a Blueprint, `render.yaml`, §3) or another simple platform. Nothing
-here has been deployed by Claude; no cloud account, service, secret or registry has been created.
+**Live:** https://weather-risk-analyst-hr6l.onrender.com (Render, Frankfurt; access token required, provided
+separately). The owner approved the Render deployment and the D72 security hardening on 2026-12-02 and created
+the service from the Blueprint (`render.yaml`, §3). Deploys are manual (auto-deploy off). The last verified
+deploy is `dep-dc894i59el5s73fh2f9g` at `85e1d18` (Voice and Alerts; see the progress log).
+<!-- TODO(final): final deploy id, commit and post-deploy check results (orchestrator). -->
+
+This page describes the single-container image, its configuration, the Render setup, the security measures and
+the post-deploy checks. Fly.io and Cloud Run notes are kept as alternatives (§3).
 
 ## 1. What the image is
 
@@ -91,9 +96,10 @@ All three run the same image. Pick one; the owner creates the account.
 ## 4. Security and cost
 
 - **Public LLM cost risk.** There is no per-user authentication (deferred). Anyone with the URL and the
-  token can ask questions, and every question makes paid Gemini calls (`gemini-3.6-flash` LOW, D71: about
-  $0.73 for the 32 questions of the final evaluation, roughly $0.02 per question; Gemini prices double from
-  2027-01-01, D66). Before any public URL:
+  token can ask questions, and every question makes paid Gemini calls (`gemini-3.6-flash` LOW, D71: $0.7336
+  for the 34 questions of evaluation round 3, about $0.02 per question; $0.2115 for the 17 questions of the
+  latest full regression, about $0.012 per question; Gemini prices double from 2027-01-01, D66). Before any
+  public URL:
   - set `ACCESS_TOKEN` (the gate built in `app/web.py`, off by default). With it, every route except
     `/api/health` needs HTTP Basic auth with the token as the password (any user name): the browser shows
     its own sign-in prompt once and resends the credentials on the frontend's same-origin requests, so the
@@ -133,10 +139,17 @@ All three run the same image. Pick one; the owner creates the account.
 - **Data terms:** Open-Meteo's free API is for non-commercial use and rate-limited (D12); a public or
   commercial deployment needs an Open-Meteo plan. FEMA attribution is shown in the UI. Source calls go from
   the container to FEMA, Open-Meteo and the Census geocoder (outbound HTTPS must be allowed).
-- **Latency:** with the D71 default (`gemini-3.6-flash` LOW), the live UI check had a median of about 13 s.
-  The platform's request timeout must exceed `RUN_DEADLINE_S` (90 s).
+- **Latency:** with the D71 default (`gemini-3.6-flash` LOW), the live UI check had a median of about 13 s
+  and the evaluations a median of 9.6–12.4 s. The platform's request timeout must exceed `RUN_DEADLINE_S` (90 s).
+- **Alerts webhook.** `POST /api/alerts/check` is gated like every other route: `Authorization: Bearer <token>`
+  or HTTP Basic with the token as the password; without it, 401. Example (placeholder token, never commit a real
+  one): `curl -X POST -H "Authorization: Bearer $ACCESS_TOKEN" https://weather-risk-analyst-hr6l.onrender.com/api/alerts/check`.
+  **No schedule is configured on Render** (`render.yaml` declares one web service and no cron job) and the app
+  has no internal timer: alerts are checked only on Check now, a webhook call or `python -m app.cli check-alerts`.
+  An external scheduler (for example a Render cron job or any CI scheduler calling the webhook) would be a
+  separate, owner-approved addition.
 
-## 5. Pre-deploy checklist
+## 5. Deploy checklist (run for every manual deploy)
 
 - [ ] Owner approval for the deployment, the platform and its monthly cost (D30). Render was approved on
       2026-12-02; the cost is confirmed in the Blueprint review.
@@ -157,7 +170,10 @@ All three run the same image. Pick one; the owner creates the account.
   - one real question completes;
   - after a service restart, the conversation is still listed (the volume works).
 
-## 6. What the owner must do
+## 6. Owner steps (done for the live deployment)
+
+Steps 1–3 and the post-deploy checks were done for the live service (progress log, 2026-12-02 "Cloud deploy with
+Voice + Alerts"). They are kept here to reproduce the setup. Step 4 (the spending cap) is the owner's to confirm.
 
 1. Platform: Render (approved 2026-12-02). Create the Render account and billing, and connect the GitHub
    repository.

@@ -28,6 +28,7 @@
 - M12j Alerts rank causes (`m12j-alerts-cause`, D82, owner finding D5): a rank move names only the hubs that actually moved it (joined above for a drop, left from above for a rise, plus hubs that crossed it, additive `hubs_crossed`); stored events verified against their own check or worded neutrally; the D80 network event keeps only genuinely caused moves; check.py full + E2E green; awaiting orchestrator review/merge.
 
 - M12k answer corrections (`m12k-answers`, D83): Midwest winter starter with an explicit period (last 3 winters, Dec–Feb) + season rule, named-storm/event guard in the output validator, brief answers without unrequested mitigation, repeated premise dropped after validation; implemented, pending orchestrator review and live eval.
+- M9 submission docs (`m9-submission-docs`): README, design, deploy, demo script, architecture §13–§15, submission folder (requirements traceability, evaluation results, checklist, AI-session export, submission message), secrets scan of tree + history; docs only; `TODO(final)` markers for the final counts, deploy and regression; awaiting orchestrator review/merge.
 
 ## Next 3 actions
 1. Owner review of the M8 evaluation.

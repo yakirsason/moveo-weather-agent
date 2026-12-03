@@ -1,58 +1,53 @@
-# Submission checklist
+# Final submission checklist
 
-Every item of the assignment brief ("Weather Risk Intelligence Agent"), where it is satisfied, and its status. Status values: **Done** (implemented and verified), **Placeholder** (structure ready, final content pending), **Owner action**, **Not in scope** (decided, with the decision ID).
+What is ready, what the orchestrator fills in after the last fixes, and what only the owner can do. The requirement-by-requirement mapping is in [requirements-traceability.md](requirements-traceability.md). The draft message to Moveo is in [submission-message.md](submission-message.md).
 
-## Example questions
+**Deadline:** the brief asks for the deliverables "within 24 hours". The brief was saved on 2026-12-02 at 10:58 (+02:00), so the window ends on **2026-12-03 at 10:58 (+02:00)**.
 
-| Brief | Where | Verified by | Status |
-|---|---|---|---|
-| Which hubs in the Midwest are most exposed to winter disruption? | `rank_hubs` with region Midwest; Winter building-loss index, winter hazard frequencies or ERA5 weather metrics, depending on the dimension asked | Eval E01, E09; engine golden test (Detroit > St. Louis > Chicago > Minneapolis on the Winter index) | Done |
-| Compare Miami and Houston in terms of hurricane and flood exposure. | `compare_hubs` with per-hazard building-loss rates (hurricane, inland flooding, coastal flooding) | Eval E02; golden values from `research/data-feasibility/results/miami_vs_houston.json` | Done |
-| What percentage of days in Denver last year had snowfall? | `snowfall_percentage` over ERA5, period resolved by the clock (2025 on 2026-12-02): 9.32 %, coverage 100 % | Eval E03, E06, E14; engine/period tests | Done |
-| Why is the Dallas hub's weather disruption risk high? | `analyze_hub` breakdown (hazard shares, ranks among hubs) plus a premise check (Dallas is 5th of 8) | Eval E04, E05 | Done |
+## 1. Deliverables
 
-## The agent should
-
-| Brief | Where | Status |
+| Deliverable (brief) | Where | State |
 |---|---|---|
-| Use public APIs to gather weather and hazard data | `backend/app/sources/`: FEMA National Risk Index v1.20 (ArcGIS), Open-Meteo archive (ERA5), Open-Meteo Geocoding and US Census Geocoder (hub onboarding) | Done |
-| Rank or compare hubs based on defined logic or KPI | Building-loss prioritization index (sum of 10 hazard building-loss rates, with dominant hazard) for Physical Asset Risk; per-metric Disruption Exposure; `backend/app/engine.py`, `metrics.py`; [design.md](../design.md) §2 | Done |
-| Explain its reasoning clearly | Narrative + evidence components + premise check + caveats + sources + limitations + Analysis Trace (every model request and tool call, with arguments) | Done |
-| Support conversational follow-up questions | Pydantic AI message history + evidence index + evidence reuse (`agent.py`, `store.py`); eval E05, E06, E08, E14; E2E J5 | Done |
+| Source code with instructions to run it | This repository; [README](../../README.md) "Run locally" | Ready |
+| Runnable live in the follow-up interview | Live URL and local run; scripted no-key mode; [demo-script.md](../demo-script.md) | Ready; rehearsal by the owner |
+| Deployed to a URL (preferred) | https://weather-risk-analyst-hr6l.onrender.com (access token) | Live; final deploy pending (§2) |
+| Short design/architecture document: components, repository structure, data storage | [docs/design.md](../design.md); complete version [architecture.md](../architecture.md) | Ready |
+| Small evaluation set and a way to run it | `backend/evals/`, `python -m app.cli run-evals`; [evaluation-summary.md](evaluation-summary.md) | Ready; final regression pending (§2) |
+| **Full AI session: the plan and everything relevant (mandatory)** | `docs/ai-session/`; [ai-session-export.md](ai-session-export.md) | **Owner action (§3)**: not in the repository yet |
 
-## Requirements
+## 2. Orchestrator, after the last fixes (TODO(final) markers)
 
-| Brief | Where | Status |
-|---|---|---|
-| Deterministic scoring or ranking logic (not only LLM output) | `engine.py` (pure); every number shown comes from stored evidence; output validator `grounding.py` rejects ungrounded numbers (D20, D36) | Done |
-| Chat interface | React workspace `frontend/` (welcome, chat, conversation sidebar, hubs) | Done |
-| Voice (bonus) | Approved; being built on a parallel track | **Placeholder:** in progress |
-| Scheduled or webhook alert when a hub's risk score changes (bonus) | Approved; being built on a parallel track | **Placeholder:** in progress |
-| Agent exposed through an API that the chat uses | FastAPI `backend/app/main.py`, `POST /api/conversations/{id}/messages`; OpenAPI schema → generated TypeScript types (`frontend/src/api/`) | Done |
-| Structured output (JSON schema) between LLM and code | Tool argument schemas and `AgentAnswer` in `backend/app/contracts.py`, enforced by Pydantic AI; output validator with one repair ([design.md](../design.md) §1) | Done |
-| Small evaluation set and a way to run it | `backend/evals/product_cases.json` (16 cases), `python -m app.cli run-evals`; reports in `backend/reports/` ([index by round](eval-reports-index.md)); [evaluation-summary.md](evaluation-summary.md) | Done; final comparison and holdout: **Placeholder** |
-| Clearly communicate assumptions, uncertainty and scoping | Per-answer limitations, coverage, caveats, premise checks; README "Assumptions and limitations"; [research findings](../../research/data-feasibility/findings.md) §9 | Done |
+- [ ] Merge the parallel tracks (m12i UX, m12j alerts, m12k answers) and this documentation branch; `python scripts/check.py` and `npm run e2e` green on the final `main`.
+- [ ] Fill in the final test counts: [README](../../README.md#tests) "Current counts" and [design.md](../design.md) §7.
+- [ ] Run the final regression (`MODEL_ID=google:gemini-3.6-flash THINKING_LEVEL=LOW python -m app.cli run-evals --repeats 1`). Commit the report, fill in [evaluation-summary.md](evaluation-summary.md) §3, [eval-reports-index.md](eval-reports-index.md) (last row) and the README "Evaluations" bullet, and explain every failure.
+- [ ] Deploy the final `main` to Render (manual deploy). Fill in the deploy id and commit in [deploy.md](../deploy.md) and the README "Live demo" comment.
+- [ ] Post-deploy checks ([deploy.md](../deploy.md) §5): health shows `google:gemini-3.6-flash`, `api_key_configured: true`, `access: token_required`; `/` without the token returns 401; one real question completes.
+- [ ] Verify the alerts webhook end to end on the live URL: `POST /api/alerts/check` without the token returns 401; with `Authorization: Bearer <token>` it returns 200 and an `AlertCheckResult`. Record the evidence in the README "Alerts" comment and [requirements-traceability.md](requirements-traceability.md) (bonus row).
+- [ ] Update `STATE.md` and append the progress log.
+- [ ] Search all docs for `TODO(final)`: none may remain.
 
-## Deliverables
+## 3. Owner actions
 
-| Brief | Where | Status |
-|---|---|---|
-| Source code | This repository | Done |
-| Instructions to run it | [README.md](../../README.md) "Quick start" (verified on a fresh worktree: venv + install, `npm ci`, both servers, scripted mode, checks, E2E) | Done |
-| Able to run the agent live in the follow-up interview | Local run + `warm-cache`; scripted fallback mode without a key; [demo-script.md](../demo-script.md) | Done (rehearsal with the final model: **Owner action**) |
-| Deploy to a URL (preferred, not mandatory) | Separate deployment-preparation track (M9a) | **Placeholder**: pending M9a and owner approval |
-| Design document: system architecture (components and how they talk) | [docs/design.md](../design.md) §3–§4; full detail in [architecture.md](../architecture.md) | Done |
-| Design document: repository structure | [docs/design.md](../design.md) §8; README "Repository map" | Done |
-| Design document: data storage choice | [docs/design.md](../design.md) §5 (SQLite, and why) | Done |
-| **Full session with the AI agent: the plan and everything relevant (mandatory)** | `docs/ai-session/` with `INDEX.md`; instructions in [ai-session-export.md](ai-session-export.md). Supporting records already in the repository: [progress-log.md](../progress-log.md), [decisions.md](../decisions.md), [implementation-plan.md](../implementation-plan.md), [CLAUDE.md](../../CLAUDE.md), [dev-workflow.md](../dev-workflow.md) | **Owner action** (export not yet present) |
+- [ ] **AI-session export (mandatory).** Follow [ai-session-export.md](ai-session-export.md):
+  1. Wait until the last Claude Code session has ended.
+  2. Copy `%USERPROFILE%\.claude\projects\c--projects-moveo-weather-agent\4a6f10e5-…\` (the main `.jsonl`, the 53+ subagent transcripts and, optionally, `tool-results\` and `memory\`) into `docs/ai-session/claude-code/`, unedited.
+  3. Add a `/export` text copy of the main conversation.
+  4. Add the ChatGPT conversations (share links or the data export) behind D1–D30 and P1–P9, plus any other planning chats.
+  5. Run the secrets and privacy search (step 5) **before** committing. The repository is public.
+  6. Zip the main transcript (about 63 MB; GitHub warns above 50 MB and rejects files above 100 MB).
+  7. Write `docs/ai-session/INDEX.md`.
+- [ ] **Screenshots:** capture the list in the README "Screenshots" placeholder (or remove the section).
+- [ ] **Decide on the open evaluation gaps:** E02 (the model compares the combined Flood index instead of each flood hazard) and E09 (a correct answer from one combined tool call fails the two-call rule). Accept and document them as they are, or ask for a fix.
+- [ ] **Confirm the Google spending cap or budget alert** on the project the live key belongs to, because reviewers will make paid calls.
+- [ ] **Access token:** send it to Moveo separately (not in the repository or the e-mail body if avoidable); rotate it after the review.
+- [ ] **Rehearse the demo** ([demo-script.md](../demo-script.md)) on the live URL with the final deploy. If you show a network alert, restore any hub you archive afterwards.
+- [ ] **Final approval:** review the final `main` (README, design, traceability, evaluation results), then merge or push (the orchestrator has standing approval to merge and push after review and green checks).
+- [ ] **Send the submission** ([submission-message.md](submission-message.md)) within the 24-hour window.
 
-## Before submitting (owner)
+## 4. Repository hygiene (checked 2026-12-03)
 
-- [ ] Final model chosen; README "Model selection" and [evaluation-summary.md](evaluation-summary.md) §4–§6 filled in; round-3 reports committed and [eval-reports-index.md](eval-reports-index.md) rechecked.
-- [ ] Voice and alert bonuses: merged and described in the README, design.md and this checklist, or marked as not delivered.
-- [ ] AI-session export added under `docs/ai-session/` ([instructions](ai-session-export.md)).
-- [ ] Deployment decision (URL or local only); README updated either way.
-- [ ] `python scripts/check.py` and `npm run e2e` green on the final commit.
-- [ ] Demo rehearsed with the final model after `warm-cache` ([demo-script.md](../demo-script.md)).
-- [ ] `git status` clean and no secrets committed (`backend/.env` stays local).
-- [ ] Final merge to `main` and push (owner approval).
+- [x] Secrets scan of the tracked tree and of all 146 commits in history: no Google, Anthropic, Render, GitHub or AWS keys, private keys or token values; `backend/.env` was never committed (only `.env.example`). `python scripts/check.py` runs its own secrets scan.
+- [x] No personal contact data in tracked files. The only e-mail addresses are the public `info@open-meteo.com` and `FEMA-NRI@fema.dhs.gov` in research evidence. The git commit metadata carries the author's name and e-mail address (normal for git; visible on GitHub).
+- [x] Evaluation reports contain local Windows paths (the Windows user folder, temp and database paths). They are not secret, and they are kept unchanged as evidence.
+- [x] `.gitignore` covers `.env`, `.env.*` (except `.env.example`), virtual environments, `node_modules`, `frontend/dist`, databases (`*.db`, `backend/data/`), caches, Playwright output, `.claude/settings.local.json` and `.claude/worktrees/`.
+- [x] No stray temporary files are tracked (no screenshots, scratch files or temp configs).
