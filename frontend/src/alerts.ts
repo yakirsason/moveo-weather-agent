@@ -8,7 +8,9 @@
 // integers of one fact: the places a rank moved (new rank - old rank), the days missing (days in the period -
 // days with data) and the day-count difference of a count metric ("one more day"). A rank that moved while
 // the hub's own value did not is explained with the backend's `rank_cause` (D78), so a network change (hubs
-// added or removed) never reads as a change in risk.
+// added or removed) never reads as a change in risk, and names only the hubs that actually moved it (D82:
+// `hubs_joined`/`hubs_left`/`hubs_crossed`); events stored before D82 are verified against their own check
+// (`attribute`) before any hub is named.
 import type {
   AlertEvent,
   AlertHubState,
@@ -367,7 +369,7 @@ export const KIND_ORDER: ChangeKind[] = ['risk', 'ranking', 'data', 'network', '
 export const KIND_HINT: Record<ChangeKind, string> = {
   risk: "The hub's own value changed",
   data: 'The data behind the value changed (missing data or days with data), not the risk',
-  ranking: "The rank moved because other hubs' values changed; this hub's value did not",
+  ranking: "The rank moved while this hub's own value did not change",
   network: 'Hubs were added to or removed from monitoring; values did not change',
   hub: 'The hub was renamed, moved or restored',
 }
@@ -377,8 +379,14 @@ export function changeKind(event: AlertEvent): ChangeKind {
   if (c.includes('value')) return 'risk'
   if (c.includes('status') || c.includes('coverage')) return 'data'
   if (c.includes('joined') || c.includes('left')) return 'network'
-  if (c.includes('rank')) return event.rank_cause === 'hub_set' ? 'network' : 'ranking'
+  if (c.includes('rank')) return networkOnly(event) ? 'network' : 'ranking'
   return 'hub'
+}
+
+/** A rank moved only by hubs added above it or removed from above it (D82). An event stored before D82 counts
+ * only after `attribute` verified it (`hubs_crossed` set). */
+function networkOnly(event: AlertEvent): boolean {
+  return event.rank_cause === 'hub_set' && event.hubs_crossed != null
 }
 
 /** A value change is a risk change for physical asset risk (FEMA) and an exposure change for disruption
@@ -433,6 +441,34 @@ function joinNames(list: string[]): string {
 
 const was = (list: string[]) => (list.length === 1 ? 'was' : 'were')
 
+/** "Denver, CO", "A and B", "A, B, C and 2 other hubs": at most three names. */
+function someNames(list: string[]): string {
+  if (list.length <= 3) return joinNames(list)
+  const rest = list.length - 3
+  return `${list.slice(0, 3).join(', ')} and ${rest} other ${rest === 1 ? 'hub' : 'hubs'}`
+}
+
+/** Why a rank moved, from the hubs that moved it (D82), in the direction it moved: "Chico, CA was added
+ * above it", "Minneapolis, MN, ranked above it, was removed", "Denver, CO now ranks above it", "Denver, CO
+ * no longer ranks above it"; "other hubs' values changed" when the crossing hubs are not named. */
+function rankReason(event: AlertEvent, down: boolean): string {
+  const network = down ? (event.hubs_joined ?? []) : (event.hubs_left ?? [])
+  const crossed = event.hubs_crossed ?? []
+  const parts: string[] = []
+  if (network.length)
+    parts.push(
+      down
+        ? `${someNames(network)} ${was(network)} added above it`
+        : `${someNames(network)}, ranked above it, ${was(network)} removed`,
+    )
+  if (event.rank_cause !== 'hub_set') {
+    const one = crossed.length === 1
+    if (!crossed.length) parts.push("other hubs' values changed")
+    else if (down) parts.push(`${someNames(crossed)} now ${one ? 'ranks' : 'rank'} above it`)
+    else parts.push(`${someNames(crossed)} no longer ${one ? 'ranks' : 'rank'} above it`)
+  }
+  return parts.join(' and ')
+}
 /** "Memphis, TN was added and Minneapolis, MN was removed" */
 function networkCause(added: string[], removed: string[]): string {
   const parts: string[] = []
@@ -572,23 +608,12 @@ export function explain(event: AlertEvent, rule?: AlertRuleStatus['rule']): stri
       )
   } else if (c.includes('rank')) {
     const moved = `Moved from ${rankWord(prev)} to ${rankWord(cur)}`
-    const added = event.hubs_joined ?? []
-    const removed = event.hubs_left ?? []
-    switch (event.rank_cause) {
-      case 'hub_set':
-        parts.push(`${moved} because ${networkCause(added, removed)}. ${unchanged}`)
-        break
-      case 'mixed':
-        parts.push(
-          `${moved}: ${networkCause(added, removed)}, and other hubs' values changed. ${unchanged}`,
-        )
-        break
-      case 'other_hubs':
-        parts.push(`${moved} because other hubs' values changed. ${unchanged}`)
-        break
-      default: // stored before D78: no cause, no claim about why
-        parts.push(`${moved}. ${unchanged}`)
-    }
+    const verified =
+      event.rank_cause === 'other_hubs' || (event.rank_cause != null && event.hubs_crossed != null)
+    if (verified && prev.rank != null && cur.rank != null && prev.rank !== cur.rank)
+      parts.push(`${moved} because ${rankReason(event, cur.rank > prev.rank)}. ${unchanged}`)
+    // stored before D78, or a D78 cause `attribute` could not verify: no claim about why
+    else parts.push(`${moved}. ${unchanged}`)
   } else if (revised) {
     return `The hub was renamed, moved or restored ${revisionText(event)}. Its value did not change (${valueText(cur, metric)}).`
   }
@@ -606,6 +631,55 @@ export function showsRank(event: AlertEvent): boolean {
 }
 
 // --------------------------------------------------------------------------- grouping one check
+
+const UNVERIFIED = { rank_cause: null, hubs_joined: [], hubs_left: [], hubs_crossed: null }
+
+/** [D82] The alerts of ONE check with every rank cause stated only as far as the snapshots support it.
+ * Alerts derived since D82 (`hubs_crossed` set) and alerts without a hub-set cause pass unchanged. An alert
+ * stored before D82 with `hub_set` or `mixed` may name every hub added or removed in the check, even one
+ * that ranks below it; it is checked against the same check's `joined` / `left` alerts of its rule (they
+ * carry the added hub's new rank and the removed hub's old rank): only hubs added above it (a drop) or
+ * removed from above it (a rise) stay named. A `mixed` alert with none left is `other_hubs` (with no hub
+ * added above it, only other hubs could have moved it); the hubs that crossed it are not known, so they are
+ * not named (`hubs_crossed: []`). When a named hub's own alert is not in the list, nothing is claimed. */
+export function attribute(events: AlertEvent[]): AlertEvent[] {
+  return events.map((e) => {
+    if (e.hubs_crossed != null || (e.rank_cause !== 'hub_set' && e.rank_cause !== 'mixed')) return e
+    const before = e.previous?.rank
+    const now = e.current?.rank
+    if (before == null || now == null || before === now) return { ...e, ...UNVERIFIED }
+    const down = now > before
+    const named = down ? (e.hubs_joined ?? []) : (e.hubs_left ?? [])
+    const moved: string[] = []
+    for (const name of named) {
+      const own = events.find(
+        (o) =>
+          o.rule_id === e.rule_id &&
+          o.hub_name === name &&
+          o.changes.includes(down ? 'joined' : 'left'),
+      )
+      if (!own) return { ...e, ...UNVERIFIED } // cannot verify: no claim
+      const rank = down ? own.current?.rank : own.previous?.rank
+      if (rank != null && rank < (down ? now : before)) moved.push(name) // strictly above it
+    }
+    const cause =
+      e.rank_cause === 'mixed'
+        ? moved.length
+          ? 'mixed'
+          : 'other_hubs'
+        : moved.length
+          ? 'hub_set'
+          : null
+    if (cause == null) return { ...e, ...UNVERIFIED }
+    return {
+      ...e,
+      rank_cause: cause,
+      hubs_joined: down ? moved : [],
+      hubs_left: down ? [] : moved,
+      hubs_crossed: [],
+    }
+  })
+}
 
 export type NetworkGroup = {
   /** Hubs added and removed in this check (names, first appearance order). */
@@ -633,7 +707,8 @@ function places(n: number): string {
 }
 
 /** One network event from every alert of one check caused by hubs being added or removed: the added or
- * removed hubs themselves, and the hubs whose rank moved only because of them (`rank_cause: hub_set`). */
+ * removed hubs themselves, and the hubs whose rank moved only because of them (`rank_cause: hub_set`, D82:
+ * a hub added above it or removed from above it). */
 export function networkGroup(events: AlertEvent[]): NetworkGroup {
   const added = unique([
     ...events.filter((e) => e.changes.includes('joined')).map((e) => e.hub_name),
@@ -695,7 +770,7 @@ export function groupLine(event: AlertEvent): string {
 /** The alerts of ONE check as the items a reader sees: every network alert in one network event, every
  * other alert on its own; risk changes first, then ranking, data, network and hub updates. */
 export function changeItems(events: AlertEvent[]): ChangeItem[] {
-  const sorted = byKind(events)
+  const sorted = byKind(attribute(events))
   const network = sorted.filter((e) => changeKind(e) === 'network')
   const items: ChangeItem[] = []
   let grouped = false

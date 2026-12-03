@@ -9,8 +9,11 @@
 // active seed hubs.
 // J10b shows incomplete data and a failed check with recorded responses (a source failure and partial ERA5
 // coverage cannot be produced by the e2e server); coverage is stated once above the ranking.
-// J10c checks the page at 390 px. J10d renders the owner's deployed check (Chico, CA added; Denver's freezing
-// days 6 -> 7) from a recorded response at 1280 px; with ALERTS_SCREENSHOTS=<dir> it also saves screenshots at
+// J10c checks the page at 390 px. J10d renders the owner's deployed check (Chico, CA added 8th of 10 on freezing
+// days; St. Louis, MO moved 4th -> 5th because Denver, CO rose from 5 to 7 and now ranks above it) from a
+// recorded response at 1280 px, twice (M12j, D82): as stored before D82 (St. Louis carries the over-broad
+// "mixed, Chico, CA joined"; the page verifies it against the check and does not name Chico) and as the
+// backend derives it now (St. Louis names Denver). With ALERTS_SCREENSHOTS=<dir> it also saves screenshots at
 // 1280 and 390 px.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type {
@@ -154,7 +157,8 @@ test('J10a: baseline, no changes, one network event and a risk change', async ({
   expect(shifted.map((e) => e.hub_id)).toEqual(['minneapolis', 'detroit'])
   for (const e of shifted) {
     expect(e.rank_cause).toBe('hub_set')
-    expect(e.hubs_joined).toEqual([hub.name])
+    expect(e.hubs_joined).toEqual([hub.name]) // D82: Memphis (7th) ranks above both
+    expect(e.hubs_crossed).toEqual([])
     expect(e.previous?.display).toBe(e.current?.display)
   }
   expect((added.events ?? []).every((e) => !e.changes.includes('value'))).toBe(true)
@@ -397,8 +401,11 @@ function state(
   }
 }
 
-/** A recorded GET /api/alerts as the deployment showed it after Chico, CA was added (values illustrative). */
-function ownerView(now: Date): AlertsView {
+/** A recorded GET /api/alerts as the deployment showed it after Chico, CA was added (values illustrative).
+ * `shape`: 'stored' = the events as stored before D82 (over-broad `hubs_joined`, no `hubs_crossed`);
+ * 'derived' = the same check as the D82 backend derives it. */
+function ownerView(now: Date, shape: 'stored' | 'derived' = 'derived'): AlertsView {
+  const d82 = shape === 'derived'
   const at = now.toISOString()
   const yesterday = new Date(now.getTime() - 26 * 3600 * 1000).toISOString()
   const index: [string, number][] = [
@@ -419,7 +426,7 @@ function ownerView(now: Date): AlertsView {
     ['chicago', 9, 3],
     ['denver', 7, 4],
     ['st_louis', 5, 5],
-    ['memphis', 5, 5],
+    ['memphis', 4, 6],
     ['dallas', 2, 7],
     ['chico', 1, 8],
     ['houston', 0, 9],
@@ -494,18 +501,21 @@ function ownerView(now: Date): AlertsView {
     ev(ruleId, label, metric, hub, {
       rank_cause: 'hub_set',
       hubs_joined: ['Chico, CA'],
+      ...(d82 ? { hubs_crossed: [] } : {}),
       previous: state(hub, value, from, 9, metric),
       current: state(hub, value, from + 1, 10, metric),
     })
   const events: AlertEvent[] = [
+    // Denver was level with St. Louis (5 days, both 4th); it rose to 7 and now ranks above it
     ev('freezing_days_90d', FREEZE, FREEZING, 'denver', {
       changes: ['value'],
-      previous: state('denver', 6, 4, 9, FREEZING),
+      previous: state('denver', 5, 4, 9, FREEZING),
       current: state('denver', 7, 4, 10, FREEZING),
     }),
     ev('freezing_days_90d', FREEZE, FREEZING, 'st_louis', {
-      rank_cause: 'mixed',
-      hubs_joined: ['Chico, CA'],
+      ...(d82
+        ? { rank_cause: 'other_hubs', hubs_crossed: ['Denver, CO'] }
+        : { rank_cause: 'mixed', hubs_joined: ['Chico, CA'] }), // stored: Chico (8th) named although below
       previous: state('st_louis', 5, 4, 9, FREEZING),
       current: state('st_louis', 5, 5, 10, FREEZING),
     }),
@@ -534,75 +544,91 @@ function ownerView(now: Date): AlertsView {
   return { rules, events }
 }
 
+const ST_LOUIS = {
+  stored:
+    "Moved from 4th to 5th because other hubs' values changed. Its own value did not change (5 days).",
+  derived:
+    'Moved from 4th to 5th because Denver, CO now ranks above it. Its own value did not change (5 days).',
+}
+
 test.describe("the owner's deployed check (1280 px)", () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
-  test('J10d: one network event, explained changes, coverage once, rankings collapsed', async ({
-    page,
-  }) => {
-    const data = ownerView(new Date())
-    await page.route(/\/api\/alerts(\?.*)?$/, (route) =>
-      route.request().method() === 'GET' ? route.fulfill({ json: data }) : route.fallback(),
-    )
-    await openAnalyst(page)
-    await showView(page, 'Alerts')
-    await expect(kpi(page, 'Status')).toHaveText('Active')
-    await expect(tile(page, 'Status')).toContainText('Watching 2 rules, 10 hubs')
-    await expect(kpi(page, 'Last check')).toHaveText(/^Today, /)
-    await expect(kpi(page, 'Checks')).toHaveText('Manual')
-    await expect(headline(page)).toContainText('3 changes in the last check')
-    await expect(headline(page)).toContainText(
-      '1 exposure change · 1 ranking change · 1 network change (9 alerts)',
-    )
+  for (const shape of ['stored', 'derived'] as const) {
+    test(`J10d (${shape}): one network event, causes only from the actual changes, coverage once`, async ({
+      page,
+    }) => {
+      const data = ownerView(new Date(), shape)
+      await page.route(/\/api\/alerts(\?.*)?$/, (route) =>
+        route.request().method() === 'GET' ? route.fulfill({ json: data }) : route.fallback(),
+      )
+      await openAnalyst(page)
+      await showView(page, 'Alerts')
+      await expect(kpi(page, 'Status')).toHaveText('Active')
+      await expect(tile(page, 'Status')).toContainText('Watching 2 rules, 10 hubs')
+      await expect(kpi(page, 'Last check')).toHaveText(/^Today, /)
+      await expect(kpi(page, 'Checks')).toHaveText('Manual')
+      await expect(headline(page)).toContainText('3 changes in the last check')
+      await expect(headline(page)).toContainText(
+        '1 exposure change · 1 ranking change · 1 network change (9 alerts)',
+      )
 
-    // Separate sections: exposure, ranking, network activity.
-    await expect(page.locator('[data-check="latest"] ul[data-section]')).toHaveCount(3)
-    const denver = changeRow(page, 'Denver, CO', 'risk')
-    await expect(denver).toContainText('Exposure change')
-    await expect(denver).toContainText(
-      'Freezing days rose from 6 to 7 in the last 90 days (one more day with a modelled minimum below 0 °C).',
-    )
-    await expect(changeRow(page, 'St. Louis, MO', 'ranking')).toContainText(
-      "Moved from 4th to 5th: Chico, CA was added, and other hubs' values changed. Its own value did not change (5 days).",
-    )
-    const net = networkEvent(page)
-    await expect(net).toContainText('Chico, CA was added to monitoring')
-    await expect(net).toContainText(
-      '2 rules · 5 other hubs moved down one place. Values did not change.',
-    )
-    await expect(net.locator('[data-alert]')).toHaveCount(7)
-    await expect(net.locator('[data-alert]').first()).toBeHidden()
+      // Separate sections: exposure, ranking, network activity.
+      await expect(page.locator('[data-check="latest"] ul[data-section]')).toHaveCount(3)
+      const denver = changeRow(page, 'Denver, CO', 'risk')
+      await expect(denver).toContainText('Exposure change')
+      await expect(denver).toContainText(
+        'Freezing days rose from 5 to 7 in the last 90 days (two more days with a modelled minimum below 0 °C).',
+      )
+      // D82 (owner finding D5): Chico, CA was added 8th, below St. Louis (5th), so it is never named as the
+      // cause of St. Louis's move; the move stays a ranking change, outside the Chico network event.
+      const stLouis = changeRow(page, 'St. Louis, MO', 'ranking')
+      await expect(stLouis).toContainText(ST_LOUIS[shape])
+      await expect(stLouis).not.toContainText('Chico')
+      const net = networkEvent(page)
+      await expect(net).toContainText('Chico, CA was added to monitoring')
+      await expect(net).toContainText(
+        '2 rules · 5 other hubs moved down one place. Values did not change.',
+      )
+      await expect(net.locator('[data-alert]')).toHaveCount(7)
+      await expect(net.locator('[data-alert]').filter({ hasText: 'St. Louis, MO' })).toHaveCount(0)
+      await expect(net.locator('[data-alert]').first()).toBeHidden()
 
-    // Coverage once above the ranking; no per-row coverage; rankings collapsed; ties share their rank.
-    const freeze = page.getByRole('region', { name: FREEZE })
-    await expect(freeze.locator('[data-coverage]')).toContainText(
-      '84 of 90 days available — 6 days missing. Same for all 10 hubs.',
-    )
-    await expect(freeze.getByRole('table')).toBeHidden()
-    await expect(page.getByRole('region', { name: INDEX }).getByRole('table')).toBeHidden()
+      // Coverage once above the ranking; no per-row coverage; rankings collapsed; ties share their rank.
+      const freeze = page.getByRole('region', { name: FREEZE })
+      await expect(freeze.locator('[data-coverage]')).toContainText(
+        '84 of 90 days available — 6 days missing. Same for all 10 hubs.',
+      )
+      await expect(freeze.getByRole('table')).toBeHidden()
+      await expect(page.getByRole('region', { name: INDEX }).getByRole('table')).toBeHidden()
 
-    const dir = process.env.ALERTS_SCREENSHOTS
-    if (dir) await page.screenshot({ path: `${dir}/alerts-1280.png`, fullPage: true })
+      const dir = process.env.ALERTS_SCREENSHOTS
+      if (dir) await page.screenshot({ path: `${dir}/alerts-1280-${shape}.png`, fullPage: true })
 
-    await freeze.getByText('Show current ranking (10 hubs)').click()
-    const table = freeze.getByRole('table')
-    await expect(table.getByText('84/90 days')).toHaveCount(0)
-    await expect(table.getByRole('row').filter({ hasText: 'St. Louis, MO' })).toContainText(
-      '5 tied',
-    )
-    await expect(table.getByRole('row').filter({ hasText: 'Memphis, TN' })).toContainText('5 tied')
-    await expect(
-      table.getByRole('row').filter({ hasText: 'Denver, CO' }).locator('[data-value]'),
-    ).toHaveText('7')
-    await net.locator('summary').click()
-    await expect(
-      net
-        .getByRole('list', { name: INDEX })
-        .locator('[data-alert]')
-        .filter({ hasText: 'Chico, CA' }),
-    ).toContainText('Added, ranked 7th of 10')
-    if (dir) await page.screenshot({ path: `${dir}/alerts-1280-open.png`, fullPage: true })
-  })
+      await freeze.getByText('Show current ranking (10 hubs)').click()
+      const table = freeze.getByRole('table')
+      await expect(table.getByText('84/90 days')).toHaveCount(0)
+      await expect(table.getByRole('row').filter({ hasText: 'Houston, TX' })).toContainText(
+        '9 tied',
+      )
+      await expect(table.getByRole('row').filter({ hasText: 'Miami, FL' })).toContainText('9 tied')
+      await expect(table.getByRole('row').filter({ hasText: 'St. Louis, MO' })).not.toContainText(
+        'tied',
+      )
+      await expect(
+        table.getByRole('row').filter({ hasText: 'Denver, CO' }).locator('[data-value]'),
+      ).toHaveText('7')
+      await net.locator('summary').click()
+      await expect(
+        net
+          .getByRole('list', { name: INDEX })
+          .locator('[data-alert]')
+          .filter({ hasText: 'Chico, CA' }),
+      ).toContainText('Added, ranked 7th of 10')
+      if (dir)
+        await page.screenshot({ path: `${dir}/alerts-1280-${shape}-open.png`, fullPage: true })
+    })
+  }
 })
 
 test.describe("the owner's deployed check (390 px)", () => {

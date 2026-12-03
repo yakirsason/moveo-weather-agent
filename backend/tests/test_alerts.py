@@ -9,7 +9,7 @@ import copy
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -20,8 +20,11 @@ from app.config import Settings
 from app.contracts import (
     AlertChange,
     AlertCheckStatus,
+    AlertHubState,
+    AlertMetricView,
     AlertRankCause,
     AlertRule,
+    Cell,
     CellStatus,
     DailyWeather,
     SourceErrorCode,
@@ -355,7 +358,8 @@ def test_d78_rank_moved_by_another_hubs_value_is_not_a_network_change(settings, 
     assert (houston.hubs_joined, houston.hubs_left) == ([], [])
 
 
-def test_d78_hubs_leaving_and_another_value_moving_is_mixed(settings, registry, fema, weather):
+def test_d78_a_hub_leaving_below_is_not_a_cause_of_the_moves_above_it(settings, registry, fema, weather):
+    # [D82] was "mixed" naming Minneapolis: a hub that leaves below a hub cannot move it (D5)
     c = checker(settings, registry, fema, weather, INDEX_RULE)
     check(c)
     set_status(registry, "minneapolis", status="archived")  # #7 leaves
@@ -365,8 +369,9 @@ def test_d78_hubs_leaving_and_another_value_moving_is_mixed(settings, registry, 
     events = by_hub(check(c).events)
     moved = {h: e for h, e in events.items() if e.changes == [AlertChange.RANK]}
     assert set(moved) == set(GOLDEN[:6])  # Houston ... Chicago each move down one place
-    assert all(e.rank_cause == AlertRankCause.MIXED for e in moved.values())
-    assert all((e.hubs_joined, e.hubs_left) == ([], ["Minneapolis, MN"]) for e in moved.values())
+    assert all(e.rank_cause == AlertRankCause.OTHER_HUBS for e in moved.values())
+    assert all((e.hubs_joined, e.hubs_left) == ([], []) for e in moved.values())
+    assert all(e.hubs_crossed == ["Detroit, MI"] for e in moved.values())  # the hub that overtook them
 
 
 def test_d78_a_hub_above_losing_its_rank_is_not_a_pure_network_change(settings, registry, fema, weather):
@@ -379,7 +384,13 @@ def test_d78_a_hub_above_losing_its_rank_is_not_a_pure_network_change(settings, 
     assert events["dallas"].rank_cause is None  # its own status changed
     chicago = events["chicago"]  # #6 -> #4: moved by Houston leaving AND by Dallas losing its rank
     assert chicago.changes == [AlertChange.RANK] and chicago.rank_cause == AlertRankCause.MIXED
-    assert events["miami"].rank_cause == AlertRankCause.HUB_SET  # #2 -> #1: only Houston leaving moved it
+    assert (chicago.hubs_left, chicago.hubs_crossed) == (["Houston, TX"], ["Dallas, TX"])
+    miami = events["miami"]  # #2 -> #1: only Houston leaving moved it
+    assert (miami.rank_cause, miami.hubs_left, miami.hubs_crossed) == (
+        AlertRankCause.HUB_SET,
+        ["Houston, TX"],
+        [],
+    )
 
 
 def test_d78_old_stored_events_without_a_cause_still_load(settings, registry, fema, weather):
@@ -388,10 +399,163 @@ def test_d78_old_stored_events_without_a_cause_still_load(settings, registry, fe
     set_status(registry, "minneapolis", status="archived")
     (stored, *_) = check(c).events
     legacy = json.loads(stored.model_dump_json())
-    for key in ("rank_cause", "hubs_joined", "hubs_left"):
+    for key in ("rank_cause", "hubs_joined", "hubs_left", "hubs_crossed"):
         legacy.pop(key)
     event = type(stored).model_validate(legacy)  # events stored before D78
     assert (event.rank_cause, event.hubs_joined, event.hubs_left) == (None, [], [])
+    assert event.hubs_crossed is None  # not derived (before D82): the UI makes no claim it cannot verify
+
+
+# --------------------------------------------------------------------------- which hubs moved it (M12j, D82)
+#
+# Pure: `compare_snapshots` over hand-built snapshots with competition ranks (ties share a rank, the next
+# rank is skipped), so every attribution case is exact. A hub's rank is 1 + the hubs strictly above it.
+
+
+def snap(of: int | None = None, **hubs: tuple[float, int | None]) -> dict[str, AlertHubState]:
+    """{hub_id: (value, rank)} -> states; `of` defaults to the number of ranked hubs."""
+    ranked = of if of is not None else sum(1 for _, r in hubs.values() if r is not None)
+    return {
+        h: AlertHubState(
+            hub_id=h,
+            hub_name=h.replace("_", " ").title(),
+            revision=1,
+            cell=Cell(status=CellStatus.VALUE, value=v),
+            display=str(v),
+            rank=r,
+            ranked_of=ranked,
+        )
+        for h, (v, r) in hubs.items()
+    }
+
+
+def compare(previous, current) -> dict:
+    return by_hub(
+        alerts.compare_snapshots(
+            INDEX_RULE, METRIC_VIEW, previous, current, datetime(2026, 12, 3, tzinfo=UTC)
+        )
+    )
+
+
+METRIC_VIEW = AlertMetricView(
+    metric_id="freezing_days", label="Freezing days", unit="days", dimension="disruption_exposure", decimals=0
+)
+
+
+def why(event) -> tuple:
+    return (event.rank_cause, event.hubs_joined, event.hubs_left, event.hubs_crossed)
+
+
+def test_d82_owner_example_a_hub_added_below_never_explains_a_drop():
+    """The hosted check: Chico, CA joined 8th of 10; St. Louis moved 4th -> 5th because Denver (tied with it
+    before) now ranks above it. Chico is below St. Louis, so it is not a cause."""
+    before = snap(
+        minneapolis=(14, 1),
+        detroit=(11, 2),
+        chicago=(9, 3),
+        denver=(5, 4),
+        st_louis=(5, 4),
+        memphis=(4, 6),
+        dallas=(2, 7),
+        houston=(0, 8),
+        miami=(0, 8),
+    )
+    after = snap(
+        minneapolis=(14, 1),
+        detroit=(11, 2),
+        chicago=(9, 3),
+        denver=(7, 4),
+        st_louis=(5, 5),
+        memphis=(4, 6),
+        dallas=(2, 7),
+        chico=(1, 8),
+        houston=(0, 9),
+        miami=(0, 9),
+    )
+    events = compare(before, after)
+    assert set(events) == {"denver", "st_louis", "chico", "houston", "miami"}  # detection unchanged
+    assert events["denver"].changes == [AlertChange.VALUE] and events["denver"].rank_cause is None
+    st_louis = events["st_louis"]
+    assert st_louis.changes == [AlertChange.RANK]
+    assert why(st_louis) == (AlertRankCause.OTHER_HUBS, [], [], ["Denver"])  # never "Chico was added"
+    for below in ("houston", "miami"):  # 8th -> 9th: Chico (8th) now ranks above them
+        assert why(events[below]) == (AlertRankCause.HUB_SET, ["Chico"], [], [])
+
+
+def test_d82_only_joined_hubs_above_are_named():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3))
+    after = snap(x=(8, 2), a=(9, 1), b=(7, 3), y=(6, 4), c=(5, 5))  # X joins above B, Y between B and C
+    events = compare(before, after)
+    assert why(events["b"]) == (AlertRankCause.HUB_SET, ["X"], [], [])  # Y is below B
+    assert why(events["c"]) == (AlertRankCause.HUB_SET, ["X", "Y"], [], [])  # both above C, rank order
+    assert "a" not in events
+
+
+def test_d82_only_left_hubs_above_are_named_for_a_rise():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3), d=(3, 4), e=(1, 5))
+    after = snap(a=(9, 1), c=(5, 2), e=(1, 3))  # B (above C) and D (below C, above E) leave
+    events = compare(before, after)
+    assert why(events["c"]) == (AlertRankCause.HUB_SET, [], ["B"], [])  # D was below C: not a cause
+    assert why(events["e"]) == (AlertRankCause.HUB_SET, [], ["B", "D"], [])
+
+
+def test_d82_a_hub_leaving_below_never_explains_a_rise():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3), d=(3, 4))
+    after = snap(b=(7, 1), a=(5, 2), c=(5, 2))  # D (below) leaves; A falls level with C
+    events = compare(before, after)
+    assert AlertChange.VALUE in events["a"].changes
+    assert why(events["b"]) == (AlertRankCause.OTHER_HUBS, [], [], ["A"])  # A no longer above B
+    assert why(events["c"]) == (AlertRankCause.OTHER_HUBS, [], [], ["A"])  # tied now: not above C
+
+
+def test_d82_ties_follow_competition_ranks():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3))
+    # X joins level with B (shares 2nd): B keeps its rank number, so no alert; C moves 3rd -> 4th, X is
+    # strictly above C, so X is its cause
+    after = snap(a=(9, 1), b=(7, 2), x=(7, 2), c=(5, 4))
+    events = compare(before, after)
+    assert "b" not in events
+    assert why(events["c"]) == (AlertRankCause.HUB_SET, ["X"], [], [])
+    # a hub that was level with C and moves above it pushes C's rank number down: a cause (other hubs)
+    before = snap(a=(9, 1), b=(5, 2), c=(5, 2))
+    after = snap(a=(9, 1), b=(6, 2), c=(5, 3))
+    assert why(compare(before, after)["c"]) == (AlertRankCause.OTHER_HUBS, [], [], ["B"])
+
+
+def test_d82_mixed_names_the_joined_hub_and_the_hubs_that_overtook_it():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3), d=(3, 4))
+    after = snap(a=(9, 1), x=(8, 2), b=(7, 3), d=(6, 4), c=(5, 5))  # X joins above C, D overtakes C
+    events = compare(before, after)
+    assert why(events["c"]) == (AlertRankCause.MIXED, ["X"], [], ["D"])
+    assert why(events["b"]) == (AlertRankCause.HUB_SET, ["X"], [], [])
+
+
+def test_d82_a_cause_against_the_move_is_not_named():
+    # C rises 3rd -> 2nd: X joined above it (pushing it down one place) but A and B fell below it (up two)
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3))
+    after = snap(x=(8, 1), c=(5, 2), a=(4, 3), b=(3, 4))
+    c = compare(before, after)["c"]
+    assert why(c) == (AlertRankCause.OTHER_HUBS, [], [], ["A", "B"])  # X never "explains" a rise
+
+
+def test_d82_unchanged_hub_set_names_the_hubs_that_overtook_or_were_overtaken():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3))
+    after = snap(c=(10, 1), a=(9, 2), b=(7, 3))
+    events = compare(before, after)
+    assert why(events["a"]) == (AlertRankCause.OTHER_HUBS, [], [], ["C"])
+    assert why(events["b"]) == (AlertRankCause.OTHER_HUBS, [], [], ["C"])
+    assert events["c"].rank_cause is None and events["c"].hubs_crossed is None  # its own value changed
+
+
+def test_d82_a_hub_gaining_or_losing_its_rank_is_named_as_another_hub():
+    before = snap(a=(9, 1), b=(7, 2), c=(5, 3))
+    after = snap(a=(9, None), b=(7, 1), c=(5, 2))  # A becomes not ranked (status change)
+    after["a"] = after["a"].model_copy(
+        update={"cell": Cell(status=CellStatus.INSUFFICIENT_DATA), "display": "Insufficient data"}
+    )
+    events = compare(before, after)
+    assert events["a"].changes == [AlertChange.STATUS, AlertChange.RANK]
+    assert why(events["b"]) == (AlertRankCause.OTHER_HUBS, [], [], ["A"])
 
 
 # --------------------------------------------------------------------------- missing data and failures
