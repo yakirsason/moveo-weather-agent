@@ -85,4 +85,4 @@ Committed in `9eb6c35`. The default at the time (`gemini-3.8-flash` MEDIUM, D66)
 | `evals-20261202T235332Z-gemini-3.6-flash-LOW.json` | E01, E04, E05, E07, E10 after D76 item 6 | 1 | 5 / 0 | $0.1167 | 17.4 s | |
 | `evals-20261203T013551Z-gemini-3.6-flash-LOW.json` | Full regression after merging D79 | 1 | 12 / 4 | $0.2115 | 9.6 s | E02 (metric choice), E04 (rank wording), E07 (money rule vs the D79 unit), E09 (one combined tool call) |
 | `evals-20261203T014021Z-gemini-3.6-flash-LOW.json` | Rerun of the four, E07 rule fixed (`380c299`) | 2 | 2 / 2 | $0.1259 | 14.2 s | E04 2/2, E07 2/2; E02 0/2, E09 0/2 |
-| TODO(final) | Final regression on the final build | 1 | TODO(final) | TODO(final) | TODO(final) | Filled in by the orchestrator |
+| `evals-20261203T022136Z-gemini-3.6-flash-LOW.json` | **Final regression** on the final answer logic (`59ed20c`; deployed build `87b9042` has the same backend code) | 1 | 14 / 2 | $0.2472 | 11.0 s | E02 (coastal flooding omitted), E07 (no-ROI rule matched a disclaimer); accepted by the owner |

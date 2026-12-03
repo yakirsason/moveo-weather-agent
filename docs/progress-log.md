@@ -855,3 +855,13 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Checks:** `python scripts/check.py` all passed (full mode, 1003 pytest, npm test 107); E2E 42/42 (ports 8191/5351). The 8 new E2E tests (J17 ×7, J9 U3) fail on main's frontend.
 - **Screenshots:** 390 / 1280 px and the short viewports (1280×600, 390×600, 844×390) in the session scratchpad `m12i/`.
 - **Status:** committed on `m12i-ux-fixes`, not merged.
+
+## 2026-12-03 Final round: merges, hosted fixes, final regression, deploy and submission package (orchestrator)
+- **Merged into `main`:** M12i (D81), M12j (D82), M12k (D83), M9 submission docs; STATE/progress/decisions conflicts resolved by union.
+- **Hosted QA fixes:** Memphis relocated on the hosted site from Macomb County, MI to Shelby County, TN (FIPS 47157, all 7 checks passed, revision 3, renamed "Memphis, TN"); desktop sidebar regression (`overflow-hidden` made the column a scroll container, so its sticky content scrolled away) fixed with `overflow-clip` and covered by J16 (fails without the fix); `openSection` E2E helper retried against a cold-server click race.
+- **Final regression:** `gemini-3.6-flash` LOW, 14/16, $0.2472, median 11.0 s, max 23.4 s, 39 requests (`reports/evals-20261203T022136Z-*`). E02 omits coastal flooding from the Miami vs Houston comparison; E07's no-ROI rule matched a disclaimer sentence. Accepted by the owner as final; rules and prompts unchanged. E07 currency patterns were corrected for the D79 unit ($ per $1M) with unit tests before the run.
+- **Checks:** `python scripts/check.py` full green (1044 pytest, 111 npm tests); E2E 43/43; Docker image build + smoke.
+- **Deploy:** `dep-dc8dm36c6qcc73emb6tg` @ 87b9042 live; health (gemini-3.6-flash, key configured, token required); 401 without/with a wrong token incl. the webhook; authenticated webhook 200; bundle hash equals the local build; one live question answered in 7.3 s; 23 conversations persisted.
+- **Docs:** every `TODO(final)` filled (README live status, four screenshots from the final live build in `docs/screenshots/`, deploy, design counts, evaluation summary, reports index, traceability, checklist).
+- **Spend tonight:** about $2.6 of the $8 budget.
+- **Follow-ups / blockers:** owner AI-session export; owner decision on the Los Angeles, CA hub added on the hosted site outside this session; M9 submission only after explicit approval.

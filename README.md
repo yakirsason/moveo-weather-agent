@@ -14,20 +14,18 @@ An LLM agent (Google Gemini through Pydantic AI) decides which tools to call. **
 
 **https://weather-risk-analyst-hr6l.onrender.com**
 
-An access token is required: the browser asks for a user name and password. Any user name works, and the password is the token, which is provided separately (it is not in this repository). The deployment runs the default model (`google:gemini-3.6-flash`, LOW thinking) on Render (Frankfurt, one instance with a persistent disk). A typical answer takes about 10–15 s (the median in the evaluations is 9.6–12.4 s). <!-- TODO(final): final deploy id and commit. -->
+An access token is required: the browser asks for a user name and password. Any user name works, and the password is the token, which is provided separately (it is not in this repository). The deployment runs the default model (`google:gemini-3.6-flash`, LOW thinking) on Render (Frankfurt, one instance with a persistent disk). A typical answer takes about 10–15 s (the median in the evaluations is 9.6–12.4 s). The live service runs the final build: deploy `dep-dc8dm36c6qcc73emb6tg` at commit `87b9042` (2026-12-03); later commits change only documentation.
 
 ## Screenshots
 
-> **Placeholder: no screenshots are committed yet.** Capture them from the live demo at 1440 px (desktop) and 390 px (phone), save them under `docs/screenshots/`, and replace this note with the images:
-> 1. Welcome screen: network card and starter questions (desktop).
-> 2. An answer to "Which hubs in the Midwest are most exposed to winter disruption?": direct answer, table or chart, caveats (desktop).
-> 3. Miami vs Houston comparison chart with the per-hazard headers (desktop).
-> 4. A hub breakdown ("Why is the Dallas hub's weather disruption risk high?") with the premise check (desktop).
-> 5. The Analysis Trace expanded: tool steps with arguments, cache and timings (desktop).
-> 6. Live progress steps while a question runs (desktop or phone).
-> 7. The Alerts view after Check now: status strip, a network event, a rule ranking (desktop).
-> 8. The Hubs view with the location search dialog (desktop).
-> 9. The phone layout: drawer navigation and the composer with the mic button (390 px).
+Captured from the live deployment on the final build (desktop).
+
+| | |
+|---|---|
+| ![An answer: direct answer first, then a ranking table with in-cell bars, loss in dollars per $1M of building value and each hub's main driver](docs/screenshots/analyst-ranking.jpg) | ![The Analysis Trace: each model request and tool call with arguments, evidence id, cache use and timing](docs/screenshots/analysis-trace.jpg) |
+| **Answer:** direct answer, then the evidence table (bars, dollars per $1M, main driver), CSV export | **Analysis Trace:** model requests and tool calls with arguments, evidence id, cache and timings |
+| ![The Alerts view: monitoring status, last check, manual checks, a risk change and a ranking change with its cause](docs/screenshots/alerts.jpg) | ![The Hubs view: location, county and region per hub, with a menu for rename, relocate and archive](docs/screenshots/hubs.jpg) |
+| **Alerts:** status, last check, manual checks; a risk change (Memphis relocated) and a ranking change naming its actual cause | **Hubs:** the monitored network; add, rename, relocate or archive a hub (US location search with validation) |
 
 ## What it does
 
@@ -203,7 +201,7 @@ cd backend && pytest -m live         # live checks of the free public APIs (on r
 
 The E2E suite starts its own deterministic backend and a Vite server on ports 8040 and 5210 (override with `E2E_BACKEND_PORT` / `E2E_WEB_PORT`), and stops them afterwards. The backend uses the scripted model, a temporary database, recorded source fixtures and the fixed date 2026-12-02. It makes no network calls and needs no key.
 
-Current counts: TODO(final): pytest N passed, npm test N, E2E N/N on the final commit.
+Current counts on the final commit (`87b9042`): pytest 1,044 passed (3 live checks deselected), npm test 111 passed, E2E 43/43 (J1–J17).
 
 ## Evaluations
 
@@ -223,7 +221,7 @@ PowerShell: `$env:MODEL_ID = "google:gemini-3.6-flash"; $env:THINKING_LEVEL = "L
 Reports are written to `backend/reports/evals-<UTC>-<model>-<thinking>.{json,md}`. Results so far on the default model:
 - latest full regression `20261203T013551Z`: 12/16 cases, $0.2115, median latency 9.6 s;
 - targeted rerun: E04 and E07 pass 2/2; E02 and E09 still fail;
-- final regression on the final build: TODO(final).
+- **final regression** on the final answer logic (`20261203T022136Z`): **14/16** cases, $0.2472, median latency 11.0 s (max 23.4 s). The brief's four questions: E01, E03 and E04 pass; E02 (Miami vs Houston) leaves out coastal flooding. E07 failed only because its no-ROI rule matched a disclaimer. Accepted by the owner without changing rules or prompts.
 
 No failure was a wrong number. Each failure is explained in [docs/submission/evaluation-summary.md](docs/submission/evaluation-summary.md). The model comparison behind the default (D71) and every report are in [eval-reports-index.md](docs/submission/eval-reports-index.md).
 
@@ -252,7 +250,7 @@ A check recomputes each rule with the same engine as the agent and compares it w
    Locally (no token set): `curl -X POST http://127.0.0.1:8000/api/alerts/check`.
 3. **Scheduler-friendly CLI:** `python -m app.cli check-alerts [--json]` from `backend/` (Windows Task Scheduler or cron). The exit code is 0 when every rule was compared and 1 when a rule was incomplete (source failure) or failed.
 
-**No automatic schedule is active.** The app has no internal timer and `render.yaml` defines no cron job, so checks run only when someone presses Check now, calls the webhook or runs the CLI. Any external scheduler can call the webhook. <!-- TODO(final): orchestrator verifies the authenticated webhook end to end on the live URL (401 without the token, 200 with it) and records the evidence here. -->
+**No automatic schedule is active.** The app has no internal timer and `render.yaml` defines no cron job, so checks run only when someone presses Check now, calls the webhook or runs the CLI. Any external scheduler can call the webhook. Verified on the live URL after the final deploy `dep-dc8dm36c6qcc73emb6tg` at commit `87b9042` (2026-12-03): `POST /api/alerts/check` without a token and with a wrong Bearer token returns 401; an authenticated call returns 200 with an `AlertCheckResult` (both rules compared). The same build in Docker accepts `Authorization: Bearer <token>` and HTTP Basic.
 
 Demo: Check now (monitoring starts) → archive Minneapolis in **Hubs** → Check now → one network event: Minneapolis removed, and Detroit moves from 8th to 7th with its value unchanged.
 

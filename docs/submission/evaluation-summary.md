@@ -52,13 +52,20 @@ A case passes only if every rule passes in every run. Rules were aligned with la
 
 ## 3. Final regression on the final build
 
-<!-- TODO(final): filled in by the orchestrator after the last fixes are merged. -->
-
-> **TODO(final), orchestrator:** run `python -m app.cli run-evals --repeats 1` (all 16 cases) on the final `main` commit with `MODEL_ID=google:gemini-3.6-flash THINKING_LEVEL=LOW`. Commit the report and fill in this table from its summary. Explain each failure the way §4.2 does.
+The final regression ran on `59ed20c`, after the last answer-logic changes (D82 alerts, D83 answer corrections). The later merges (D81 UI fixes, this documentation, the sidebar fix `87b9042`) changed no backend application code (`git diff 59ed20c 87b9042 -- backend/app backend/alerts.json backend/evals` is empty), so the result holds for the deployed build. The owner accepted this result on 2026-12-03 without changing evaluation rules or prompts.
 
 | Build (commit) | Report | Cases passed | Model requests | Cost | Median / max latency | Failures |
 |---|---|---|---|---|---|---|
-| TODO(final) | TODO(final) | TODO(final) | TODO(final) | TODO(final) | TODO(final) | TODO(final) |
+| `59ed20c` (answer logic of the final build `87b9042`) | `evals-20261203T022136Z-gemini-3.6-flash-LOW` | **14/16** | 39 | **$0.2472** (17 questions, about $0.015 each) | **11.0 s / 23.4 s** | E02, E07 |
+
+The four questions of the brief: E01 (Midwest winter), E03 (Denver snowfall) and E04 (Dallas premise check) pass; E02 (Miami vs Houston) fails as described below. No failure was a wrong number: every number shown came from the engine and the D36 validator accepted every answer.
+
+| Case | What happened | Class | Status |
+|---|---|---|---|
+| **E02** Miami vs Houston | The model now uses the per-hazard loss rates for Hurricane and Inland Flooding (earlier runs used the Flood category index), but it left **Coastal Flooding** out: no coastal-flood values and no mention, so the answer cannot say that Miami leads on coastal flooding. The values shown are correct | Model behaviour (metric choice) | Accepted as a known limitation |
+| **E07** Prioritisation | Correct prioritisation (Houston, Miami, St. Louis) with facility data to collect. A disclaimer said the index is not a probability "or financial ROI"; the case forbids the word ROI anywhere (the rule is meant to block ROI claims), so the negated mention failed it. The same case passed 2/2 in `20261203T014021Z` | Evaluation rule matches a negated mention | Accepted; rule unchanged |
+
+E04 and E09, which failed in `20261203T013551Z`, passed in this run.
 
 ## 4. Default model `google:gemini-3.6-flash`, LOW thinking (D71)
 

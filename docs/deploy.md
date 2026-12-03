@@ -4,7 +4,13 @@
 separately). The owner approved the Render deployment and the D72 security hardening on 2026-12-02 and created
 the service from the Blueprint (`render.yaml`, §3). Deploys are manual (auto-deploy off). The last verified
 deploy is `dep-dc894i59el5s73fh2f9g` at `85e1d18` (Voice and Alerts; see the progress log).
-<!-- TODO(final): final deploy id, commit and post-deploy check results (orchestrator). -->
+**Final deploy:** `dep-dc8dm36c6qcc73emb6tg` at commit `87b9042` (2026-12-03), the final application code (later commits change only documentation). Post-deploy checks on 2026-12-03:
+`/api/health` shows `google:gemini-3.6-flash`, `api_key_configured: true`, `access: token_required`; `/`, `/api/hubs`
+and the webhook return 401 without the token; the served bundle (`index-arnU380J.js`) is identical to the local build
+of `87b9042`; one real question completed ("Which distribution hubs are most at risk?", 7.3 s); the 23 earlier
+conversations and the relocated Memphis hub survived the restart (the volume works); the authenticated webhook returned
+200. Before deploying: `python scripts/check.py` green, E2E 43/43, and the Docker image smoke-tested (health 200, 401
+without the token, Bearer and Basic accepted, one scripted question complete).
 
 This page describes the single-container image, its configuration, the Render setup, the security measures and
 the post-deploy checks. Fly.io and Cloud Run notes are kept as alternatives (§3).

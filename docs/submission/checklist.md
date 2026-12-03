@@ -10,21 +10,22 @@ What is ready, what the orchestrator fills in after the last fixes, and what onl
 |---|---|---|
 | Source code with instructions to run it | This repository; [README](../../README.md) "Run locally" | Ready |
 | Runnable live in the follow-up interview | Live URL and local run; scripted no-key mode; [demo-script.md](../demo-script.md) | Ready; rehearsal by the owner |
-| Deployed to a URL (preferred) | https://weather-risk-analyst-hr6l.onrender.com (access token) | Live; final deploy pending (§2) |
+| Deployed to a URL (preferred) | https://weather-risk-analyst-hr6l.onrender.com (access token) | Live: final deploy `dep-dc8dm36c6qcc73emb6tg` at `87b9042`, verified |
 | Short design/architecture document: components, repository structure, data storage | [docs/design.md](../design.md); complete version [architecture.md](../architecture.md) | Ready |
-| Small evaluation set and a way to run it | `backend/evals/`, `python -m app.cli run-evals`; [evaluation-summary.md](evaluation-summary.md) | Ready; final regression pending (§2) |
+| Small evaluation set and a way to run it | `backend/evals/`, `python -m app.cli run-evals`; [evaluation-summary.md](evaluation-summary.md) | Ready: final regression 14/16 (`20261203T022136Z`), accepted by the owner |
 | **Full AI session: the plan and everything relevant (mandatory)** | `docs/ai-session/`; [ai-session-export.md](ai-session-export.md) | **Owner action (§3)**: not in the repository yet |
 
-## 2. Orchestrator, after the last fixes (TODO(final) markers)
+## 2. Orchestrator, after the last fixes (done 2026-12-03)
 
-- [ ] Merge the parallel tracks (m12i UX, m12j alerts, m12k answers) and this documentation branch; `python scripts/check.py` and `npm run e2e` green on the final `main`.
-- [ ] Fill in the final test counts: [README](../../README.md#tests) "Current counts" and [design.md](../design.md) §7.
-- [ ] Run the final regression (`MODEL_ID=google:gemini-3.6-flash THINKING_LEVEL=LOW python -m app.cli run-evals --repeats 1`). Commit the report, fill in [evaluation-summary.md](evaluation-summary.md) §3, [eval-reports-index.md](eval-reports-index.md) (last row) and the README "Evaluations" bullet, and explain every failure.
-- [ ] Deploy the final `main` to Render (manual deploy). Fill in the deploy id and commit in [deploy.md](../deploy.md) and the README "Live demo" comment.
-- [ ] Post-deploy checks ([deploy.md](../deploy.md) §5): health shows `google:gemini-3.6-flash`, `api_key_configured: true`, `access: token_required`; `/` without the token returns 401; one real question completes.
-- [ ] Verify the alerts webhook end to end on the live URL: `POST /api/alerts/check` without the token returns 401; with `Authorization: Bearer <token>` it returns 200 and an `AlertCheckResult`. Record the evidence in the README "Alerts" comment and [requirements-traceability.md](requirements-traceability.md) (bonus row).
-- [ ] Update `STATE.md` and append the progress log.
-- [ ] Search all docs for `TODO(final)`: none may remain.
+- [x] Merged the parallel tracks (D81 UI fixes, D82 alerts, D83 answers) and the documentation branch; `python scripts/check.py` green (pytest 1,044, npm test 111) and E2E 43/43 on the final commit `87b9042`.
+- [x] Final test counts in the README "Current counts" and design.md §7.
+- [x] Final regression `evals-20261203T022136Z-gemini-3.6-flash-LOW`: 14/16, $0.2472, median 11.0 s; evaluation-summary.md §3, eval-reports-index.md and the README filled in; both failures explained.
+- [x] Docker image smoke-tested; final deploy `dep-dc8dm36c6qcc73emb6tg` at `87b9042`; deploy.md and the README updated.
+- [x] Post-deploy checks: health, 401 without the token, bundle identical to the local build, one real question, data survived the restart.
+- [x] Alerts webhook verified on the live URL (401 without or with a wrong token; 200 with an `AlertCheckResult` when authenticated).
+- [x] Hosted Memphis hub relocated to Memphis, TN (Shelby County, FIPS 47157, South); rankings re-checked.
+- [x] README screenshots (4, from the live final build).
+- [x] No `TODO(final)` markers remain.
 
 ## 3. Owner actions
 
@@ -36,8 +37,7 @@ What is ready, what the orchestrator fills in after the last fixes, and what onl
   5. Run the secrets and privacy search (step 5) **before** committing. The repository is public.
   6. Zip the main transcript (about 63 MB; GitHub warns above 50 MB and rejects files above 100 MB).
   7. Write `docs/ai-session/INDEX.md`.
-- [ ] **Screenshots:** capture the list in the README "Screenshots" placeholder (or remove the section).
-- [ ] **Decide on the open evaluation gaps:** E02 (the model compares the combined Flood index instead of each flood hazard) and E09 (a correct answer from one combined tool call fails the two-call rule). Accept and document them as they are, or ask for a fix.
+- [x] **Evaluation gaps decided (2026-12-03):** the owner accepted the final 14/16 regression; E02 and E07 are documented in [evaluation-summary.md](evaluation-summary.md) §3, with no change to rules or prompts.
 - [ ] **Confirm the Google spending cap or budget alert** on the project the live key belongs to, because reviewers will make paid calls.
 - [ ] **Access token:** send it to Moveo separately (not in the repository or the e-mail body if avoidable); rotate it after the review.
 - [ ] **Rehearse the demo** ([demo-script.md](../demo-script.md)) on the live URL with the final deploy. If you show a network alert, restore any hub you archive afterwards.
@@ -50,4 +50,4 @@ What is ready, what the orchestrator fills in after the last fixes, and what onl
 - [x] No personal contact data in tracked files. The only e-mail addresses are the public `info@open-meteo.com` and `FEMA-NRI@fema.dhs.gov` in research evidence. The git commit metadata carries the author's name and e-mail address (normal for git; visible on GitHub).
 - [x] Evaluation reports contain local Windows paths (the Windows user folder, temp and database paths). They are not secret, and they are kept unchanged as evidence.
 - [x] `.gitignore` covers `.env`, `.env.*` (except `.env.example`), virtual environments, `node_modules`, `frontend/dist`, databases (`*.db`, `backend/data/`), caches, Playwright output, `.claude/settings.local.json` and `.claude/worktrees/`.
-- [x] No stray temporary files are tracked (no screenshots, scratch files or temp configs).
+- [x] No stray temporary files are tracked (no scratch files or temp configs); the only images are the four README screenshots in `docs/screenshots/`.

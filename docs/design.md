@@ -98,8 +98,8 @@ One file (`backend/data/app.db` locally, `/data/app.db` on the Render disk). It 
 
 ## 7. Testing and evaluation
 
-- **Offline checks** (`python scripts/check.py`): secrets scan, ruff, pytest (TODO(final): final count; 1,002 on the D79 branch), frontend typecheck, build, lint and unit tests. The tests cover engine golden values from the Phase 1 research, missing-data statuses, periods, filters, comparability, the grounding validator, store isolation, retries, scripted agent runs, CSV = display and the architecture boundaries.
-- **Browser E2E:** journeys J1–J16 on the real UI and API with the scripted model and recorded fixtures (`npm run e2e`; TODO(final): final count).
+- **Offline checks** (`python scripts/check.py`): secrets scan, ruff, pytest (1,044 passed on the final commit `87b9042`, 3 live checks deselected), frontend typecheck, build, lint and unit tests. The tests cover engine golden values from the Phase 1 research, missing-data statuses, periods, filters, comparability, the grounding validator, store isolation, retries, scripted agent runs, CSV = display and the architecture boundaries.
+- **Browser E2E:** journeys J1–J16 on the real UI and API with the scripted model and recorded fixtures (`npm run e2e`; J1–J17, 43/43 on the final commit).
 - **Product evaluation:** 16 cases (the brief's four questions, follow-ups, a view change with zero tool calls, a threshold filter and refusals), scored deterministically against golden values, with no LLM judge (`python -m app.cli run-evals`). Results: [submission/evaluation-summary.md](submission/evaluation-summary.md).
 
 ## 8. Repository structure
