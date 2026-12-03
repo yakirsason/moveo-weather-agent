@@ -216,7 +216,7 @@ export default function App() {
       <aside
         inert={collapsed}
         aria-hidden={collapsed ? true : undefined}
-        className={`hidden shrink-0 overflow-hidden bg-subtle transition-[width] duration-200 ease-out motion-reduce:transition-none md:block ${
+        className={`hidden shrink-0 overflow-clip bg-subtle transition-[width] duration-200 ease-out motion-reduce:transition-none md:block ${
           collapsed ? 'w-0' : 'w-64 border-r border-line'
         }`}
       >

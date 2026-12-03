@@ -27,4 +27,17 @@ test('J16: desktop: close and reopen the sidebar; the choice survives a reload',
   await expect(nav(page)).toBeVisible()
   await expect(nav(page).getByRole('button', { name: 'Close sidebar' })).toBeFocused()
   await expect(reopen).toHaveCount(0)
+
+  // Hosted QA: the open column stays pinned while a long page scrolls (overflow must not make the column a
+  // scroll container, or its sticky content scrolls away with the page).
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await page.evaluate(() => {
+    document
+      .querySelector('main')!
+      .append(Object.assign(document.createElement('div'), { style: 'height:3000px' }))
+    window.scrollTo(0, 1500)
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000)
+  const top = await nav(page).evaluate((el) => el.getBoundingClientRect().top)
+  expect(Math.abs(top)).toBeLessThanOrEqual(1)
 })

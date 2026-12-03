@@ -150,7 +150,12 @@ export async function openSection(answer: Locator, title: RegExp): Promise<Locat
     .locator('details')
     .filter({ has: answer.page().locator('summary', { hasText: title }) })
   // `:scope >`: the section's own summary, not a nested disclosure (the trace's "Usage details", M5b)
-  await details.locator(':scope > summary').click()
-  await expect(details).toHaveAttribute('open', '')
+  // Retried: on a cold server the first answer can still be auto-scrolling into view when the click lands, and
+  // the click then misses the summary (a test race, not a product behaviour).
+  await expect(async () => {
+    if ((await details.getAttribute('open')) === null)
+      await details.locator(':scope > summary').click()
+    await expect(details).toHaveAttribute('open', '', { timeout: 2_000 })
+  }).toPass({ timeout: 15_000 })
   return details
 }
