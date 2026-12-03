@@ -76,7 +76,8 @@ function errorText(err: unknown): string {
 }
 
 function spec(metric: AlertMetricView): NumberSpec {
-  return { decimals: metric.decimals, significant_digits: metric.significant_digits }
+  const { decimals, significant_digits, min_decimals, display_floor } = metric // D79 display rule
+  return { decimals, significant_digits, min_decimals, display_floor }
 }
 
 /** Metric, unit, effective period and hub scope of the last good check. Before the first check there is no

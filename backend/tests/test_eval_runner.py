@@ -110,7 +110,7 @@ REST_OF_E07 = {
 def column(
     metric_id: str = "aggregate_building_loss_rate",
     *,
-    unit: str = "%/yr",
+    unit: str = "$ per $1M/yr",
     hazard: str | None = None,
     category: str | None = None,
     period: PeriodRange | None = None,
@@ -262,13 +262,13 @@ def case(**expect: Any) -> dict:
 
 def test_values_match_evidence_cells_numerically() -> None:
     e07 = CASES["E07"]
-    good = ranking({**golden_values("E07"), "denver": 0.1355})
+    good = ranking({**golden_values("E07"), "denver": 1355.0})
     assert statuses(score_turn(e07, observe({"E1": good}), ctx()), "value ") == {PASS}
 
-    off = ranking({**golden_values("E07"), "houston": 0.1894})  # display rounding is not the golden
+    off = ranking({**golden_values("E07"), "houston": 1894.0})  # display rounding is not the golden
     failed = [r for r in by_rule(score_turn(e07, observe({"E1": off}), ctx()), "value ") if r.status == FAIL]
     assert [r.rule for r in failed] == ["value houston/aggregate_building_loss_rate"]
-    assert "expected 0.1894784116" in failed[0].detail
+    assert "expected 1894.784116" in failed[0].detail
 
     wrong_unit = ranking(golden_values("E07"), column(unit="USD/yr"))
     assert statuses(score_turn(e07, observe({"E1": wrong_unit}), ctx()), "value ") == {FAIL}
@@ -861,7 +861,8 @@ def test_hub_breakdown_context_supplies_index_value_and_ranks() -> None:
     rate = column("building_loss_rate")
     rows = [
         Row(hub_id="dallas", hub_name="Dallas, TX", hazard=HazardCode(h), cells={rate.key: cell(v)})
-        for h, v in (("IFLD", 0.0723), ("HAIL", 0.029223734063254056), ("TRND", 0.019700135601654345))
+        # D79: $ per $1M
+        for h, v in (("IFLD", 723.0), ("HAIL", 292.23734063254057), ("TRND", 197.00135601654347))
     ]
     breakdown = Matrix(
         kind=MatrixKind.HUB_BREAKDOWN,
@@ -869,7 +870,7 @@ def test_hub_breakdown_context_supplies_index_value_and_ranks() -> None:
         rows=rows,
         context=HubBreakdownContext(
             hub_id="dallas",
-            index=cell(0.12260306129581455),
+            index=cell(1226.0306129581456),
             index_rank=RankAmongHubs(rank=5, of=8),
             hazard_ranks={
                 HazardCode.TRND: RankAmongHubs(rank=1, of=8),

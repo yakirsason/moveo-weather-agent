@@ -15,7 +15,11 @@ no LLM, and compares the result with the rule's last good snapshot:
 - **missing data keeps its status** (D10): insufficient data or unavailable values are statuses, never 0;
 - **a weather value whose coverage changed** (observed days, or eligibility for ranking, D34) is reported
   as a coverage change, never as a change in risk;
-- **the first check sets the baseline** without alerting (also after the rule's definition changes).
+- **the first check sets the baseline** without alerting (also after the rule's definition changes);
+- **a unit change (D79)** never alerts by itself: a snapshot stored in an older unit (the building-loss index
+  in %/yr) is converted to the current unit (x 10,000 to $ per $1M/yr, `metrics.UNIT_CONVERSIONS`) and
+  displayed with the current rule before it is compared; a unit with no known conversion starts a new
+  baseline.
 
 Checks are single-flight per process (a check requested while one runs joins it and gets the same result),
 and the comparison runs inside the store's write transaction, so two processes never alert twice.
@@ -171,13 +175,16 @@ async def observe(rule: AlertRule, clients: loading.SourceClients, settings: Set
     )
     matrix = engine.apply_source_failures(matrix, loaded.failed)
     column = matrix.columns[0]
+    rule_display = metrics.DISPLAY_RULES.get(column.unit)
     view = AlertMetricView(
         metric_id=column.metric_id,
         label=column.label,
         unit=column.unit,
         dimension=column.dimension,
         decimals=column.decimals,
-        significant_digits=presentation.SIGNIFICANT_DIGITS_BY_UNIT.get(column.unit),
+        significant_digits=rule_display.significant_digits if rule_display else None,
+        min_decimals=rule_display.min_decimals if rule_display else None,
+        display_floor=rule_display.floor if rule_display else None,
         period=column.period,
         dataset_version=column.dataset_version,
     )
@@ -215,6 +222,26 @@ async def observe(rule: AlertRule, clients: loading.SourceClients, settings: Set
 
 
 # --------------------------------------------------------------------------- comparison (pure)
+
+
+def in_unit(
+    previous: dict[str, AlertHubState], stored: AlertMetricView | None, metric: AlertMetricView
+) -> dict[str, AlertHubState] | None:
+    """[D79] The last good snapshot in the current check's unit: unchanged when the units agree; converted
+    (value x factor, displayed with the current rule) for a known unit change such as %/yr -> $ per $1M/yr;
+    None (start a new baseline) for a unit change with no known conversion."""
+    if stored is None or stored.unit == metric.unit:
+        return previous
+    factor = metrics.UNIT_CONVERSIONS.get((stored.unit, metric.unit))
+    if factor is None:
+        return None
+    converted: dict[str, AlertHubState] = {}
+    for hub_id, state in previous.items():
+        value = state.cell.value * factor if state.cell.value is not None else None
+        cell = state.cell.model_copy(update={"value": value})
+        display = presentation.display_text(value, cell.status, metric.unit, metric.decimals)
+        converted[hub_id] = state.model_copy(update={"cell": cell, "display": display})
+    return converted
 
 
 def _coverage(state: AlertHubState) -> tuple[int, int] | None:
@@ -269,6 +296,10 @@ def changes_between(
 
 def _shown(state: AlertHubState, metric: AlertMetricView) -> str:
     numeric = state.cell.status in (CellStatus.VALUE, CellStatus.ZERO)
+    if numeric and metric.unit == metrics.LOSS_PER_MILLION_UNIT:  # [D79] "$1,895 per $1M/yr", "<$0.01 ..."
+        return (
+            f"{state.display.replace('<', '<$') if '<' in state.display else '$' + state.display} per $1M/yr"
+        )
     return f"{state.display} {metric.unit}" if numeric else state.display
 
 
@@ -497,17 +528,33 @@ class AlertChecker:
         ) -> store.AlertCheckWrite:
             produced.clear()  # what this transaction stores is exactly what the check returns
             baseline = state is None or state.last_good_at is None
-            if baseline:
+            previous: dict[str, AlertHubState] | None = None
+            unit_note: str | None = None
+            if not baseline and state is not None:
+                stored = AlertMetricView.model_validate_json(state.metric_json) if state.metric_json else None
+                raw = {r.hub_id: AlertHubState.model_validate_json(r.state_json) for r in rows}
+                previous = in_unit(raw, stored, observation.metric)  # [D79] unit changes never alert
+                if stored is not None and stored.unit != observation.metric.unit:
+                    unit_note = (
+                        f"The metric's unit changed from {stored.unit} to {observation.metric.unit} "
+                        "(D79): the "
+                        + (
+                            "last snapshot was converted before comparing."
+                            if previous is not None
+                            else "values are not comparable, so a new baseline was stored."
+                        )
+                    )
+            if baseline or previous is None:
                 status, detail = (
                     AlertCheckStatus.BASELINE,
-                    f"Baseline stored for {len(observation.states)} hubs; later checks report changes.",
+                    unit_note
+                    or f"Baseline stored for {len(observation.states)} hubs; later checks report changes.",
                 )
             else:
-                previous = {r.hub_id: AlertHubState.model_validate_json(r.state_json) for r in rows}
                 produced.extend(
                     compare_snapshots(rule, observation.metric, previous, observation.states, checked_at)
                 )
-                status, detail = AlertCheckStatus.OK, None
+                status, detail = AlertCheckStatus.OK, unit_note
             return store.AlertCheckWrite(
                 status=status.value,
                 detail=detail,

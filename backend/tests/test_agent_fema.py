@@ -194,7 +194,7 @@ def test_get_metrics_describes_units_without_evidence(run):
     assert events(view) == [("get_metrics", "ok")]
     assert store.run_evidence_ids(settings.db_path, view["run_id"]) == []
     info = tool_returns(seen, "get_metrics")[0][0].model_dump(mode="json")
-    assert info["hazard_units"]["WNTW"] == "event-days/yr, 2005-2024" and info["release_based"] is True
+    assert info["hazard_units"]["WNTW"] == "days/yr, 2005-2024" and info["release_based"] is True
     assert log == []  # no source request
 
 
@@ -208,7 +208,7 @@ def test_rank_hubs_region_filters_limit_and_order(run):
                 {
                     "metric": {"metric_id": "aggregate_building_loss_rate", "category": "Winter"},
                     "op": "gt",
-                    "value": 0.0003,
+                    "value": 3,  # D79: $3 per $1M (0.0003 %/yr)
                 }
             ],
         },
@@ -223,12 +223,10 @@ def test_rank_hubs_region_filters_limit_and_order(run):
     }
     view, settings, cid, _, _ = run(script, prompt)
     table = view["components"][0]
-    # Midwest winter index: Detroit 0.00072 > St. Louis 0.00053 > Chicago 0.00027 > Minneapolis 0.00026.
+    # Midwest winter index ($ per $1M): Detroit 7.21 > St. Louis 5.34 > Chicago 2.69 > Minneapolis 2.57.
     assert [r["hub_id"] for r in table["rows"]] == ["detroit"]  # asc, top 1 of {detroit, st_louis}
     assert {e["hub_id"] for e in table["excluded"]} == {"chicago", "minneapolis"}
-    assert all(
-        "aggregate building loss rate (Winter), not > 0.0003" in e["reason"] for e in table["excluded"]
-    )
+    assert all("aggregate building loss rate (Winter), not > 3" in e["reason"] for e in table["excluded"])
     stored = evidence(settings, cid, "E1")
     assert [c.key for c in stored.columns] == [
         "aggregate_building_loss_rate",
@@ -253,9 +251,9 @@ def test_different_filters_are_not_reused_but_identical_requests_are(run):
         }
 
     script = {
-        "first": [call("rank_hubs", ranked(0.02)), answer("a", ["E1"])],
-        "second": [call("rank_hubs", ranked(0.01)), answer("b", ["E2"])],
-        "third": [call("rank_hubs", ranked(0.01)), answer("c", ["E2"])],
+        "first": [call("rank_hubs", ranked(200)), answer("a", ["E1"])],
+        "second": [call("rank_hubs", ranked(100)), answer("b", ["E2"])],
+        "third": [call("rank_hubs", ranked(100)), answer("c", ["E2"])],
     }
     view, settings, cid, log, _ = run(script, "first", "second", "third")
     assert view["status"] == "complete"
@@ -404,3 +402,44 @@ def test_m12_p6_unknown_column_keys_are_still_rejected(run):
     assert any("Unknown column keys ['loss_index']" in c for c in corrections), corrections
     (table,) = view["components"]
     assert [c["key"] for c in table["columns"]] == ["aggregate_building_loss_rate"]
+
+
+# --------------------------------------------------------------------------- D79: shown precision
+
+
+def test_d79_over_precise_numbers_are_stored_as_shown(run):
+    """D79 (coordinator item 2): a cited value written with more decimals than the table shows is replaced
+    by its shown text after validation, with no extra model call and no output repair; other numbers stay."""
+    prompt = "Which hubs have the highest building-loss index?"
+    rank = {"metric": {"metric_id": "aggregate_building_loss_rate"}}
+    table = {"type": "table", "evidence_id": "E1"}
+    text = "Houston leads at $1,894.784 per $1M (rank 1 of 8), ahead of Miami at $1,637 per $1M."
+    script = {prompt: [call("rank_hubs", rank), answer(text, ["E1"], [table])]}
+    view, settings, _, _, _ = run(script, prompt)
+    assert view["status"] == "complete", view
+    assert events(view, "output_repair") == []
+    expected = "Houston leads at $1,895 per $1M (rank 1 of 8), ahead of Miami at $1,637 per $1M."
+    assert view["answer_markdown"] == expected
+    stored = AgentAnswer.model_validate_json(store.get_run(settings.db_path, view["run_id"])["answer_json"])
+    assert stored.answer == expected  # the stored answer, the display and copied text agree
+
+
+def test_d79_numbers_from_the_question_are_never_rewritten(run):
+    prompt = "Is Houston's building-loss index above $1,894.784 per $1M?"
+    rank = {"metric": {"metric_id": "aggregate_building_loss_rate"}}
+    text = "Yes: Houston's index is $1,894.784 per $1M, the highest of the 8 hubs."
+    script = {
+        prompt: [call("rank_hubs", rank), answer(text, ["E1"], [{"type": "table", "evidence_id": "E1"}])]
+    }
+    view, _, _, _, _ = run(script, prompt)
+    assert view["status"] == "complete", view
+    assert view["answer_markdown"] == text
+
+
+def test_d79_evidence_reuse_key_carries_the_units_version(monkeypatch):
+    from app import agent, metrics
+
+    payload = {"metric": {"metric_id": "aggregate_building_loss_rate"}}
+    now = agent._request_key("rank_hubs", payload)
+    monkeypatch.setattr(metrics, "EVIDENCE_UNITS_VERSION", "before-D79")
+    assert agent._request_key("rank_hubs", payload) != now  # %/yr evidence is never reused for $ per $1M

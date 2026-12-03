@@ -11,7 +11,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import math
 import re
 import sqlite3
 import unicodedata
@@ -64,11 +63,14 @@ from app.contracts import (
 )
 
 MAX_METRIC_CARDS = 12  # beyond this a table or chart reads better than cards
-# QA-07: metric-aware display precision, one rule per unit. FEMA loss rates span several orders of magnitude
-# (aggregate ~0.1 %/yr, single winter hazards ~0.0005 %/yr), so a fixed number of decimals either hides
-# small-rate differences or pads large ones; significant digits keep both readable. Other units use the
-# registry's decimals. Stored evidence and CSV values keep full precision.
-SIGNIFICANT_DIGITS_BY_UNIT: dict[str, int] = {"%/yr": 3}
+# QA-07: metric-aware display precision, one rule per unit (`metrics.DISPLAY_RULES`). FEMA loss values span
+# several orders of magnitude (index ~$1,900 per $1M, single winter hazards ~$3 per $1M), so a fixed number
+# of decimals either hides small differences or pads large ones; significant digits keep both readable, and
+# (D79) never fewer decimals than `min_decimals` (whole dollars, one decimal for FEMA frequencies). Other
+# units use the registry's decimals. Stored evidence and CSV values keep full precision.
+SIGNIFICANT_DIGITS_BY_UNIT: dict[str, int] = {
+    unit: rule.significant_digits for unit, rule in metrics.DISPLAY_RULES.items()
+}
 CHART_TYPES = ("bar_chart", "line_chart", "breakdown")
 STATUS_TEXT = {  # same words as the UI (frontend/src/format.ts STATUS_TEXT)
     "zero": "0",
@@ -79,23 +81,30 @@ STATUS_TEXT = {  # same words as the UI (frontend/src/format.ts STATUS_TEXT)
 
 
 def display_text(value: float | None, status: str, unit: str, decimals: int) -> str:
-    """The value as the UI shows it (en-US grouping; significant digits per unit, else the metric's
-    decimals), for the model's wording (QA-07). The UI's shared formatter stays the source of truth for what
-    is rendered; this mirrors it so narrative and table agree."""
+    """The value as the UI shows it (en-US grouping; the unit's display rule, else the metric's decimals;
+    D79: "<0.01" below a unit's floor), for the model's wording (QA-07). The UI's shared formatter stays the
+    source of truth for what is rendered; this mirrors it so narrative and table agree."""
     if status != "value" or value is None:
         return STATUS_TEXT.get(status, status)
-    digits = SIGNIFICANT_DIGITS_BY_UNIT.get(unit)
-    if digits is not None:
-        if value == 0:
-            places = digits - 1
-        else:
-            magnitude = math.floor(math.log10(abs(value)))
-            places = max(0, digits - 1 - magnitude)
-            rounded = round(value, places)
-            if rounded != 0 and math.floor(math.log10(abs(rounded))) > magnitude:  # 0.0999 -> 0.100
-                places = max(0, places - 1)
-        return f"{value:,.{places}f}"
-    return f"{value:,.{decimals}f}"
+    return metrics.format_display(value, unit, decimals)
+
+
+def resolved_column(column: Column, label: str | None = None) -> ResolvedColumn:
+    """A column with its display rule for the shared UI formatter (QA-07, D79) and its plain-language help."""
+    rule = metrics.DISPLAY_RULES.get(column.unit)
+    definition = metrics.REGISTRY.get(column.metric_id)
+    return ResolvedColumn(
+        key=column.key,
+        label=label or column.label,
+        unit=column.unit,
+        decimals=column.decimals,
+        dimension=column.dimension,
+        period=column.period,
+        significant_digits=rule.significant_digits if rule else None,
+        min_decimals=rule.min_decimals if rule else None,
+        display_floor=rule.floor if rule else None,
+        help=(definition.help or None) if definition else None,
+    )
 
 
 CSV_FIELDS = (  # QA-18 / D39: readable labels in data rows; machine keys only in the "#" header lines
@@ -222,11 +231,133 @@ def _resolved_rows(matrix: Matrix, rows: list[Row], keys: list[str]) -> list[Res
     ]
 
 
+# --------------------------------------------------------------------------- plain labels (D79)
+# The table header says WHAT a column is in a word or two ("Cold Wave", "Winter", "All hazards"); the metric,
+# its record period and the source are said once in the subtitle. When one view mixes measures (e.g. loss per
+# $1M and frequency for the same hazard), each header gets a short prefix ("Frequency · Cold Wave"). The
+# stored `Column.label` stays self-contained (model, evidence index, CSV); only the resolved view uses these
+# labels.
+
+_LOSS_METRICS = ("building_loss_rate", "aggregate_building_loss_rate")
+_ALL_HAZARD_TOTALS = ("aggregate_building_loss_rate", "building_expected_annual_loss")
+HEADER_SEPARATOR = " · "
+
+
+def _current_unit(column: Column) -> bool:
+    """False for a loss column stored before D79 (%/yr): its old label is kept, never the $ per $1M words."""
+    return column.metric_id not in _LOSS_METRICS or column.unit == metrics.LOSS_PER_MILLION_UNIT
+
+
+def _measure(column: Column) -> str:
+    """The measure a column shows, in a word or two ("Loss per $1M", "Frequency", "Snow days")."""
+    definition = metrics.REGISTRY.get(column.metric_id)
+    if definition is None or not _current_unit(column) or metrics.is_weather(column.metric_id):
+        return column.label.split(" \N{EM DASH} ")[0].split(" - ")[0]
+    return definition.short_label or definition.label
+
+
+def _base_label(column: Column) -> str | None:
+    """What a FEMA column is about: its hazard, its category, or all hazards (None: the measure says it)."""
+    if column.hazard is not None:
+        return metrics.HAZARD_LABELS[column.hazard]
+    if column.category is not None:
+        return column.category.value
+    if column.metric_id in _ALL_HAZARD_TOTALS:
+        return "All hazards"
+    return None
+
+
+def header_labels(columns: Sequence[Column]) -> dict[str, str]:
+    """[D79] Short header label per column key (see above). Weather columns keep their label (metric and,
+    D35, period); a FEMA column without hazard or category (a hub breakdown's rows are the hazards) shows its
+    measure."""
+    mixed = len({_measure(c) for c in columns}) > 1
+    labels: dict[str, str] = {}
+    for c in columns:
+        base = _base_label(c) if not metrics.is_weather(c.metric_id) else None
+        if metrics.is_weather(c.metric_id) or not _current_unit(c):
+            labels[c.key] = c.label
+        elif base is None:
+            labels[c.key] = _measure(c)
+        else:
+            labels[c.key] = f"{_measure(c)}{HEADER_SEPARATOR}{base}" if mixed else base
+    return labels
+
+
+def title_text(columns: Sequence[Column]) -> str:
+    """[D79] Default component title: the hazard or category names without the header's measure prefix; a
+    FEMA column without either (an all-hazards total, a hub breakdown's hazard rows) is named by its registry
+    label ("Building-loss index", "Building loss per $1M"); weather columns and old evidence by their
+    header."""
+    headers = header_labels(columns)
+    parts = []
+    for c in columns:
+        definition = metrics.REGISTRY.get(c.metric_id)
+        base = _base_label(c)
+        if metrics.is_weather(c.metric_id) or not _current_unit(c) or definition is None:
+            parts.append(headers[c.key])
+        elif base is None or base == "All hazards":
+            parts.append(definition.label)
+        else:
+            parts.append(base)
+    return ", ".join(dict.fromkeys(parts))
+
+
+def _record_text(record: str) -> str:
+    """'2005-2024' -> '2005\u20132024 record'; a modelled basis is said as it is."""
+    if re.search(r"\d{4}-\d{4}", record):
+        return re.sub(r"(\d{4})-(\d{4})", "\\1\u2013\\2", record) + " record"
+    return record
+
+
+def _frequency_phrase(columns: list[Column]) -> str:
+    """'FEMA annualized frequency (long-run average), 2005-2024 record' or, for several record periods, which
+    hazards use which."""
+    head = "FEMA annualized frequency (long-run average)"
+    basis = metrics.HAZARD_FREQUENCY_BASIS
+    hazards = [c.hazard for c in columns if c.hazard is not None]
+    if not hazards:
+        return f"{head}, over each hazard's own record period"
+    by_record: dict[str, list[str]] = {}
+    for h in dict.fromkeys(hazards):
+        by_record.setdefault(basis[h][1], []).append(metrics.HAZARD_LABELS[h])
+    if len(by_record) == 1:
+        return f"{head}, {_record_text(next(iter(by_record)))}"
+    return f"{head}; " + ", ".join(f"{_and(names)} {_record_text(r)}" for r, names in by_record.items())
+
+
+def _and(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _metric_phrases(columns: list[Column]) -> list[str]:
+    """[D79] The FEMA measures of the view in plain words, once each (weather headers already name theirs)."""
+    phrases: list[str] = []
+    by_metric: dict[str, list[Column]] = {}
+    for c in columns:
+        if not metrics.is_weather(c.metric_id):
+            by_metric.setdefault(c.metric_id, []).append(c)
+    for metric_id, cols in by_metric.items():
+        definition = metrics.REGISTRY.get(metric_id)
+        if metric_id == "hazard_frequency":
+            phrase = _frequency_phrase(cols)
+        elif definition is not None and all(_current_unit(c) for c in cols):
+            phrase = definition.title or definition.label
+        else:
+            phrase = cols[0].label.split(" - ")[0]
+        if phrase not in phrases:
+            phrases.append(phrase)
+    return phrases
+
+
 def _subtitle(matrix: Matrix, columns: list[Column]) -> str | None:
+    """[D79] What the numbers are, once: the FEMA measure(s) in plain words (with FEMA frequency record
+    periods), weather periods, grouping, and each source with the kind of number it gives (D73). Units are
+    in the column headers, chart axis and cards, not repeated here."""
     parts: list[str] = []
-    units = list(dict.fromkeys(c.unit for c in columns))
-    if units:
-        parts.append(", ".join(units))
+    phrases = _metric_phrases(columns)
+    if phrases:
+        parts.append("; ".join(phrases))
     periods = list(dict.fromkeys((c.period.start, c.period.end) for c in columns if c.period))
     if periods:
         parts.append("; ".join(f"{s.isoformat()} to {e.isoformat()}" for s, e in periods))
@@ -248,8 +379,6 @@ def _basis(column: Column) -> str:
     rate."""
     if metrics.is_weather(column.metric_id):
         return "modelled reanalysis history for this period"
-    if column.metric_id == "hazard_frequency":
-        return "long-run annualized frequency over each hazard's record period"
     return "long-term estimate, not a specific year"
 
 
@@ -286,20 +415,59 @@ def _plotted(columns: list[Column], rows: list[Row]) -> tuple[list[Column], list
     for c in columns:
         other = _column_peak(c, rows)
         if c.unit != first.unit or c.dimension != first.dimension:
-            reasons.setdefault("different unit or measure", []).append(c)
+            reasons.setdefault(NOTE_REASONS["measure"], []).append(c)
         elif c.metric_id == "hazard_frequency" and c.hazard != first.hazard:
-            reasons.setdefault("FEMA frequencies are compared within one hazard only", []).append(c)
+            reasons.setdefault(NOTE_REASONS["hazard"], []).append(c)
         elif other and peak and max(other / peak, peak / other) > MAX_AXIS_SCALE_RATIO:
-            reasons.setdefault("values on a very different scale, unreadable on one axis", []).append(c)
+            reasons.setdefault(NOTE_REASONS["scale"], []).append(c)
         else:
             plotted.append(c)
     return plotted, list(reasons.items())
 
 
+# [D79] Chart notes in plain words: why columns are left out of the chart, and where their values are.
+NOTE_REASONS = {
+    "measure": "different measure",
+    "hazard": "frequencies compare within one hazard only",
+    "scale": "very different scale",
+}
+_NOTE_NOUNS: dict[str, tuple[str, str]] = {  # metric -> (singular, plural) after hazard names
+    "hazard_frequency": ("frequency", "frequencies"),
+    "building_loss_rate": ("loss per $1M", "loss per $1M"),
+    "aggregate_building_loss_rate": ("loss per $1M", "loss per $1M"),
+    "building_expected_annual_loss": ("expected annual loss", "expected annual losses"),
+    "building_exposure": ("exposure", "exposures"),
+}
+
+
+def _note_names(columns: list[Column]) -> str:
+    """'Winter Weather and Cold Wave frequencies', 'Snow days, 2025' style names of left-out columns."""
+    groups: dict[str, list[Column]] = {}
+    for c in columns:
+        groups.setdefault(c.metric_id, []).append(c)
+    parts: list[str] = []
+    for metric_id, cols in groups.items():
+        bases = [_base_label(c) for c in cols]
+        noun = _NOTE_NOUNS.get(metric_id)
+        if noun and all(bases) and all(_current_unit(c) for c in cols):
+            parts.append(f"{_and([b for b in bases if b])} {noun[1] if len(cols) > 1 else noun[0]}")
+        else:
+            parts.extend(c.label for c in cols)
+    return _and(parts)
+
+
+def chart_note(reason: str, columns: list[Column], in_table: bool) -> str:
+    """[D73 P1, D79] e.g. "Winter Weather and Cold Wave frequencies aren't on this chart (different measure);
+    see the table." (the CSV export when no table of the answer shows them)."""
+    verb = "aren't" if len(columns) > 1 else "isn't"
+    where = "the table" if in_table else "the CSV export"
+    return f"{_note_names(columns)} {verb} on this chart ({reason}); see {where}."
+
+
 def _label_terms(column: Column) -> list[str]:
-    """Words a title uses to name a column: its metric label (without the period) and its hazard or
-    category."""
-    terms = [column.label.split(" \u2014 ")[0].split(" - ")[0].split(",")[0]]
+    """Words a title uses to name a column: its metric label (without the period), its measure, and its
+    hazard or category."""
+    terms = [column.label.split(" \u2014 ")[0].split(" - ")[0].split(",")[0], _measure(column)]
     if column.hazard is not None:
         terms.append(metrics.HAZARD_LABELS[column.hazard])
     if column.category is not None:
@@ -309,8 +477,9 @@ def _label_terms(column: Column) -> list[str]:
 
 def _chart_title(title: str | None, plotted: list[Column], left_out: list[Column]) -> str:
     """[M12, UI review M3] A chart's title names only what it plots: the model's title is kept unless it names
-    a column that is not plotted (and no plotted column has the same name); otherwise the plotted labels."""
-    default = ", ".join(c.label for c in plotted)
+    a column that is not plotted (and no plotted column has the same name); otherwise the plotted columns'
+    short labels (D79: "Hurricane, Inland Flooding"; the subtitle names the measure)."""
+    default = title_text(plotted)
     if not title or not left_out:
         return title or default
     shared = {t for c in plotted for t in _label_terms(c)}
@@ -329,12 +498,8 @@ def _series(
         return [], notes, []
     plotted, left_out = _plotted(columns, rows)
     for reason, cols in left_out:
-        where = (
-            "Their values are in the table."
-            if all(c.key in in_table for c in cols)
-            else "Their values are in the CSV export."
-        )
-        notes.append(f"Not plotted ({reason}): {', '.join(c.label for c in cols)}. {where}")
+        notes.append(chart_note(reason, cols, all(c.key in in_table for c in cols)))
+    labels = header_labels(plotted)
     series: list[ChartSeries] = []
     if matrix.kind == MatrixKind.TIME_SERIES:
         by_hub: dict[str, list[Row]] = {}
@@ -346,7 +511,7 @@ def _series(
                 series.append(
                     ChartSeries(
                         key=f"{hub_id}|{col.key}",
-                        label=name if len(plotted) == 1 else f"{name} - {col.label}",
+                        label=name if len(plotted) == 1 else f"{name} - {labels[col.key]}",
                         column_key=col.key,
                         hub_id=hub_id,
                         points=[
@@ -381,13 +546,13 @@ def _series(
     return series, notes, plotted
 
 
-def _cards(columns: list[Column], rows: list[Row]) -> list[MetricCard]:
+def _cards(columns: list[Column], rows: list[Row], headers: dict[str, str]) -> list[MetricCard]:
     return [
         MetricCard(
             hub_id=r.hub_id,
             hub_name=r.hub_name,
             column_key=c.key,
-            label=c.label,
+            label=headers.get(c.key, c.label),
             unit=c.unit,
             decimals=c.decimals,
             hazard=r.hazard,
@@ -438,27 +603,17 @@ def resolve_component(
     keys = [c.key for c in columns]
     series: list[ChartSeries] = []
     notes: list[str] = []
-    title = component.title or (", ".join(c.label for c in columns) if columns else "Distribution hubs")
+    headers = header_labels(columns)  # [D79] short header labels; the subtitle names the measure
+    title = component.title or (title_text(columns) if columns else "Distribution hubs")
     if component.type in CHART_TYPES:
         series, notes, plotted = _series(matrix, columns, rows, in_table)
         title = _chart_title(component.title, plotted, [c for c in columns if c not in plotted])
-    cards = _cards(columns, rows) if component.type == "metric_cards" else []
+    cards = _cards(columns, rows, headers) if component.type == "metric_cards" else []
     return ResolvedTable(
         type=component.type,
         title=title,
         evidence_id=matrix.evidence_id or component.evidence_id,
-        columns=[
-            ResolvedColumn(
-                key=c.key,
-                label=c.label,
-                unit=c.unit,
-                decimals=c.decimals,
-                dimension=c.dimension,
-                period=c.period,
-                significant_digits=SIGNIFICANT_DIGITS_BY_UNIT.get(c.unit),
-            )
-            for c in columns
-        ],
+        columns=[resolved_column(c, headers[c.key]) for c in columns],
         rows=_resolved_rows(matrix, rows, keys),
         excluded=excluded,
         hub_names={
@@ -563,8 +718,7 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
     out.write(f"# Evidence {eid} ({matrix.kind.value}) generated {matrix.generated_at.isoformat()}\n")
     for c in columns:
         period = f"{c.period.start.isoformat()} to {c.period.end.isoformat()}" if c.period else "n/a"
-        digits = SIGNIFICANT_DIGITS_BY_UNIT.get(c.unit)
-        display = f"{digits} significant digits" if digits else f"{c.decimals} decimals"
+        display = metrics.display_rule_text(c.unit, c.decimals)
         out.write(
             f"# Column {c.key}: {c.label} [{c.unit}] | source {_source_text(c)} | period {period}"
             f" | displayed with {display}\n"
@@ -583,7 +737,11 @@ def matrix_csv(matrix: Matrix, component: TableComponent) -> str:
     breakdown = resolved_breakdown(matrix)
     if breakdown is not None:
         name = csv_comment_text(names.get(breakdown.hub_id, breakdown.hub_id))
-        out.write(_breakdown_header(breakdown, name))
+        loss_unit = next(
+            (c.unit for c in matrix.columns if c.metric_id == BREAKDOWN_RANKED_COLUMN),
+            metrics.LOSS_PER_MILLION_UNIT,
+        )
+        out.write(_breakdown_header(breakdown, name, loss_unit))
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(CSV_FIELDS)
     for r in rows:
@@ -619,21 +777,22 @@ def _rank_text(rank: RankAmongHubs | None) -> str:
     return "" if rank is None or rank.rank is None else f"{rank.rank} of {rank.of}"
 
 
-def _breakdown_header(breakdown: ResolvedBreakdown, hub_name: str) -> str:
+def _breakdown_header(breakdown: ResolvedBreakdown, hub_name: str, unit: str) -> str:
     """D50: the hub's building-loss index and its rank among the active hubs, as a header line. [M12, D73]
     Then one line per category total (the category's hazards named), as the breakdown component shows them."""
     rank = _rank_text(breakdown.index_rank)
     suffix = f" | rank {rank} among active hubs" if rank else ""
-    lines = [f"# Building-loss index of {hub_name}: {_header_value(breakdown.index)}{suffix}\n"]
+    lines = [f"# Building-loss index of {hub_name}: {_header_value(breakdown.index, unit)}{suffix}\n"]
     for category, cell in breakdown.category_totals.items():
         hazards = " + ".join(metrics.HAZARD_LABELS[h] for h in metrics.CATEGORY_HAZARDS[category])
-        lines.append(f"# {category.value} building-loss index ({hazards}): {_header_value(cell)}\n")
+        lines.append(f"# {category.value} building-loss index ({hazards}): {_header_value(cell, unit)}\n")
     return "".join(lines)
 
 
-def _header_value(cell: Cell | None) -> str:
+def _header_value(cell: Cell | None, unit: str) -> str:
+    """Full precision with the breakdown's loss unit ($ per $1M/yr; %/yr in evidence stored before D79)."""
     if cell is not None and cell.value is not None:
-        return f"{_csv_value(cell.value)} %/yr"
+        return f"{_csv_value(cell.value)} {unit}"
     if cell is not None:
         return csv_status(cell.status.value, cell.source_error)
     return "Unavailable"

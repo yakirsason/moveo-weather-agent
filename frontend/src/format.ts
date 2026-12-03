@@ -1,7 +1,9 @@
 // The ONE number formatter used by every view: tables, charts, cards, breakdowns, copied text, and the CSV
 // parity test (formatting an exported CSV value gives exactly the displayed text). Numbers are formatted,
-// never recomputed. Precision is metric-aware (QA-07): the backend sets `significant_digits` per unit
-// (FEMA loss rates span orders of magnitude), otherwise the metric's fixed `decimals` apply.
+// never recomputed. Precision is metric-aware (QA-07, D79): the backend sets a unit's display rule
+// (`significant_digits`, `min_decimals`, `display_floor`; backend `metrics.DISPLAY_RULES`), otherwise the
+// metric's fixed `decimals` apply. Loss per $1M: 3 significant digits, whole dollars from $100 (1,895; 2.69),
+// "<0.01" below $0.01. FEMA frequencies: 1 decimal (14.6), 2 significant digits below 1 (0.27).
 import type { Cell, HazardCode, ResolvedColumn, ResolvedTable, Schemas } from './api/client'
 
 export const HAZARD_LABELS: Record<HazardCode, string> = {
@@ -25,29 +27,44 @@ export const STATUS_TEXT: Record<Cell['status'], string> = {
   unavailable: 'Unavailable',
 }
 
-/** How a column's values are displayed (ResolvedColumn / MetricCard carry these fields). */
-export type NumberSpec = { decimals: number; significant_digits?: number | null }
+/** How a column's values are displayed (ResolvedColumn / MetricCard / AlertMetricView carry these fields). */
+export type NumberSpec = {
+  decimals: number
+  significant_digits?: number | null
+  min_decimals?: number | null
+  display_floor?: number | null
+}
 
-const formatters = new Map<string, Intl.NumberFormat>()
+const formatters = new Map<number, Intl.NumberFormat>()
 
-function formatterFor(spec: NumberSpec): Intl.NumberFormat {
-  const digits = spec.significant_digits ?? null
-  const key = digits != null ? `s${digits}` : `d${spec.decimals}`
-  let f = formatters.get(key)
+function fixed(places: number): Intl.NumberFormat {
+  let f = formatters.get(places)
   if (!f) {
-    f = new Intl.NumberFormat(
-      'en-US',
-      digits != null
-        ? { minimumSignificantDigits: digits, maximumSignificantDigits: digits }
-        : { minimumFractionDigits: spec.decimals, maximumFractionDigits: spec.decimals },
-    )
-    formatters.set(key, f)
+    f = new Intl.NumberFormat('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })
+    formatters.set(places, f)
   }
   return f
 }
 
+/** Decimal places that keep `digits` significant digits (backend `metrics._significant_places`, the same
+ * steps: never negative; 0.0999 at 3 digits is "0.100", not "0.1000"). */
+function significantPlaces(value: number, digits: number): number {
+  if (value === 0) return digits - 1
+  const magnitude = Math.floor(Math.log10(Math.abs(value)))
+  let places = Math.max(0, digits - 1 - magnitude)
+  const rounded = Number(value.toFixed(places))
+  if (rounded !== 0 && Math.floor(Math.log10(Math.abs(rounded))) > magnitude) places = Math.max(0, places - 1)
+  return places
+}
+
 export function formatNumber(value: number, spec: NumberSpec): string {
-  return formatterFor(spec).format(value)
+  const digits = spec.significant_digits ?? null
+  if (digits == null) return fixed(spec.decimals).format(value)
+  const floor = spec.display_floor ?? null
+  if (floor != null && value !== 0 && Math.abs(value) < floor) return `<${floor}`
+  let places = significantPlaces(value, digits)
+  if (spec.min_decimals != null) places = Math.max(places, spec.min_decimals)
+  return fixed(places).format(value)
 }
 
 const tickFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 })
@@ -91,7 +108,7 @@ export const CATEGORY_HAZARDS: Record<Category, HazardCode[]> = {
 
 export type CategoryTotal = { category: Category; hazards: string; cell: Cell; text: string }
 
-/** [M12, D73] A hub breakdown's category totals (each category's building-loss index, %/yr) as the breakdown
+/** [M12, D73] A hub breakdown's category totals (each category's building-loss index, $ per $1M/yr, D79) as the breakdown
  * shows them: copied from the evidence (`breakdown.category_totals`) in the backend's fixed category order (as in the
  * CSV: Winter, Flood, Hurricane, Severe Storm, Heat) and formatted with the
  * building-loss-rate column's display rule, so the text equals the CSV value formatted the same way. Never

@@ -51,7 +51,8 @@ FEMA_SOURCE = SourceRef(
 )
 
 
-def _col(key: str, label: str, unit: str = "%/yr", decimals: int = 4, **kw: object) -> Column:
+def _col(key: str, label: str, unit: str = "$ per $1M/yr", decimals: int = 2, **kw: object) -> Column:
+    """[D79] FEMA loss columns default to $ per $1M of building value (the earlier %/yr x 10,000)."""
     return Column.model_validate(
         {
             "key": key,
@@ -74,11 +75,11 @@ def _v(value: float | None, status: CellStatus = CellStatus.VALUE, coverage: Cov
 def ranking() -> Matrix:
     key = "aggregate_building_loss_rate"
     values = [
-        ("houston", "Houston, TX", 0.1894784115786227, 1),
-        ("miami", "Miami, FL", 0.16371354366511184, 2),
-        ("st_louis", "St. Louis, MO", 0.14186180460779274, 3),
-        ("denver", "Denver, CO", 0.1 + 0.2, 4),  # 0.30000000000000004: full precision must survive CSV
-        ("chicago", "Chicago, IL", 1e-07, 5),
+        ("houston", "Houston, TX", 1894.784115786227, 1),
+        ("miami", "Miami, FL", 1637.1354366511184, 2),
+        ("st_louis", "St. Louis, MO", 1418.6180460779274, 3),
+        ("denver", "Denver, CO", (0.1 + 0.2) * 10_000, 4),  # 3000.0000000000005: full precision survives CSV
+        ("chicago", "Chicago, IL", 1e-03, 5),  # D79: shown as <0.01, exported in full
         ("detroit", "Detroit, MI", 0.0, 6),
     ]
     rows = [
@@ -107,8 +108,8 @@ def ranking() -> Matrix:
 
 def comparison() -> Matrix:
     cols = [
-        _col("building_loss_rate:HRCN", "Building loss rate - Hurricane", decimals=6),
-        _col("building_loss_rate:IFLD", "Building loss rate - Inland Flooding", decimals=6),
+        _col("building_loss_rate:HRCN", "Building loss per $1M - Hurricane"),
+        _col("building_loss_rate:IFLD", "Building loss per $1M - Inland Flooding"),
         _col("hazard_frequency:HRCN", "Hurricane frequency", unit="events/yr", decimals=3),
     ]
     rows = [
@@ -116,8 +117,8 @@ def comparison() -> Matrix:
             hub_id="miami",
             hub_name="Miami, FL",
             cells={
-                cols[0].key: _v(0.08069312333480552),
-                cols[1].key: _v(0.012345678901234),
+                cols[0].key: _v(806.9312333480552),
+                cols[1].key: _v(123.45678901234),
                 cols[2].key: _v(0.6),
             },
         ),
@@ -125,8 +126,8 @@ def comparison() -> Matrix:
             hub_id="houston",
             hub_name="Houston, TX",
             cells={
-                cols[0].key: _v(0.05102848699428368),
-                cols[1].key: _v(0.11),
+                cols[0].key: _v(510.2848699428368),
+                cols[1].key: _v(1100.0),
                 cols[2].key: _v(None, CellStatus.NOT_APPLICABLE),
             },
         ),
@@ -177,10 +178,10 @@ def time_series() -> Matrix:
 
 
 def breakdown() -> Matrix:
-    col = _col("building_loss_rate", "Building loss rate", decimals=6)
+    col = _col("building_loss_rate", "Building loss per $1M")
     rows = [
         Row(hub_id="houston", hub_name="Houston, TX", hazard=h, cells={col.key: _v(v)})
-        for h, v in ((HazardCode.IFLD, 0.117), (HazardCode.HRCN, 0.051), (HazardCode.TRND, 0.004))
+        for h, v in ((HazardCode.IFLD, 1170.0), (HazardCode.HRCN, 510.0), (HazardCode.TRND, 40.0))
     ]
     rows.append(
         Row(
@@ -197,7 +198,7 @@ def breakdown() -> Matrix:
         rows=rows,
         context=HubBreakdownContext(
             hub_id="houston",
-            index=_v(0.1894784115786227),
+            index=_v(1894.784115786227),
             index_rank=RankAmongHubs(rank=1, of=8),
             dominant=DominantHazard(hazard=HazardCode.IFLD, share=0.6174),
             shares={HazardCode.IFLD: 0.6174, HazardCode.HRCN: 0.2692, HazardCode.TRND: 0.0211},
@@ -205,10 +206,10 @@ def breakdown() -> Matrix:
             # them against the export (a missing total stays a status, never 0: D10)
             category_totals={
                 Category.WINTER: _v(None, CellStatus.INSUFFICIENT_DATA),
-                Category.FLOOD: _v(0.1171234),
-                Category.HURRICANE: _v(0.0512345),
-                Category.SEVERE_STORM: _v(0.0043219),
-                Category.HEAT: _v(0.0000123),
+                Category.FLOOD: _v(1171.234),
+                Category.HURRICANE: _v(512.345),
+                Category.SEVERE_STORM: _v(43.219),
+                Category.HEAT: _v(0.00123),  # D79: below the $0.01 display floor
             },
             hazard_ranks={
                 HazardCode.IFLD: RankAmongHubs(rank=1, of=8),
@@ -239,7 +240,10 @@ def test_table_view_copies_evidence_and_keeps_exclusions():
     assert t.excluded == m.excluded
     assert t.hub_names["houston"] == "Houston, TX"
     assert t.matrix_kind == MatrixKind.RANKING
-    assert t.subtitle == "%/yr | FEMA NRI December 2025 (long-term estimate, not a specific year)"
+    assert t.subtitle == (
+        "Building-loss index: expected annual building loss per $1M of building value, summed over hazards | "
+        "FEMA NRI December 2025 (long-term estimate, not a specific year)"
+    )
     assert t.csv_url is not None and t.csv_url.startswith("/api/conversations/c1/evidence/E1.csv?view=")
 
 
@@ -337,7 +341,7 @@ def test_csv_has_header_comments_and_full_precision_values():
     assert [float(r["value"]) for r in rows] == [
         r.cells["aggregate_building_loss_rate"].value for r in m.rows
     ]
-    assert rows[3]["value"] == "0.30000000000000004"
+    assert rows[3]["value"] == "3000.0000000000005"
     assert rows[5]["status"] == "Zero"
 
 
@@ -348,7 +352,7 @@ def test_csv_rows_are_readable_plain_decimals_without_machine_keys():
     rows = _csv_rows(ranking_csv)
     assert "hub_id" not in rows[0] and rows[0]["hub_name"] == "Houston, TX"
     chicago = next(r for r in rows if r["hub_name"] == "Chicago, IL")
-    assert chicago["value"] == "0.0000001" and float(chicago["value"]) == 1e-07  # repr would be 1e-07
+    assert chicago["value"] == "0.001" and float(chicago["value"]) == 1e-03  # shown <0.01, exported in full
     assert not any("e-" in r["value"] or "e+" in r["value"] for r in rows)
     assert "# Hub houston: Houston, TX" in ranking_csv.splitlines()
     breakdown_rows = _csv_rows(presentation.matrix_csv(breakdown(), comp("table", "E4")))
@@ -416,7 +420,8 @@ def test_csv_parity_fixture_is_current():
 
 def test_loss_rates_use_significant_digits_other_units_use_decimals():
     rate = presentation.resolve_component(ranking(), comp("table", "E1")).columns[0]
-    assert rate.significant_digits == 3 and rate.decimals == 4  # registry decimals stay in the contract
+    assert rate.significant_digits == 3 and rate.decimals == 2  # registry decimals stay in the contract
+    assert (rate.min_decimals, rate.display_floor) == (0, 0.01)  # [D79] whole dollars from $100; <0.01
     snow = presentation.resolve_component(time_series(), comp("table", "E3")).columns[0]
     assert snow.significant_digits is None and snow.decimals == 1
     assert "displayed with 3 significant digits" in presentation.matrix_csv(ranking(), comp("table", "E1"))
@@ -434,7 +439,7 @@ def test_d50_breakdown_context_is_copied_into_the_component_and_the_csv():
     assert presentation.resolve_component(ranking(), comp("table", "E1")).breakdown is None
     text = presentation.matrix_csv(m, comp("breakdown", "E4"))
     assert (
-        "# Building-loss index of Houston, TX: 0.1894784115786227 %/yr | rank 1 of 8 among active hubs"
+        "# Building-loss index of Houston, TX: 1894.784115786227 $ per $1M/yr | rank 1 of 8 among active hubs"
         in text
     )
     rows = {r["hazard"]: r for r in _csv_rows(text)}
@@ -587,7 +592,8 @@ def test_m12_chart_title_names_only_the_plotted_columns():
         }
     )
     assert (
-        presentation.resolve_component(breakdown_eal, comp("breakdown", "E4")).title == "Building loss rate"
+        presentation.resolve_component(breakdown_eal, comp("breakdown", "E4")).title
+        == "Building loss per $1M"
     )
 
 
@@ -595,15 +601,13 @@ def test_m12_notes_point_to_the_table_when_one_is_shown_otherwise_to_the_csv():
     m = _two_metric_ranking()
     alone = presentation.resolve_component(m, comp("bar_chart", "E5"))
     assert alone.notes == [
-        "Not plotted (different unit or measure): Freezing days — 2025. Their values are in the CSV export."
+        "Freezing days — 2025 isn't on this chart (different measure); see the CSV export."
     ]
     beside = presentation.resolve_component(
         m, comp("bar_chart", "E5"), in_table=frozenset({"aggregate_building_loss_rate", "freezing_days:2025"})
     )
-    assert beside.notes == [
-        "Not plotted (different unit or measure): Freezing days — 2025. Their values are in the table."
-    ]
-    assert not any("see the CSV" in n for n in alone.notes + beside.notes)
+    assert beside.notes == ["Freezing days — 2025 isn't on this chart (different measure); see the table."]
+    assert not any("CSV" in n for n in beside.notes)
 
 
 class _OneRun:
@@ -645,19 +649,19 @@ def test_m12_run_view_knows_which_columns_a_table_of_the_answer_shows():
         components=[comp("bar_chart", "E5"), comp("table", "E5", columns=["freezing_days:2025"])],
     )
     view = presentation.build_run_view(Path("unused.db"), "r1", reader=_OneRun(beside, [m]))
-    assert view.components[0].notes[0].endswith("Their values are in the table.")
+    assert view.components[0].notes[0].endswith("; see the table.")
     alone = AgentAnswer(answer="x", evidence_ids=["E5"], components=[comp("bar_chart", "E5")])
     view = presentation.build_run_view(Path("unused.db"), "r1", reader=_OneRun(alone, [m]))
-    assert view.components[0].notes[0].endswith("Their values are in the CSV export.")
+    assert view.components[0].notes[0].endswith("; see the CSV export.")
 
 
 def test_m12_chart_axes_never_mix_scales_or_hazard_frequencies():
     """One value axis: a column whose values are far smaller (or larger) than the first column's would be
     flattened, and FEMA frequencies of different hazards are never compared on one axis (FREQUENCY_BASIS)."""
     agg = _col("aggregate_building_loss_rate", "Building-loss index")
-    heat = _col("building_loss_rate:HWAV", "Building loss rate - Heat Wave", decimals=6, hazard="HWAV")
-    flood = _col("building_loss_rate:IFLD", "Building loss rate - Inland Flooding", decimals=6, hazard="IFLD")
-    cells = {agg.key: _v(0.12), heat.key: _v(0.0000004), flood.key: _v(0.07)}
+    heat = _col("building_loss_rate:HWAV", "Building loss per $1M - Heat Wave", hazard="HWAV")
+    flood = _col("building_loss_rate:IFLD", "Building loss per $1M - Inland Flooding", hazard="IFLD")
+    cells = {agg.key: _v(1200.0), heat.key: _v(0.004), flood.key: _v(700.0)}
     m = Matrix(
         evidence_id="E6",
         kind=MatrixKind.COMPARISON,
@@ -669,8 +673,7 @@ def test_m12_chart_axes_never_mix_scales_or_hazard_frequencies():
     chart = presentation.resolve_component(m, comp("bar_chart", "E6"))
     assert [s.column_key for s in chart.series] == [agg.key, flood.key]
     assert chart.notes == [
-        "Not plotted (values on a very different scale, unreadable on one axis): Building loss rate - Heat "
-        "Wave. Their values are in the CSV export."
+        "Heat Wave loss per $1M isn't on this chart (very different scale); see the CSV export."
     ]
     freq = [
         _col(f"hazard_frequency:{h}", f"FEMA annualized frequency - {h}", unit="events/yr", hazard=h)
@@ -686,31 +689,39 @@ def test_m12_chart_axes_never_mix_scales_or_hazard_frequencies():
     )
     fchart = presentation.resolve_component(fm, comp("bar_chart", "E7"))
     assert [s.column_key for s in fchart.series] == ["hazard_frequency:TRND"]
-    assert "FEMA frequencies are compared within one hazard only" in fchart.notes[0]
-    assert fchart.title == "FEMA annualized frequency - TRND"
+    assert fchart.notes == [
+        "Hail frequency isn't on this chart (frequencies compare within one hazard only); see the CSV export."
+    ]
+    assert fchart.title == "Tornado"  # [D79] the subtitle names the measure
 
 
 def test_m12_subtitles_say_long_run_fema_estimate_or_era5_history_for_the_period():
     fema = presentation.resolve_component(ranking(), comp("table", "E1"))
-    assert fema.subtitle == "%/yr | FEMA NRI December 2025 (long-term estimate, not a specific year)"
+    assert fema.subtitle == (
+        "Building-loss index: expected annual building loss per $1M of building value, summed over hazards | "
+        "FEMA NRI December 2025 (long-term estimate, not a specific year)"
+    )
     freq = presentation.resolve_component(
         comparison(), comp("table", "E2", columns=["hazard_frequency:HRCN"])
     )
-    assert "long-run annualized frequency over each hazard's record period" in (freq.subtitle or "")
+    assert "FEMA annualized frequency (long-run average)" in (freq.subtitle or "")
     weather = presentation.resolve_component(_two_metric_ranking(), comp("table", "E5"))
     assert "Open-Meteo ERA5 (modelled reanalysis history for this period)" in (weather.subtitle or "")
 
 
 def test_m12_breakdown_csv_lists_the_category_totals_it_shows():
     m = breakdown()
-    ctx = m.context.model_copy(update={"category_totals": {"Severe Storm": _v(0.0493), "Winter": _v(0.0007)}})
+    ctx = m.context.model_copy(update={"category_totals": {"Severe Storm": _v(493.0), "Winter": _v(0.004)}})
     m = m.model_copy(update={"context": ctx})
     resolved = presentation.resolve_component(m, comp("breakdown", "E4"))
     assert resolved.breakdown is not None
-    assert resolved.breakdown.category_totals[Category.SEVERE_STORM].value == 0.0493
+    assert resolved.breakdown.category_totals[Category.SEVERE_STORM].value == 493.0
     text = presentation.matrix_csv(m, comp("breakdown", "E4"))
-    assert "# Severe Storm building-loss index (Tornado + Hail + Strong Wind): 0.0493 %/yr\n" in text
-    assert "# Winter building-loss index (Winter Weather + Cold Wave + Ice Storm): 0.0007 %/yr\n" in text
+    assert "# Severe Storm building-loss index (Tornado + Hail + Strong Wind): 493.0 $ per $1M/yr\n" in text
+    # [D79] a value under the $0.01 display floor is written in full in the CSV
+    assert (
+        "# Winter building-loss index (Winter Weather + Cold Wave + Ice Storm): 0.004 $ per $1M/yr\n" in text
+    )
 
 
 def test_m12_p6_display_keys_are_dropped_from_columns_and_sort():
@@ -724,3 +735,107 @@ def test_m12_p6_display_keys_are_dropped_from_columns_and_sort():
     unknown = comp("table", "E1", columns=["loss_index"], sort={"column": "aggregate_building_loss_rate"})
     assert presentation.without_display_keys(unknown) is unknown  # left for the validator to reject
     assert not presentation.DISPLAY_KEYS & set(metrics.REGISTRY)  # never a metric column key
+
+
+# --------------------------------------------------------------------- D79: number display and plain labels
+
+
+def _show(cell: Cell, unit: str, decimals: int) -> str:
+    return presentation.display_text(cell.value, cell.status.value, unit, decimals)
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "decimals", "shown"),
+    [
+        (1894.784115786227, "$ per $1M/yr", 2, "1,895"),  # whole dollars from $100
+        (245.4, "$ per $1M/yr", 2, "245"),
+        (2.6912, "$ per $1M/yr", 2, "2.69"),
+        (0.6302, "$ per $1M/yr", 2, "0.630"),
+        (0.0123, "$ per $1M/yr", 2, "0.0123"),
+        (0.004, "$ per $1M/yr", 2, "<0.01"),  # below the $0.01 floor
+        (0.0, "$ per $1M/yr", 2, "0"),
+        (14.59880820330166, "days/yr", 3, "14.6"),  # FEMA frequencies: 1 decimal
+        (2.0, "events/yr", 3, "2.0"),
+        (0.2689, "events/yr", 3, "0.27"),  # 2 significant digits below 1
+        (0.0004, "modelled events/yr", 3, "0.00040"),
+        (0.18947841, "%/yr", 4, "0.189"),  # old evidence keeps its old rule
+        (9.3151, "%", 1, "9.3"),  # weather: registry decimals, unchanged
+        (131.0, "days", 0, "131"),
+    ],
+)
+def test_d79_display_rules(value, unit, decimals, shown):
+    col = _col("x", "x", unit=unit, decimals=decimals)
+    assert (
+        _show(_v(value, CellStatus.ZERO if value == 0 else CellStatus.VALUE), col.unit, col.decimals) == shown
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (CellStatus.NOT_APPLICABLE, "Not applicable"),
+        (CellStatus.INSUFFICIENT_DATA, "Insufficient data"),
+    ],
+)
+def test_d79_missing_values_keep_their_status_never_a_dollar_amount(status, text):
+    """D10: Not applicable / Insufficient data are never shown as 0 or <0.01 after the unit change."""
+    assert (
+        _show(
+            _v(None, status),
+            _col("building_loss_rate:CFLD", "x").unit,
+            _col("building_loss_rate:CFLD", "x").decimals,
+        )
+        == text
+    )
+
+
+def test_d79_headers_are_short_and_the_subtitle_names_the_measure():
+    hazards = [
+        _col(f"building_loss_rate:{h}", f"Building loss per $1M - {h}", hazard=h) for h in ("WNTW", "CWAV")
+    ]
+    total = _col("aggregate_building_loss_rate", "Building-loss index", category="Winter")
+    m = Matrix(
+        evidence_id="E8",
+        kind=MatrixKind.COMPARISON,
+        columns=[*hazards, total],
+        rows=[
+            Row(hub_id="detroit", hub_name="Detroit, MI", cells={c.key: _v(3.0) for c in [*hazards, total]})
+        ],
+        context=ComparisonContext(),
+        generated_at=GENERATED,
+    )
+    table = presentation.resolve_component(m, comp("table", "E8"))
+    assert [c.label for c in table.columns] == ["Winter Weather", "Cold Wave", "Winter"]
+    assert table.title == "Winter Weather, Cold Wave, Winter"
+    assert (table.subtitle or "").startswith("Expected annual building loss per $1M of building value")
+    assert all(c.help and "not the company's own loss" in c.help for c in table.columns)
+    freq = _col("hazard_frequency:WNTW", "FEMA annualized frequency - WNTW", unit="days/yr", hazard="WNTW")
+    mixed = m.model_copy(update={"columns": [hazards[0], freq]})
+    labels = [c.label for c in presentation.resolve_component(mixed, comp("table", "E8")).columns]
+    assert labels == ["Loss per $1M · Winter Weather", "Frequency · Winter Weather"]  # measures differ
+
+
+def test_d79_old_percent_evidence_still_displays_as_stored():
+    """Evidence stored before D79 keeps its %/yr unit, its own label and its 3-significant-digit display."""
+    old = _col("aggregate_building_loss_rate", "Building-loss index", unit="%/yr", decimals=4)
+    m = ranking().model_copy(update={"columns": [old]})
+    view = presentation.resolve_component(m, comp("table", "E1"))
+    assert view.columns[0].label == "Building-loss index" and view.columns[0].unit == "%/yr"
+    assert _show(m.rows[0].cells[old.key], old.unit, old.decimals) == "1,895"  # %/yr rule, same digits
+    assert _show(_v(0.18947841), old.unit, old.decimals) == "0.189"
+
+
+def test_d79_tiny_values_show_the_floor_but_export_in_full():
+    m = ranking()
+    view = presentation.resolve_component(m, comp("table", "E1"))
+    chicago = next(r for r in view.rows if r.hub_id == "chicago")
+    assert (
+        _show(chicago.cells["aggregate_building_loss_rate"], m.columns[0].unit, m.columns[0].decimals)
+        == "<0.01"
+    )
+    row = next(
+        r
+        for r in _csv_rows(presentation.matrix_csv(m, comp("table", "E1")))
+        if r["hub_name"] == "Chicago, IL"
+    )
+    assert row["value"] == "0.001"

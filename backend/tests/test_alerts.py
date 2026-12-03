@@ -232,7 +232,67 @@ def test_float_noise_below_display_precision_does_not_alert(settings, registry, 
     (event,) = check(c).events
     assert event.hub_id == "houston" and event.changes == [AlertChange.VALUE]
     assert event.previous.display != event.current.display
-    assert f"{event.previous.display} %/yr -> {event.current.display} %/yr" in event.message
+    assert f"${event.previous.display} per $1M/yr -> ${event.current.display} per $1M/yr" in event.message
+
+
+def _store_as_old_unit(settings, unit: str, divisor: float) -> None:
+    """Rewrite the stored snapshot of INDEX_RULE as a check before D79 would have stored it (%/yr)."""
+    import sqlite3
+
+    from app import presentation
+    from app.contracts import AlertHubState, AlertMetricView
+
+    with sqlite3.connect(settings.db_path) as db:
+        (metric_json,) = db.execute(
+            "SELECT metric_json FROM alert_rule_state WHERE rule_id = 'index'"
+        ).fetchone()
+        metric = AlertMetricView.model_validate_json(metric_json).model_copy(
+            update={"unit": unit, "decimals": 4, "min_decimals": None, "display_floor": None}
+        )
+        db.execute(
+            "UPDATE alert_rule_state SET metric_json = ? WHERE rule_id = 'index'", (metric.model_dump_json(),)
+        )
+        for hub_id, state_json in db.execute("SELECT hub_id, state_json FROM alert_snapshots").fetchall():
+            state = AlertHubState.model_validate_json(state_json)
+            value = state.cell.value / divisor if state.cell.value is not None else None
+            display = presentation.display_text(value, state.cell.status, unit, 4)
+            old = state.model_copy(
+                update={"cell": state.cell.model_copy(update={"value": value}), "display": display}
+            )
+            db.execute(
+                "UPDATE alert_snapshots SET value = ?, display = ?, state_json = ? WHERE hub_id = ?",
+                (value, display, old.model_dump_json(), hub_id),
+            )
+
+
+def test_d79_unit_change_converts_the_old_snapshot_and_never_alerts(settings, registry, fema, weather):
+    """D79: the index moved from %/yr to $ per $1M/yr (x 10,000). A snapshot stored in %/yr is converted
+    before comparing, so the unit change alone raises no value alert; a real change still alerts."""
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    _store_as_old_unit(settings, "%/yr", 10_000)
+    result = check(c)
+    assert result.events == []
+    (status,) = result.rules
+    assert status.last_status == AlertCheckStatus.OK and "converted before comparing" in (
+        status.last_detail or ""
+    )
+    assert status.metric.unit == "$ per $1M/yr"
+    _store_as_old_unit(settings, "%/yr", 10_000)
+    fema.attrs[fips(registry, "houston")]["HRCN_ALRB"] *= 1.5
+    (event,) = check(c).events  # a change the user can see still alerts across the unit change
+    assert event.hub_id == "houston" and event.changes == [AlertChange.VALUE]
+    assert event.message.count("per $1M/yr") == 2 and "%/yr" not in event.message
+
+
+def test_d79_unknown_unit_change_starts_a_new_baseline(settings, registry, fema, weather):
+    c = checker(settings, registry, fema, weather, INDEX_RULE)
+    check(c)
+    _store_as_old_unit(settings, "furlongs/yr", 3.0)
+    result = check(c)
+    assert result.events == []
+    assert result.rules[0].last_status == AlertCheckStatus.BASELINE
+    assert "new baseline" in (result.rules[0].last_detail or "")
 
 
 def test_revision_change_alerts(settings, registry, fema, weather):
@@ -505,7 +565,7 @@ def test_api_check_and_list(api):
     index_events = {e["hub_id"]: e for e in result["events"] if e["rule_id"] == "building_loss_index"}
     assert set(index_events) == {"minneapolis", "detroit"}
     assert index_events["detroit"]["changes"] == ["rank"]
-    assert index_events["detroit"]["metric"]["unit"] == "%/yr"
+    assert index_events["detroit"]["metric"]["unit"] == "$ per $1M/yr"
 
     listed = api.get("/api/alerts", params={"limit": 10}).json()
     assert {e["id"] for e in result["events"]} <= {e["id"] for e in listed["events"]}

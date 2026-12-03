@@ -211,11 +211,13 @@ def exclusion_reason(flt: MetricFilter, cell: Cell) -> str:
     """'<value> <metric>, not <op> <threshold>', e.g. '29 freezing days, not > 30'; a missing value names its
     status instead of a number (D10: never treated as 0)."""
     decimals = metrics.REGISTRY[flt.metric.metric_id].decimals
-    shown = (
-        metrics.CELL_STATUS_TEXT[cell.status].lower()
-        if cell.value is None
-        else format_number(cell.value, decimals)
-    )
+    unit = metrics.unit_for(flt.metric)
+    if cell.value is None:
+        shown = metrics.CELL_STATUS_TEXT[cell.status].lower()
+    elif unit in metrics.DISPLAY_RULES:  # [D79] as the table shows it ("1,893", "14.6", "<0.01")
+        shown = metrics.format_display(cell.value, unit, decimals)
+    else:
+        shown = format_number(cell.value, decimals)
     threshold = format_number(flt.value, 10)
     return f"{shown} {_filter_label(flt.metric)}, not {_OP_SYMBOLS[flt.op]} {threshold}"
 
