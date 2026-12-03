@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Equal, PanelLeftOpen, SquarePen } from 'lucide-react'
 import { api, isNetworkError } from './api/client'
 import { ChatView } from './components/ChatView'
@@ -10,6 +10,7 @@ import {
 } from './components/ConversationSidebar'
 import { AlertsView } from './views/AlertsView'
 import { HubsView } from './views/HubsView'
+import { scrollOnSwitch } from './viewScroll'
 
 // Layout (M4b, ui-design.md; M12 D74): a navigation column (product, views, recents, "New analysis") beside one
 // workspace. Below `md` the column becomes a push drawer opened from a floating menu button. On desktop the
@@ -136,13 +137,32 @@ export default function App() {
     [],
   )
 
+  // D81 U2: the window is the scroller, so each section change sets the page position: Hubs and Alerts open
+  // at the top; the Analyst (kept mounted) gets back the position its reader left it at. The position is
+  // read before the switch hides the conversation, and applied after the next section is laid out.
+  const analystY = useRef(0)
+  const shownView = useRef(view)
+
+  function leave(next: ViewId) {
+    if (view === 'analyst' && next !== 'analyst') analystY.current = window.scrollY
+  }
+
+  useLayoutEffect(() => {
+    const top = scrollOnSwitch(shownView.current, view, analystY.current)
+    shownView.current = view
+    if (top !== null) window.scrollTo({ top, behavior: 'instant' })
+  }, [view])
+
   function open(id: string | null, focus = false) {
+    leave('analyst')
+    analystY.current = 0 // another conversation: it opens at its top and scrolls to its own last turn
     setSession((s) => ({ key: s.key + 1, id, resume: id, focus }))
     setView('analyst')
     setDrawer(false)
   }
 
   function show(next: ViewId) {
+    leave(next)
     setView(next)
     setDrawer(false)
   }

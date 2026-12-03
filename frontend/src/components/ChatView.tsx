@@ -24,7 +24,9 @@ import {
   mergeTranscript,
   recognizerConstructor,
   SPEECH_DISCLOSURE,
+  STARTING_STATUS,
   type Dictation,
+  type DictationState,
 } from '../speech'
 import { currentDevice, enterSends, isMobileDevice } from '../composer'
 import { WelcomeView } from '../views/WelcomeView'
@@ -222,7 +224,9 @@ export function ChatView({
   // Voice input (M10, D70 V1): dictation into the question box, never an automatic send. The mic button is
   // rendered only when the browser offers speech recognition.
   const [speechCtor] = useState(() => recognizerConstructor(window))
-  const [listening, setListening] = useState(false)
+  // D81 U3: `starting` from the click until audio capture begins (permission granted), then `listening`.
+  const [voice, setVoice] = useState<DictationState>('idle')
+  const listening = voice === 'listening'
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const dictation = useRef<Dictation | null>(null)
   const dictationBase = useRef('') // the draft when dictation started; dictated text is merged after it
@@ -237,12 +241,16 @@ export function ChatView({
     dictation.current ??= createDictation(speechCtor, {
       onText: ({ final, interim }) =>
         setDraft(mergeTranscript(dictationBase.current, `${final} ${interim}`, MAX_QUESTION)),
-      onListening: setListening,
+      onState: setVoice,
       onError: ({ message }) => setVoiceError(message),
     })
     const d = dictation.current
-    if (d.listening) {
+    if (d.state === 'listening') {
       d.stop()
+      return
+    }
+    if (d.state === 'starting') {
+      d.cancel() // nothing heard yet: a second click withdraws the request
       return
     }
     setVoiceError(null)
@@ -257,15 +265,18 @@ export function ChatView({
   useEffect(() => {
     if (pending) dictation.current?.cancel()
   }, [pending])
-  // Escape stops listening (the browser still delivers what it heard).
+  // Escape stops listening (the browser still delivers what it heard), or withdraws a start still waiting
+  // for the microphone.
   useEffect(() => {
-    if (!listening) return
+    if (voice === 'idle') return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dictation.current?.stop()
+      if (e.key !== 'Escape') return
+      if (dictation.current?.state === 'starting') dictation.current.cancel()
+      else dictation.current?.stop()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [listening])
+  }, [voice])
 
   useEffect(() => {
     if (!initialConversationId) return
@@ -377,6 +388,7 @@ export function ChatView({
     reveal(lastId)
   }, [lastId, reveal])
 
+  const jump = unseen !== null || !atEnd // the composer shows its "scroll to the end" row
   const waiting = turns.find((t) => !t.run && !t.error)?.id ?? null
   useEffect(() => {
     if (waiting) {
@@ -537,24 +549,34 @@ export function ChatView({
         onSubmit={onSubmit}
         className="pointer-events-none sticky bottom-0 mt-auto space-y-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
-        {/* Above the composer while the reader is not at the end: a round "scroll to the end" button, or,
-            when an answer arrived out of view, a "New answer" pill that jumps to it (the answer itself is
-            not moved into view, see above), announced once by the polite region. */}
-        <div className="pointer-events-none absolute inset-x-0 -top-10 flex justify-center">
-          {unseen ? (
-            <button
-              type="button"
-              onClick={() => {
-                reveal(unseen)
-                setUnseen(null)
-              }}
-              className={`pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-1.5 text-meta font-medium text-ink-2 hover:text-ink ${GLASS}`}
-            >
-              New answer
-              <Icon icon={ArrowDown} size={14} />
-            </button>
-          ) : (
-            !atEnd && (
+        {/* D81 U4: the "scroll to the end" button (or the "New answer" pill) has its own row in the composer
+            area, centred just above the box, instead of floating over the answer. While it shows (the reader
+            is not at the end, so the conversation passes under the composer), a page-coloured band behind
+            the composer area keeps charts and text from showing around the button; it fades in over the
+            top 0.75 rem. At the end the row and the band are gone, so nothing sits between the last answer
+            and the box. The announcement of a new answer stays in the polite region below. */}
+        <div
+          aria-hidden="true"
+          data-testid="composer-band"
+          className={`pointer-events-none absolute inset-y-0 -right-4 -left-4 -z-10 bg-[linear-gradient(to_bottom,transparent,var(--color-page)_0.75rem)] transition-opacity duration-150 motion-reduce:transition-none md:-right-8 md:-left-8 ${
+            jump ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+        {jump && (
+          <div className="flex h-9 justify-center">
+            {unseen ? (
+              <button
+                type="button"
+                onClick={() => {
+                  reveal(unseen)
+                  setUnseen(null)
+                }}
+                className={`pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-1.5 text-meta font-medium text-ink-2 hover:text-ink ${GLASS}`}
+              >
+                New answer
+                <Icon icon={ArrowDown} size={14} />
+              </button>
+            ) : (
               <button
                 type="button"
                 aria-label="Scroll to the end"
@@ -570,9 +592,9 @@ export function ChatView({
               >
                 <Icon icon={ArrowDown} />
               </button>
-            )
-          )}
-        </div>
+            )}
+          </div>
+        )}
         <span aria-live="polite" className="sr-only">
           {unseen ? 'New answer below' : ''}
         </span>
@@ -629,14 +651,16 @@ export function ChatView({
                 type="button"
                 onClick={toggleDictation}
                 disabled={pending}
-                aria-pressed={listening}
+                aria-pressed={voice !== 'idle'}
                 aria-label="Dictate question"
                 aria-describedby={voiceHintId}
                 title={VOICE_TIP}
                 className={`${ROUND} relative ${
                   listening
                     ? 'bg-accent-soft text-accent ring-2 ring-accent/25'
-                    : 'bg-subtle text-ink-2 enabled:hover:bg-line enabled:hover:text-ink'
+                    : voice === 'starting'
+                      ? 'bg-subtle text-ink-2 ring-2 ring-line-strong'
+                      : 'bg-subtle text-ink-2 enabled:hover:bg-line enabled:hover:text-ink'
                 }`}
               >
                 <Icon icon={Mic} />
@@ -669,12 +693,24 @@ export function ChatView({
         {speechCtor && (
           <p
             aria-live="polite"
+            data-voice={voice}
             className={
-              listening
+              voice !== 'idle'
                 ? `pointer-events-auto flex items-start gap-2 rounded-control px-3 py-1.5 text-meta text-muted ${GLASS}`
                 : 'sr-only'
             }
           >
+            {/* D81 U3: "Listening" only once the browser captures audio; a neutral line before that. */}
+            {voice === 'starting' && (
+              <>
+                <Icon
+                  icon={LoaderCircle}
+                  size={14}
+                  className="mt-[2px] shrink-0 text-faint motion-safe:animate-spin"
+                />
+                <span>{STARTING_STATUS}</span>
+              </>
+            )}
             {listening && (
               <>
                 <span

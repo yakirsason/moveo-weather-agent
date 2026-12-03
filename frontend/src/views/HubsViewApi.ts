@@ -46,8 +46,12 @@ export const hubsApi = {
     request<Hub>('/api/hubs', json('POST', name ? { candidate, name } : { candidate })),
   rename: (hubId: string, name: string) =>
     request<Hub>(`/api/hubs/${encodeURIComponent(hubId)}`, json('PATCH', { name })),
-  relocate: (hubId: string, candidate: HubCandidate) =>
-    request<Hub>(`/api/hubs/${encodeURIComponent(hubId)}`, json('PATCH', { candidate })),
+  /** Relocate; with `name`, the hub is renamed in the same revision (D81 U6: the PATCH takes both). */
+  relocate: (hubId: string, candidate: HubCandidate, name?: string) =>
+    request<Hub>(
+      `/api/hubs/${encodeURIComponent(hubId)}`,
+      json('PATCH', name ? { candidate, name } : { candidate }),
+    ),
   archive: (hubId: string) =>
     request<Hub>(`/api/hubs/${encodeURIComponent(hubId)}`, { method: 'DELETE' }),
   restore: (hubId: string) =>

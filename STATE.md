@@ -30,6 +30,8 @@
 - M12k answer corrections (`m12k-answers`, D83): Midwest winter starter with an explicit period (last 3 winters, Dec–Feb) + season rule, named-storm/event guard in the output validator, brief answers without unrequested mitigation, repeated premise dropped after validation; implemented, pending orchestrator review and live eval.
 - M9 submission docs (`m9-submission-docs`): README, design, deploy, demo script, architecture §13–§15, submission folder (requirements traceability, evaluation results, checklist, AI-session export, submission message), secrets scan of tree + history; docs only; `TODO(final)` markers for the final counts, deploy and regression; awaiting orchestrator review/merge.
 
+- M12i hosted-QA UX fixes (`m12i-ux-fixes`, D81 U1–U6): empty hub names refused inline (Rename, Add/Relocate), sections open at the top with the chat position kept, voice "Listening" only after the microphone starts, scroll-to-end button in the composer row, location confirmation footer reachable in short viewports, relocation proposes the new state's name; implemented, pending owner review.
+
 ## Next 3 actions
 1. Owner review of the M8 evaluation.
 2. The owner decides whether the flash-lite model-quality gaps (E02 metric choice, E04 empty premise check, E05 follow-up, E10 truncated value) need work before delivery.

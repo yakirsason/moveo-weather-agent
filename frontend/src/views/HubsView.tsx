@@ -24,7 +24,8 @@ import { formatNumber } from '../format'
 import { HubLocationDialog, type LocatorMode, type LocatorNotice } from './HubLocationDialog'
 import { RowMenu } from './RowMenu'
 import { errorText, hubsApi, type Hub } from './HubsViewApi'
-import { BUTTON, CONFIRM, DANGER, ErrorNote, INPUT, PRIMARY } from './hubUi'
+import { hubNameError } from '../hubNames'
+import { BUTTON, CONFIRM, DANGER, ErrorNote, FieldError, INPUT, INVALID, PRIMARY } from './hubUi'
 
 // The Region column shows only when the table's panel is at least 32rem wide (container query on the panel).
 // Below that it collapses to zero width instead of `display: none`, so every row keeps three columns and the
@@ -111,7 +112,7 @@ export function HubsView() {
 
   async function saveRename(e: FormEvent) {
     e.preventDefault()
-    if (!renaming || !renaming.name.trim()) return
+    if (!renaming || hubNameError(renaming.name)) return
     const { id, name } = renaming
     await act(async () => {
       const hub = await hubsApi.rename(id, name.trim())
@@ -147,6 +148,10 @@ export function HubsView() {
       setBusy(false)
     }
   }
+
+  // D81 U1: an empty (or whitespace-only) name cannot be saved; the field says so.
+  const renameError = renaming ? hubNameError(renaming.name) : null
+  const renameErrorId = 'hub-rename-error'
 
   const activeCount = hubs?.filter((h) => h.status === 'active').length ?? 0
 
@@ -284,11 +289,17 @@ export function HubsView() {
                               onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)}
                               maxLength={80}
                               aria-label="New hub name"
-                              className={`${INPUT} min-w-0 flex-1 basis-40 py-1`}
+                              aria-invalid={renameError ? true : undefined}
+                              aria-describedby={renameError ? renameErrorId : undefined}
+                              className={`${INPUT} min-w-0 flex-1 basis-40 py-1 ${renameError ? INVALID : ''}`}
                               autoFocus
                             />
                             <div className="flex gap-1.5">
-                              <button type="submit" className={CONFIRM} disabled={busy}>
+                              <button
+                                type="submit"
+                                className={CONFIRM}
+                                disabled={busy || renameError !== null}
+                              >
                                 Save
                               </button>
                               <button
@@ -299,6 +310,9 @@ export function HubsView() {
                                 Cancel
                               </button>
                             </div>
+                            {renameError && (
+                              <FieldError id={renameErrorId} text={renameError} />
+                            )}
                           </form>
                         ) : (
                           <button

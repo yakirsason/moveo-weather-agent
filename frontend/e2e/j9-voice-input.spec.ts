@@ -8,15 +8,22 @@ const QUESTION = 'Compare Miami and Houston in terms of hurricane and flood expo
 const DISCLOSURE =
   /^Audio is processed by your browser's speech service \(e\.g\. Google\/Microsoft\); this app never receives audio\.$/
 
-type FakeMode = 'transcript' | 'not-allowed'
+type FakeMode = 'transcript' | 'not-allowed' | 'prompt'
 
-/** Install a fake `SpeechRecognition` / `webkitSpeechRecognition`. "transcript": start() emits an interim result and
- * waits; `window.__speech.finish(text)` (or stop()) emits the final result and ends. "not-allowed": start()
- * fails like a denied microphone permission. Calls are recorded in `window.__speech.calls`. */
+/** Install a fake `SpeechRecognition` / `webkitSpeechRecognition`. "transcript": start() begins audio capture
+ * (`audiostart`, as a browser does once the microphone is allowed), emits an interim result and waits;
+ * `window.__speech.finish(text)` (or stop()) emits the final result and ends. "not-allowed": start() fails like
+ * a denied microphone permission (no audiostart). "prompt" (D81 U3): start() waits, like a browser showing its
+ * permission prompt, until `window.__speech.grant()`. Calls are recorded in `window.__speech.calls`. */
 async function installFakeSpeech(page: Page, mode: FakeMode): Promise<void> {
   await page.addInitScript((mode: FakeMode) => {
     type Handler = ((e: unknown) => void) | null
-    const state = { calls: [] as string[], finish: (_text?: string) => {}, config: {} as object }
+    const state = {
+      calls: [] as string[],
+      finish: (_text?: string) => {},
+      grant: () => {},
+      config: {} as object,
+    }
     const results = (text: string, isFinal: boolean) => [
       Object.assign([{ transcript: text }], { isFinal }),
     ]
@@ -28,6 +35,7 @@ async function installFakeSpeech(page: Page, mode: FakeMode): Promise<void> {
       onresult: Handler = null
       onerror: Handler = null
       onend: Handler = null
+      onaudiostart: Handler = null
       private heard = ''
       start() {
         state.calls.push('start')
@@ -36,15 +44,21 @@ async function installFakeSpeech(page: Page, mode: FakeMode): Promise<void> {
           interimResults: this.interimResults,
           continuous: this.continuous,
         }
-        setTimeout(() => {
-          if (mode === 'not-allowed') {
-            this.onerror?.({ error: 'not-allowed' })
-            this.onend?.(undefined)
-            return
-          }
+        const capture = () => {
+          this.onaudiostart?.(undefined)
           this.heard = 'Compare Miami'
           this.onresult?.({ resultIndex: 0, results: results(this.heard, false) })
-        }, 50)
+        }
+        if (mode === 'prompt') state.grant = capture
+        else
+          setTimeout(() => {
+            if (mode === 'not-allowed') {
+              this.onerror?.({ error: 'not-allowed' })
+              this.onend?.(undefined)
+              return
+            }
+            capture()
+          }, 50)
         state.finish = (text = this.heard) => {
           this.onresult?.({ resultIndex: 0, results: results(text, true) })
           this.onend?.(undefined)
@@ -181,10 +195,43 @@ test('J9: a denied microphone permission shows its message', async ({ page }) =>
   const mic = page.getByRole('button', { name: 'Dictate question' })
   await mic.click()
   await expect(page.getByRole('alert')).toContainText('Microphone permission was denied')
+  await expect(page.getByText(/^Listening…/)).toHaveCount(0) // never claimed to listen
   await expect(mic).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByRole('textbox', { name: 'Question' })).toHaveValue('')
   // Typing clears the message; the user can still ask by text.
   await page.getByRole('textbox', { name: 'Question' }).fill('Compare Miami and Houston')
   await expect(page.getByText(/Microphone permission was denied/)).toHaveCount(0)
   expect(posts).toEqual([])
+})
+
+test('J9 (D81 U3): "Listening" only after the microphone is allowed and capture starts', async ({
+  page,
+}) => {
+  await installFakeSpeech(page, 'prompt')
+  await openAnalyst(page)
+  const box = page.getByRole('textbox', { name: 'Question' })
+  const mic = page.getByRole('button', { name: 'Dictate question' })
+  await mic.click()
+  // The browser is still asking for the microphone: a neutral line, no "Listening".
+  await expect(page.getByText(/^Starting the microphone…/)).toBeVisible()
+  await expect(mic).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(300)
+  await expect(page.getByText(/^Listening…/)).toHaveCount(0)
+  await expect(box).toHaveAttribute('placeholder', 'Ask about weather risk…')
+
+  // Allowed: audio capture starts, and only now the status says "Listening".
+  await page.evaluate(() => (window as unknown as { __speech: { grant(): void } }).__speech.grant())
+  await expect(page.getByText(/^Listening…/)).toBeVisible()
+  await expect(page.getByText(/^Starting the microphone…/)).toHaveCount(0)
+  await expect(box).toHaveValue('Compare Miami')
+  await page.keyboard.press('Escape')
+  await expect(mic).toHaveAttribute('aria-pressed', 'false')
+
+  // A second click (or Escape) while the browser still asks withdraws the request; nothing listens.
+  await mic.click()
+  await expect(page.getByText(/^Starting the microphone…/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(mic).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText(/^Starting the microphone…/)).toHaveCount(0)
+  expect((await speechState(page)).calls).toEqual(['start', 'stop', 'start', 'abort'])
 })

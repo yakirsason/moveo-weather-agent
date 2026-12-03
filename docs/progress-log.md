@@ -842,3 +842,16 @@ One entry per completed task or milestone, written by `/finish-task`. Never edit
 - **Finding for the owner:** the `metrics.py` module docstring says the `_EALR` ratings are "never fetched", but `sources/fema.py` fetches `{hazard}_EALR` to read the D10 status (used for status only, never for comparison). This is code-comment drift, left unchanged (docs-only task).
 - **Checks:** `python scripts/check.py` (see the commit).
 - **Status:** committed on `m9-submission-docs`, not merged; `TODO(final)` markers for the orchestrator.
+
+## 2026-12-03 M12i owner hosted-QA UX fixes (D81) on `m12i-ux-fixes`
+- **Scope:** the owner's hosted-QA findings D7, D8, D9, D10, D12 and (coordinator follow-up) D1. Frontend only plus one backend API test; no contract, endpoint, dependency, credential or model call ($0). None was already resolved on `main` @ c1832c8 (the new J17/J9 tests fail on main's frontend).
+- **U1 (D7):** empty or whitespace-only hub names: inline message, `aria-invalid`, disabled Save / Activate / Apply (Rename and the Add / Relocate confirmation); backend already refused them, API test added.
+- **U2 (D8):** Hubs and Alerts open at the top; the Analyst returns to its own scroll position (desktop and the phone drawer).
+- **U3 (D9):** voice dictation states `starting` → `listening` (on `audiostart` or the first result) → `idle`; "Starting the microphone…" before capture, never "Listening"; second click / Escape withdraws.
+- **U4 (D10):** "scroll to the end" / "New answer" in its own row of the composer area, above the box, on a page-coloured band while shown; gone at the end.
+- **U5 (D12):** Add / Relocate confirmation is a footer outside the scrolling body (attribution moved into the body); reachable at 1280×600, 390×600, 844×390.
+- **U6 (D1):** Relocate proposes the Census-state name ("New name", prefilled, validated like U1) when a "Place, ST" name would name another state or place; sent with the relocation in the one existing PATCH.
+- **Tests:** `speech.test.ts` (state machine), `hubNames.test.ts`, `viewScroll.test.ts`; J9 (fake fires `audiostart`, new "prompt" journey); new J17 (U1, U2+U4 at 1280/390, U5 at three short viewports, U6); backend `test_d81_whitespace_only_names_are_refused_and_relocate_can_rename`.
+- **Checks:** `python scripts/check.py` all passed (full mode, 1003 pytest, npm test 107); E2E 42/42 (ports 8191/5351). The 8 new E2E tests (J17 ×7, J9 U3) fail on main's frontend.
+- **Screenshots:** 390 / 1280 px and the short viewports (1280×600, 390×600, 844×390) in the session scratchpad `m12i/`.
+- **Status:** committed on `m12i-ux-fixes`, not merged.
