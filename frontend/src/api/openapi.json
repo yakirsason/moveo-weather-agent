@@ -100,6 +100,20 @@
             "title": "Hub Name",
             "type": "string"
           },
+          "hubs_joined": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hubs Joined",
+            "type": "array"
+          },
+          "hubs_left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hubs Left",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -115,6 +129,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AlertHubState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rank_cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertRankCause"
               },
               {
                 "type": "null"
@@ -277,6 +301,16 @@
         "title": "AlertMetricView",
         "type": "object"
       },
+      "AlertRankCause": {
+        "description": "[M12f, D78] Why a hub's rank moved while its own value and status did not (set on `rank` alerts only).\nDerived from the two snapshots; the detection of the change itself is unchanged.",
+        "enum": [
+          "hub_set",
+          "other_hubs",
+          "mixed"
+        ],
+        "title": "AlertRankCause",
+        "type": "string"
+      },
       "AlertRule": {
         "additionalProperties": false,
         "description": "One rule from `backend/alerts.json`, validated against the Metric Registry at startup.",
@@ -288,6 +322,18 @@
             "minItems": 1,
             "title": "Conditions",
             "type": "array"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "hub_ids": {
             "anyOf": [

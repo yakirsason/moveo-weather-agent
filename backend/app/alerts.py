@@ -9,7 +9,9 @@ no LLM, and compares the result with the rule's last good snapshot:
 - by **displayed value** (`presentation.display_text`, the rule the UI's shared formatter follows), so float
   noise below the display precision never alerts; and by rank among the rule's hubs, status (e.g. value ->
   insufficient data) and hub revision (rename, relocation, restore). Hubs joining or leaving the rule's hub
-  set (added, archived, restored) are reported with the rank changes they cause;
+  set (added, archived, restored) are reported with the rank changes they cause; a rank alert whose own
+  value did not change says why the rank moved (`rank_cause`: the hub set, other hubs, or both; D78), so a
+  network change never reads as a change in risk;
 - **a failed source never alerts and never overwrites the last good snapshot**: the rule's check is marked
   incomplete, with the hubs and reasons, and nothing is compared (a partial set would shift ranks);
 - **missing data keeps its status** (D10): insufficient data or unavailable values are statuses, never 0;
@@ -46,6 +48,7 @@ from app.contracts import (
     AlertEvent,
     AlertHubState,
     AlertMetricView,
+    AlertRankCause,
     AlertRule,
     AlertRuleStatus,
     AlertsView,
@@ -325,6 +328,45 @@ def describe(
     return f"{hub_name}: " + "; ".join(parts) + "."
 
 
+def _place_among(hub_id: str, states: dict[str, AlertHubState], common: set[str]) -> int:
+    """How many of the `common` hubs rank strictly above the hub (competition ranks: ties share a place)."""
+    own = states[hub_id].rank
+    assert own is not None
+    return sum(1 for h in common if h != hub_id and (r := states[h].rank) is not None and r < own)
+
+
+def rank_cause(
+    hub_id: str,
+    changes: list[AlertChange],
+    previous: dict[str, AlertHubState],
+    current: dict[str, AlertHubState],
+) -> AlertRankCause | None:
+    """[M12f, D78] Why a `rank` alert's rank moved while the hub's own value and status did not. Explains the
+    alert; it never decides whether one is raised. With a changed hub set, the move is a network change
+    (`hub_set`) when the hub keeps its place among the hubs ranked in both snapshots and no hub above it
+    gained or lost its rank; otherwise other hubs' values or statuses moved it as well (`mixed`). With the
+    same hub set, other hubs' values or statuses moved it (`other_hubs`)."""
+    if AlertChange.RANK not in changes or AlertChange.VALUE in changes or AlertChange.STATUS in changes:
+        return None
+    before, now = previous.get(hub_id), current.get(hub_id)
+    if before is None or now is None or before.rank is None or now.rank is None:
+        return None
+    if previous.keys() == current.keys():
+        return AlertRankCause.OTHER_HUBS
+    both = previous.keys() & current.keys()
+    own_before, own_now = before.rank, now.rank
+
+    def above(h: str) -> bool:  # ranked above the hub in either snapshot
+        p, c = previous[h].rank, current[h].rank
+        return (p is not None and p < own_before) or (c is not None and c < own_now)
+
+    if any((previous[h].rank is None) != (current[h].rank is None) and above(h) for h in both):
+        return AlertRankCause.MIXED  # a hub above it also gained or lost its rank (a status change)
+    common = {h for h in both if previous[h].rank is not None and current[h].rank is not None}
+    same_place = _place_among(hub_id, previous, common) == _place_among(hub_id, current, common)
+    return AlertRankCause.HUB_SET if same_place else AlertRankCause.MIXED
+
+
 def compare_snapshots(
     rule: AlertRule,
     metric: AlertMetricView,
@@ -343,6 +385,8 @@ def compare_snapshots(
         state = current.get(hub_id) or previous[hub_id]
         return (hub_id not in current, state.rank or 10**6, state.hub_name)
 
+    joined = [current[h].hub_name for h in sorted(current.keys() - previous.keys(), key=order)]
+    left = [previous[h].hub_name for h in sorted(previous.keys() - current.keys(), key=order)]
     events: list[AlertEvent] = []
     for hub_id in sorted(previous.keys() | current.keys(), key=order):
         before, now = previous.get(hub_id), current.get(hub_id)
@@ -352,6 +396,8 @@ def compare_snapshots(
         if not changes:
             continue
         name = (now or before).hub_name  # type: ignore[union-attr]
+        cause = rank_cause(hub_id, changes, previous, current)
+        network = cause in (AlertRankCause.HUB_SET, AlertRankCause.MIXED)
         events.append(
             AlertEvent(
                 id=uuid.uuid4().hex,
@@ -365,6 +411,9 @@ def compare_snapshots(
                 current=now,
                 metric=metric,
                 message=describe(name, changes, before, now, metric),
+                rank_cause=cause,
+                hubs_joined=joined if network else [],
+                hubs_left=left if network else [],
             )
         )
     return events

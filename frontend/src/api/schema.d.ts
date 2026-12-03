@@ -306,12 +306,17 @@ export interface components {
             hub_id: string;
             /** Hub Name */
             hub_name: string;
+            /** Hubs Joined */
+            hubs_joined?: string[];
+            /** Hubs Left */
+            hubs_left?: string[];
             /** Id */
             id: string;
             /** Message */
             message: string;
             metric: components["schemas"]["AlertMetricView"];
             previous?: components["schemas"]["AlertHubState"] | null;
+            rank_cause?: components["schemas"]["AlertRankCause"] | null;
             /** Rule Id */
             rule_id: string;
             /** Rule Label */
@@ -367,12 +372,21 @@ export interface components {
             unit: string;
         };
         /**
+         * AlertRankCause
+         * @description [M12f, D78] Why a hub's rank moved while its own value and status did not (set on `rank` alerts only).
+         *     Derived from the two snapshots; the detection of the change itself is unchanged.
+         * @enum {string}
+         */
+        AlertRankCause: "hub_set" | "other_hubs" | "mixed";
+        /**
          * AlertRule
          * @description One rule from `backend/alerts.json`, validated against the Metric Registry at startup.
          */
         AlertRule: {
             /** Conditions */
             conditions?: components["schemas"]["AlertCondition"][];
+            /** Description */
+            description?: string | null;
             /**
              * Hub Ids
              * @description Hubs to watch; omit for every active hub

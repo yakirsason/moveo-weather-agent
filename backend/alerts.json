@@ -1,15 +1,17 @@
 {
-  "description": "Alert rules (D70, bonus A1). Each rule watches ONE metric over a set of hubs (never a merged score, D8). Omit hub_ids for every active hub. Conditions: value (displayed value), rank, status, revision. Checked by POST /api/alerts/check or `python -m app.cli check-alerts`.",
+  "description": "Alert rules (D70, bonus A1). Each rule watches ONE metric over a set of hubs (never a merged score, D8). Omit hub_ids for every active hub. `description`: one plain sentence for the Alerts view (what the rule watches and why it matters). Conditions: value (displayed value), rank, status, revision. Checked by POST /api/alerts/check or `python -m app.cli check-alerts`.",
   "rules": [
     {
       "id": "building_loss_index",
       "label": "Building-loss index, all active hubs",
+      "description": "FEMA's long-run expected yearly building loss from 10 natural hazards, as a share of building value. Higher means more risk to facilities and stored stock.",
       "metric": { "metric_id": "aggregate_building_loss_rate" },
       "conditions": ["value", "rank", "status", "revision"]
     },
     {
       "id": "freezing_days_90d",
       "label": "Freezing days, last 90 days, all active hubs",
+      "description": "Days in the last 90 with a modelled minimum below 0 °C (ERA5 history). Frost and ice slow yard, dock and road operations.",
       "metric": {
         "metric_id": "freezing_days",
         "period": { "relative": "last_n_days", "n": 90 }
