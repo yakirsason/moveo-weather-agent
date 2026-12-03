@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Equal } from 'lucide-react'
+import { Equal, PanelLeftOpen, SquarePen } from 'lucide-react'
 import { api, isNetworkError } from './api/client'
 import { ChatView } from './components/ChatView'
 import { Icon } from './components/Icon'
@@ -12,7 +12,8 @@ import { AlertsView } from './views/AlertsView'
 import { HubsView } from './views/HubsView'
 
 // Layout (M4b, ui-design.md; M12 D74): a navigation column (product, views, recents, "New analysis") beside one
-// workspace. Below `md` the column becomes a push drawer opened from a floating menu button.
+// workspace. Below `md` the column becomes a push drawer opened from a floating menu button. On desktop the
+// column can be closed (owner request): a floating "Open sidebar" and "New analysis" pair then stays top left.
 
 /** `key` remounts the chat workspace (new analysis or a resumed conversation); a conversation created by the
  * first question only updates `id`, so the pending answer stays on screen. `focus`: "New analysis" puts the
@@ -40,6 +41,26 @@ function writeLast(id: string | null) {
   }
 }
 
+// Whether the desktop column is closed, remembered per browser like the open conversation.
+const COLLAPSED_KEY = 'weather-risk:sidebar-collapsed'
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeCollapsed(collapsed: boolean) {
+  try {
+    if (collapsed) window.localStorage.setItem(COLLAPSED_KEY, '1')
+    else window.localStorage.removeItem(COLLAPSED_KEY)
+  } catch {
+    // storage unavailable: the column opens again on reload
+  }
+}
+
 function initialSession(): Session {
   const last = readLast()
   return { key: 0, id: last, resume: last }
@@ -53,6 +74,22 @@ export default function App() {
   const drawerRef = useRef<HTMLDivElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const collapseButton = useRef<HTMLButtonElement>(null)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const toggled = useRef(false)
+
+  // Desktop column: remember the choice; after a toggle, focus moves to the control that undoes it.
+  useEffect(() => {
+    writeCollapsed(collapsed)
+    if (!toggled.current) return
+    ;(collapsed ? expandButton : collapseButton).current?.focus()
+  }, [collapsed])
+
+  function toggleSidebar(next: boolean) {
+    toggled.current = true
+    setCollapsed(next)
+  }
 
   // While the drawer is open: the page behind does not scroll, Escape closes it, focus moves into it and
   // returns to the menu button when it closes.
@@ -121,8 +158,10 @@ export default function App() {
     refresh()
   }
 
-  const sidebar = (
+  const sidebar = (desktop: boolean) => (
     <ConversationSidebar
+      onCollapse={desktop ? () => toggleSidebar(true) : undefined}
+      collapseRef={desktop ? collapseButton : undefined}
       view={view}
       onView={show}
       list={list}
@@ -154,9 +193,40 @@ export default function App() {
     // Analyst composer can sit at the bottom even when the conversation is short (M12, D74). Side insets keep
     // content clear of the notch in landscape.
     <div className="flex min-h-dvh flex-col overflow-x-clip bg-subtle pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-ink md:flex-row md:bg-page">
-      <aside className="hidden w-64 shrink-0 border-r border-line bg-subtle md:block">
-        <div className="sticky top-0 h-dvh">{sidebar}</div>
+      <aside
+        inert={collapsed}
+        aria-hidden={collapsed ? true : undefined}
+        className={`hidden shrink-0 overflow-hidden bg-subtle transition-[width] duration-200 ease-out motion-reduce:transition-none md:block ${
+          collapsed ? 'w-0' : 'w-64 border-r border-line'
+        }`}
+      >
+        <div className="sticky top-0 h-dvh w-64">{sidebar(true)}</div>
       </aside>
+
+      {/* Desktop, column closed: open it again, or start a new analysis, from the top left. */}
+      {collapsed && (
+        <div className="fixed top-4 left-4 z-30 hidden gap-1 rounded-full border border-line bg-surface/95 p-1 shadow-panel backdrop-blur-md md:flex">
+          <button
+            ref={expandButton}
+            type="button"
+            onClick={() => toggleSidebar(false)}
+            aria-label="Open sidebar"
+            title="Open sidebar"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line/45 hover:text-ink"
+          >
+            <Icon icon={PanelLeftOpen} />
+          </button>
+          <button
+            type="button"
+            onClick={() => open(null, true)}
+            aria-label="New analysis"
+            title="New analysis"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-line/45 hover:text-ink"
+          >
+            <Icon icon={SquarePen} />
+          </button>
+        </div>
+      )}
 
       {/* Phones (M12, D74): a push drawer. It lies under the workspace, which slides right as a rounded card
           that stays partly visible; tapping that edge (or Escape) closes it. Closed, it is inert and hidden
@@ -172,7 +242,7 @@ export default function App() {
           drawer ? 'visible' : 'invisible'
         }`}
       >
-        {sidebar}
+        {sidebar(false)}
       </div>
 
       {/* Phones (D74 U20): a fade band under the floating header, so scrolled content never reads through
@@ -216,7 +286,11 @@ export default function App() {
           drawer ? 'max-md:rounded-[1.75rem] max-md:shadow-pop' : ''
         }`}
       >
-        <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-[calc(max(0.75rem,env(safe-area-inset-top))+4rem)] md:px-8 md:pt-8">
+        <div
+          className={`mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-[calc(max(0.75rem,env(safe-area-inset-top))+4rem)] md:px-8 ${
+            collapsed ? 'md:pt-20 xl:pt-8' : 'md:pt-8'
+          }`}
+        >
           {/* The analyst view stays mounted so switching to Hubs keeps the conversation. Its composer adds
               its own bottom space; Hubs and Alerts get bottom padding here. */}
           <div hidden={view !== 'analyst'} className="flex flex-1 flex-col">

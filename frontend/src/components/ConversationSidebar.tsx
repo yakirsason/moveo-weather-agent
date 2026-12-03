@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import {
   Bell,
   MessageCircle,
   MessagesSquare,
+  PanelLeftClose,
   Pencil,
   Plus,
   Trash2,
@@ -43,22 +44,39 @@ type Props = {
   onRename: (id: string, title: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onRetry: () => void
+  /** Desktop only: collapses the column (the phone drawer has its own close gestures). */
+  onCollapse?: () => void
+  collapseRef?: Ref<HTMLButtonElement>
 }
 
 /** Navigation column (desktop) and push drawer (phones), one component (M12, D74): product name, the views
  * (Analyst, Hubs, Alerts), "Recents" (newest activity first, with resume, rename and delete with
  * confirmation), and "New analysis" as a dark pill pinned at the bottom. */
 export function ConversationSidebar(props: Props) {
-  const { view, onView, list, activeId, onSelect, onNew, onRetry } = props
+  const { view, onView, list, activeId, onSelect, onNew, onRetry, onCollapse, collapseRef } = props
   const headingId = useId()
   return (
     <nav
       aria-label="Main"
       className="flex h-full flex-col gap-5 px-3 pt-[max(1rem,env(safe-area-inset-top))] text-body"
     >
-      <div className="px-2.5 pt-1">
-        <p className="text-title font-semibold text-ink">AI Weather Risk Analyst</p>
-        <p className="text-caption text-muted">Distribution network risk</p>
+      <div className="flex items-start gap-2 pt-1 pl-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-title font-semibold text-ink">AI Weather Risk Analyst</p>
+          <p className="text-caption text-muted">Distribution network risk</p>
+        </div>
+        {onCollapse && (
+          <button
+            ref={collapseRef}
+            type="button"
+            onClick={onCollapse}
+            aria-label="Close sidebar"
+            title="Close sidebar"
+            className={`flex h-8 w-8 shrink-0 items-center justify-center ${ROW} ${UNSELECTED}`}
+          >
+            <Icon icon={PanelLeftClose} />
+          </button>
+        )}
       </div>
       <ul className="space-y-0.5">
         {VIEWS.map((v) => (
